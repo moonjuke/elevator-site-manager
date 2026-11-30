@@ -1,7 +1,7 @@
 /* 팀 모드: 구글 로그인 + Firestore 공유
    - 처음 로그인한 사람이 관리자가 된다 (meta/admin)
    - 다른 사람은 로그인하면 '승인 대기'가 되고, 관리자가 설정 화면에서 승인한다
-   - 승인된 팀원은 관리자가 저장한 인증키·현장 목록(settings/app)과 직접 완료 기록(manual)을 함께 쓴다 */
+   - 승인된 팀원은 관리자가 저장한 인증키·현장 목록(settings/app), 직접 완료 기록(manual), 현장 메모(memos)를 함께 쓴다 */
 (function(){
   if (!window.FIREBASE_CONFIG || !window.firebase) return;
   firebase.initializeApp(window.FIREBASE_CONFIG);
@@ -27,7 +27,7 @@
     el.innerHTML = T.user ? `${esc(T.me?.name || T.user.displayName)}${T.isAdmin ? " · 관리자" : ""}`
       + (T.me?.status === "active" && pushReady() ? ` <button class="push" id="pushBtn">${pushOn ? "알림 켜짐" : "검사 알림 켜기"}</button>` : "")
       + ` <button id="logout">로그아웃</button>` : "";
-    const b = document.getElementById("logout"); if (b) b.onclick = () => auth.signOut().then(() => location.reload());
+    const b = document.getElementById("logout"); if (b) b.onclick = () => { forgetMemos(); auth.signOut().then(() => location.reload()); };
     const pb = document.getElementById("pushBtn");
     if (pb) pb.onclick = () => (pushOn ? T.disablePush() : T.enablePush()).then(chip).catch(e => alert("알림을 켜지 못했습니다: " + (e.message || e)));
   }
@@ -71,6 +71,7 @@
       catch(e){ show(`<h2>연결 오류</h2><p>${esc(e.message||e)}</p><button id="gRetry">다시 시도</button>`); document.getElementById("gRetry").onclick = () => location.reload(); return; }
       chip();
       if (T.me.status !== "active"){
+        forgetMemos();                                  // 내보낸 팀원 기기에 남은 팀 메모(출입 비밀번호 등)를 지운다
         show(`<h2>승인 대기 중</h2><p>${esc(T.me.name)}님의 가입 요청을 관리자에게 보냈습니다.<br>관리자가 승인하면 이 화면을 새로고침해 주세요.</p><button id="gReload">새로고침</button><button class="ghost" id="gOut">다른 계정으로 로그인</button>`);
         document.getElementById("gReload").onclick = () => location.reload();
         document.getElementById("gOut").onclick = () => auth.signOut();
@@ -146,6 +147,31 @@
     },
     async remove(k, id){ await db.doc(`manual/${k}_${id}`).delete(); }
   };
+
+  /* 현장 메모 (출입 비밀번호·관리소장 연락처·주차·제어반·특이사항): 승인된 팀원이 함께 보는 문서 하나
+     memos/all = { b: { "주소|건물명": {pw, contact, park, at, by, uid, prev} }, u: { 승강기번호: {ctrl, note, at, by, uid, prev} } }
+     항목 하나만 통째로 바꾸므로 다른 사람이 같은 때 다른 현장을 고쳐도 서로 덮어쓰지 않는다 */
+  const memoRef = () => db.doc("memos/all");
+  T.memoStore = {
+    listen(onData, onErr){
+      return memoRef().onSnapshot({ includeMetadataChanges: true }, d => {
+        if (d.metadata.hasPendingWrites || d.metadata.fromCache) return;   // 서버가 확인해 준 내용만 본다 (안 터질 때 빈 내용으로 지우지 않게)
+        const x = d.exists ? d.data() : {};
+        onData({ b: x.b || {}, u: x.u || {} });
+      }, onErr);
+    },
+    async put(kind, key, entry){
+      const path = new firebase.firestore.FieldPath(kind, key);
+      const val = entry || firebase.firestore.FieldValue.delete();
+      try { await memoRef().update(path, val); }
+      catch(e){
+        if (e.code !== "not-found") throw e;            // 처음 쓰는 팀: 문서를 만든 뒤 다시
+        await memoRef().set({ b: {}, u: {} }, { merge: true });
+        await memoRef().update(path, val);
+      }
+    }
+  };
+  function forgetMemos(){ try { window.memoForget?.(); } catch(e){} }
 
   T.renderMembers = async box => {
     box.innerHTML = `<h3>팀원 관리</h3><p class="hint">불러오는 중…</p>`;
