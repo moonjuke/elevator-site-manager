@@ -49,7 +49,19 @@ if (kstHour < 6 || process.env.FORCE_SITES) {
       const m = ms.sort((a, b) => String(b.appointDt || "").localeCompare(String(a.appointDt || "")))[0];
       if (m) mngr = { name: m.shuttleMngrNm || "", appoint: ymd(m.appointDt), edu: ymd(m.smEduDt), validEnd: ymd(m.valdEndDt) };
     } catch (e) { console.log("mngr", no, e.message); }
-    sites[no] = { id: no, elevNo: no, mngr, name: `${it.buldNm}${it.elvtrAsignNo ? " " + it.elvtrAsignNo + "호기" : ""}`,
+    // 조건부합격·불합격은 검사이력의 가장 최근 결과로 (승강기 정보의 최종 결과는 보완 합격 뒤에도 조건부로 남음)
+    let risk;
+    try {
+      const isRisk = r => /조건부|불합격/.test(String(r || ""));
+      const h = ((await call("ElevatorInformationService/getElvtrInspctInqireM", { pageNo: 1, numOfRows: 10, elevator_no: no })) || [])
+        .filter(r => r.psexamYn && ymd(r.inspctDt))
+        .sort((a, b) => ymd(b.inspctDt).localeCompare(ymd(a.inspctDt)) || (isRisk(a.psexamYn) - isRisk(b.psexamYn)));
+      const top = h[0];
+      risk = top && isRisk(top.psexamYn)
+        ? { res: top.psexamYn, kind: String(top.inspctKind || "").replace(/검사$/, ""), d: ymd(top.inspctDt), due: /조건부/.test(top.psexamYn) ? ymd(top.applcEnDt) : "" }
+        : null;
+    } catch (e) { console.log("hist", no, e.message); }
+    sites[no] = { id: no, elevNo: no, mngr, ...(risk !== undefined ? { risk } : {}), name: `${it.buldNm}${it.elvtrAsignNo ? " " + it.elvtrAsignNo + "호기" : ""}`,
       addr: [it.address1, it.address2].filter(Boolean).join(" "), kind: it.elvtrKindNm || "", team: "",
       expire: ymd(it.applcEnDt), company: it.mntCpnyNm || "", installed: ymd(it.frstInstallationDe || it.installationDe),
       lastInsp: ymd(it.lastInspctDe), lastKind: it.lastInspctKind || "", lastResult: it.lastResultNm || "" };
