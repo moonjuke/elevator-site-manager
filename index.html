@@ -85,6 +85,11 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .chip{font-family:var(--font-num);font-size:10.5px;line-height:1.3;padding:0 5px;border-radius:5px;font-weight:600}
 .chip.d{background:var(--done-soft);color:var(--done)}
 .chip.t{background:var(--todo-soft);color:var(--todo)}
+.chip.i{background:var(--accent-soft);color:var(--accent)}
+.chip.x{background:var(--risk-soft,rgba(200,60,40,.14));color:var(--risk)}
+.badge.i{background:var(--accent-soft);color:var(--accent)}
+.insp-sum{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;font-size:14px;padding:2px 4px 8px}
+.insp-sum span{font-weight:500;font-size:12px;color:var(--muted)}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);padding:8px 4px 2px}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 
@@ -348,6 +353,7 @@ function allNos(cfg){ return [...new Set([...(cfg.nos||[]).map(String), ...Objec
 function progress(done, total){ if (total > 20) $("modeBadge").textContent = `불러오는 중 ${done}/${total}`; }
 function saveCfg(c){ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); return true; }catch(e){ return false; } }
 
+const ymdStr = v=>{ const d = String(v??"").replace(/[^0-9]/g,""); return d.length>=8 ? `${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}` : ""; };
 function parseDate(s){
   if (!s) return null; s = String(s).replace(/[^0-9]/g,"");
   if (s.length < 8) return null;
@@ -415,7 +421,7 @@ const ApiSource = {
       return { id:no, elevNo:no,
         name: it ? `${it.buldNm}${it.elvtrAsignNo ? " "+it.elvtrAsignNo+"호기" : ""}` : `승강기 ${no}`,
         addr: it ? [it.address1, it.address2].filter(Boolean).join(" ") : "",
-        kind: it?.elvtrKindNm || "", team: "", expire: it?.applcEnDt || "",
+        kind: it?.elvtrKindNm || "", team: "", expire: ymdStr(it?.applcEnDt),
         company: it?.mntCpnyNm || "",
         lastInsp: it?.lastInspctDe || "", lastKind: it?.lastInspctKind || "", lastResult: it?.lastResultNm || "" };
     });
@@ -456,8 +462,8 @@ const siteOf = id=>state.sites.find(s=>s.id===id);
 const isThisMonth = ()=>state.y===TODAY.getFullYear() && state.m===TODAY.getMonth();
 
 function expireBadge(s){
-  if (!s.expire) return "";
-  const exp = new Date(s.expire), diff = Math.round((exp - TODAY)/864e5);
+  if (!parseYmd(s.expire)) return "";
+  const exp = parseYmd(s.expire), diff = Math.round((exp - TODAY)/864e5);
   return diff <= 30 && diff >= 0 ? `<span class="tag" style="color:var(--risk);border-color:var(--risk)">검사만료 D-${diff}</span>` : "";
 }
 function siteCard(c, opts={}){
@@ -547,49 +553,84 @@ function regionOf(addr){
 }
 const parseYmd = s => { const d = String(s||"").replace(/[^0-9]/g,""); return d.length>=8 ? new Date(+d.slice(0,4), +d.slice(4,6)-1, +d.slice(6,8)) : null; };
 const dday = d => Math.round((d - TODAY)/864e5);
+/* 검사접수 기록은 현장마다 한 번씩 불러 12시간 동안 기기에 보관 (달을 넘겨도 다시 부르지 않음) */
+const INSP_KEY = "elv-insp", INSP_TTL = 12*3600e3;
+function readInspCache(){ try{ return JSON.parse(localStorage.getItem(INSP_KEY)||"{}"); }catch(e){ return {}; } }
+function writeInspCache(c){ try{ localStorage.setItem(INSP_KEY, JSON.stringify(c)); }catch(e){} }
 async function loadInspections(){
-  if (state.insp) return;
-  state.insp = {}; state.inspNote = "";
-  if (Data !== ApiSource) return;
-  const cfg = loadCfg();
-  await mapLimit(state.sites, 3, async s=>{
+  state.insp = state.insp || {}; state.inspNote = state.inspNote || "";
+  if (Data !== ApiSource || state.inspLoading) return;
+  const cfg = loadCfg(), cache = readInspCache(), now = Date.now();
+  const toItems = arr => (arr||[]).map(r=>({...r, date:parseYmd(r.d), recptn:parseYmd(r.r)})).filter(r=>r.date);
+  const need = [];
+  state.sites.forEach(s=>{ const c = cache[s.id]; if (c && now - c.at < INSP_TTL) state.insp[s.id] = toItems(c.items); else need.push(s); });
+  if (!need.length) return;
+  state.inspLoading = true; let n = 0;
+  await mapLimit(need, 3, async s=>{
     if (state.inspNote) return;                           // 활용신청 전이면 더 부르지 않음
     try {
-      const rows = await callApi(cfg, "ElevatorRecptnService/getRecptnV1", {pageNo:1, numOfRows:20, elevator_no:s.elevNo});
-      const items = rows.map(r=>({date:parseYmd(r.inspctDt), kind:r.inspctKindNm||"", office:r.inspctInsttNm||"", recptn:parseYmd(r.recptnDe)})).filter(r=>r.date);
-      items.sort((a,b)=>b.date-a.date);
-      state.insp[s.id] = items[0] || null;
+      const rows = await callApi(cfg, "ElevatorRecptnService/getRecptnV1", {pageNo:1, numOfRows:50, elevator_no:s.elevNo});
+      const raw = rows.map(r=>({d:String(r.inspctDt||""), kind:r.inspctKindNm||"", office:r.inspctInsttNm||"", r:String(r.recptnDe||"")}));
+      cache[s.id] = {at: now, items: raw}; state.insp[s.id] = toItems(raw);
     } catch(e){
-      if (String(e.message).startsWith("NOT_REGISTERED")) state.inspNote = "검사예정일은 공공데이터포털에서 '승강기검사접수정보 조회 서비스' 활용신청이 승인되면 함께 보입니다. 지금은 검사 유효기간 만료일 기준으로 보여 줍니다.";
+      if (String(e.message).startsWith("NOT_REGISTERED")) state.inspNote = "검사 일정은 공공데이터포털에서 '승강기검사접수정보 조회 서비스' 활용신청이 승인되면 함께 보입니다. 지금은 검사 유효기간 만료일만 보여 줍니다.";
     }
+    if (need.length > 20 && state.tab==="insp") $("modeBadge").textContent = `검사 일정 ${++n}/${need.length}`;
   });
+  writeInspCache(cache); state.inspLoading = false; pickSource();
+}
+/* 정기검사 달력: 날짜마다 검사(접수된 검사일)·만료 건수, 날짜를 누르면 그날 현장 */
+function inspEvents(sites){
+  const ev = {};                                          // day -> {insp:[], exp:[]}
+  const put = (d, k, x)=>{ if (d && d.getFullYear()===state.y && d.getMonth()===state.m){ const o = ev[d.getDate()] ||= {insp:[], exp:[]}; o[k].push(x); } };
+  sites.forEach(s=>{
+    (state.insp?.[s.id]||[]).forEach(it=>put(it.date, "insp", {s, it}));
+    put(parseYmd(s.expire), "exp", {s});
+  });
+  return ev;
 }
 function renderInsp(){
   const regions = [...new Set([...REGION_PIN, ...state.sites.map(s=>regionOf(s.addr))])];
   const f = state.region || "전체";
-  const rows = state.sites.filter(s=>f==="전체" || regionOf(s.addr)===f).map(s=>{
-    const exp = s.expire ? new Date(s.expire+"T00:00:00") : null;
-    return {s, exp, plan: state.insp?.[s.id] || null};
-  }).sort((a,b)=>(a.plan?.date||a.exp||Infinity)-(b.plan?.date||b.exp||Infinity));
-  const card = ({s,exp,plan})=>{
-    const d = exp ? dday(exp) : null;
-    const badge = plan && plan.date >= TODAY ? `<span class="badge t">검사예정 ${fmtDate(plan.date)}</span>`
-      : d===null ? `<span class="badge t">만료일 정보 없음</span>`
-      : d < 0 ? `<span class="badge r">유효기간 지남</span>`
-      : `<span class="badge ${d<=60?"r":"d"}">만료 D-${d}</span>`;
-    return `<article class="site">
-      <div class="name">${s.name}</div>${badge}
-      <div class="meta"><span class="tag">${regionOf(s.addr)}</span><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}
-        ${exp?`<span>유효기간 ~${s.expire}</span>`:""}${s.lastInsp?`<span>최종 ${s.lastKind} ${s.lastInsp} ${s.lastResult}</span>`:""}
-        ${plan?`<span>${plan.kind} · ${plan.office}</span>`:""}</div>
+  const sites = state.sites.filter(s=>f==="전체" || regionOf(s.addr)===f);
+  const ev = inspEvents(sites);
+  const first = new Date(state.y,state.m,1).getDay(), dim = daysIn(state.y,state.m);
+  let cells = "", mInsp = 0, mExp = 0;
+  for (let i=0;i<first;i++) cells += `<span class="day out"></span>`;
+  for (let d=1; d<=dim; d++){
+    const e = ev[d] || {insp:[], exp:[]}, wd = (first+d-1)%7;
+    mInsp += e.insp.length; mExp += e.exp.length;
+    const isToday = isThisMonth() && d===TODAY.getDate();
+    cells += `<button class="day${wd===0?" sun":""}${isToday?" today":""}" data-day="${d}" aria-pressed="${d===state.day}" aria-label="${state.m+1}월 ${d}일 검사 ${e.insp.length} 만료 ${e.exp.length}">
+      <span class="n">${d}</span><span class="chips">${e.insp.length?`<span class="chip i">검${e.insp.length}</span>`:""}${e.exp.length?`<span class="chip x">만${e.exp.length}</span>`:""}</span></button>`;
+  }
+  const sel = ev[state.day] || {insp:[], exp:[]};
+  const card = (s, top, sub)=>`<article class="site">
+      <div class="name">${s.name}</div>${top}
+      <div class="meta"><span class="tag">${regionOf(s.addr)}</span><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${sub||""}
+        ${s.lastInsp?`<span>최종 ${s.lastKind} ${s.lastInsp} ${s.lastResult}</span>`:""}</div>
       ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
     </article>`;
-  };
+  const dayList = [
+    ...sel.insp.map(({s,it})=>card(s, `<span class="badge i">${it.kind||"검사"} 검사</span>`, `${it.office?`<span>${it.office}</span>`:""}${it.recptn?`<span>접수 ${fmtDate(it.recptn)}</span>`:""}`)),
+    ...sel.exp.map(({s})=>{ const d = dday(parseYmd(s.expire)); return card(s, `<span class="badge r">유효기간 만료${d>=0?` D-${d}`:""}</span>`, ""); })
+  ];
+  // 만료가 가까운데 아직 검사 접수가 안 된 현장
+  const soon = sites.map(s=>({s, exp:parseYmd(s.expire)})).filter(x=>x.exp && dday(x.exp)>=0 && dday(x.exp)<=60 && !(state.insp?.[x.s.id]||[]).some(it=>it.date>=TODAY))
+    .sort((a,b)=>a.exp-b.exp);
   $("view").innerHTML = `
     <div class="chips-row" role="group" aria-label="지역">${["전체",...regions].map(r=>`<button class="rchip" data-region="${r}" aria-pressed="${r===f}">${r} <span class="num">${r==="전체"?state.sites.length:state.sites.filter(s=>regionOf(s.addr)===r).length}</span></button>`).join("")}</div>
-    <div class="section-h"><h2>정기검사 일정</h2><span>가까운 순</span></div>
     ${state.inspNote?`<p class="note">${state.inspNote}</p>`:""}
-    <div class="list">${rows.length ? rows.map(card).join("") : `<div class="empty">${f} 지역에 등록된 현장이 없습니다. 설정에서 승강기고유번호를 추가해 주세요.</div>`}</div>`;
+    <div class="cal">
+      <div class="insp-sum">검사일정관리 · ${state.y}년 ${state.m+1}월 <span>검사 ${mInsp} · 만료 ${mExp}</span></div>
+      <div class="dow">${WD.map(w=>`<span>${w}</span>`).join("")}</div>
+      <div class="grid">${cells}</div>
+      <div class="legend"><span><i style="background:var(--accent)"></i>검사일(공단 접수)</span><span><i style="background:var(--risk)"></i>유효기간 만료</span></div>
+    </div>
+    <div class="section-h"><h2>${state.m+1}월 ${state.day}일</h2><span>검사 ${sel.insp.length} · 만료 ${sel.exp.length}</span></div>
+    <div class="list">${dayList.length ? dayList.join("") : `<div class="empty">${state.inspLoading ? "검사 일정을 불러오는 중입니다." : "이 날짜에는 검사나 만료가 없습니다."}</div>`}</div>
+    <div class="section-h"><h2>만료 60일 이내 · 검사 미접수</h2><span>${soon.length}대</span></div>
+    <div class="list">${soon.length ? soon.map(({s,exp})=>card(s, `<span class="badge ${dday(exp)<=30?"r":"t"}">만료 D-${dday(exp)}</span>`, `<span>유효기간 ~${ymdStr(s.expire)}</span>`)).join("") : `<div class="empty">해당 현장이 없습니다.</div>`}</div>`;
 }
 
 function renderLeft(){
@@ -650,7 +691,7 @@ function explain(e){
 }
 async function load(){
   if (loadCfg().autoCompany) await loadCompany();
-  pickSource(); state.insp = null;
+  pickSource();
   // 현장이 많으면 다 불러오는 데 몇 분 걸리므로, 지난번 기록을 먼저 보여 주고 뒤에서 새로 고친다
   const early = Data===ApiSource && readCache(ym(state.y,state.m));
   const want = Data===ApiSource ? allNos(loadCfg()).length : 0;
@@ -691,7 +732,7 @@ $("next").onclick = ()=>{ state.m++; if(state.m>11){state.m=0;state.y++;} state.
 document.querySelector(".tabs").addEventListener("click", async e=>{
   const b = e.target.closest("button[data-tab]"); if(!b) return;
   state.tab = b.dataset.tab; render();
-  if (state.tab==="insp" && !state.insp){ await loadInspections(); if (state.tab==="insp") render(); }
+  if (state.tab==="insp"){ await loadInspections(); if (state.tab==="insp") render(); }
 });
 $("view").addEventListener("click", async e=>{
   const rc = e.target.closest("[data-region]");
