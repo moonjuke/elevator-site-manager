@@ -1,0 +1,29 @@
+# 내 현장 점검 달력
+
+승강기 유지관리 현장의 자체점검 기록을 **월별 달력**, **일자별 목록**, **이번 달 남은 현장**으로 보는 모바일 웹앱(PWA)입니다.
+데이터는 공공데이터포털의 한국승강기안전공단 API에서 가져옵니다.
+
+## 쓰는 데이터
+| API | 용도 |
+|---|---|
+| 승강기정보및검사이력 `ElevatorInformationService/getElevatorViewM` | 건물명, 호기, 주소, 기종, 보수업체, 운행 유효기간 |
+| 승강기자체점검결과정보 `ElevatorSelfCheckService/getSelfCheckList` | 점검년월(YYYYMM) + 승강기고유번호 → 점검일자, 결과, 점검자 |
+
+두 API 모두 공공데이터포털에서 활용신청한 같은 인증키로 호출됩니다.
+
+## 구성
+- `index.html` — 앱 전체(화면, 샘플 데이터, API 연동). 설정 화면에서 승강기고유번호와 인증키 또는 중계 서버 주소를 넣습니다. 설정은 그 기기의 브라우저에만 저장됩니다.
+- `manifest.webmanifest`, `sw.js`, `icon.svg` — 휴대폰 홈 화면에 앱처럼 추가하기 위한 파일
+- `worker/` — Cloudflare Worker 중계 서버. 인증키를 서버에 보관하고, 브라우저 CORS 제한을 피합니다.
+
+## 중계 서버 올리기 (Cloudflare Workers, 무료)
+```sh
+cd worker
+npx wrangler login
+npx wrangler secret put SERVICE_KEY   # 공공데이터포털 일반 인증키(Decoding) 붙여넣기
+npx wrangler deploy                    # 출력되는 https://elevator-proxy.<계정>.workers.dev 주소를 앱 설정의 '중계 서버 주소'에 입력
+```
+
+## 앱 올리기 (GitHub Pages)
+저장소 Settings → Pages → Branch `main` / `/ (root)` 선택 → 저장.
+잠시 뒤 `https://<계정>.github.io/elevator-site-manager/` 에서 열립니다.

@@ -1,0 +1,501 @@
+<title>내 현장 점검 달력</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f5e78">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+/* Layout: 한 손 조작 모바일 앱. 상단 요약(월 이동·점검률) → 탭(월별/일자별/남은 현장) → 리스트 */
+:root{
+  --bg:#f3f5f6; --surface:#ffffff; --fg:#17212b; --muted:#5f6b76; --line:#dde3e7;
+  --accent:#0f5e78; --accent-soft:#e2eff4;
+  --done:#1f8a5b; --done-soft:#e3f3ea;
+  --todo:#c27200; --todo-soft:#fdf0dc;
+  --risk:#c23b2f; --risk-soft:#fbe5e2;
+  --font-body:"IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-num:"IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f1519; --surface:#172027; --fg:#e6ecef; --muted:#93a1ab; --line:#26323a;
+  --accent:#5fb7d4; --accent-soft:#16313b;
+  --done:#52c48d; --done-soft:#123126;
+  --todo:#f0a63a; --todo-soft:#3a2a12;
+  --risk:#f07a6e; --risk-soft:#3b1b18; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0f1519; --surface:#172027; --fg:#e6ecef; --muted:#93a1ab; --line:#26323a;
+  --accent:#5fb7d4; --accent-soft:#16313b;
+  --done:#52c48d; --done-soft:#123126;
+  --todo:#f0a63a; --todo-soft:#3a2a12;
+  --risk:#f07a6e; --risk-soft:#3b1b18; color-scheme:dark }
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15px;line-height:1.5}
+.app{max-width:520px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px 40px;display:flex;flex-direction:column;gap:14px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-family:var(--font-num);font-variant-numeric:tabular-nums}
+
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.top h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.01em}
+.sample{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--todo);background:var(--todo-soft);padding:3px 8px;border-radius:999px;white-space:nowrap}
+
+.summary{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.monthnav{display:flex;align-items:center;justify-content:space-between}
+.monthnav button{background:none;border:1px solid var(--line);border-radius:10px;width:38px;height:38px;font-size:18px}
+.monthnav .label{font-size:17px;font-weight:700}
+.rate{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.rate .big{font-size:34px;font-weight:600;line-height:1;color:var(--accent)}
+.rate .big small{font-size:16px;margin-left:2px}
+.counts{display:flex;gap:14px;font-size:13px;color:var(--muted)}
+.counts b{font-family:var(--font-num);font-size:16px;margin-left:4px}
+.counts .d b{color:var(--done)} .counts .t b{color:var(--todo)}
+.bar{height:8px;border-radius:999px;background:var(--todo-soft);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--done);border-radius:999px;transition:width .3s}
+.deadline{font-size:13px;color:var(--muted)}
+.deadline.hot{color:var(--risk);font-weight:600}
+
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px}
+.tabs button{border:0;background:none;border-radius:9px;padding:9px 0;font-weight:600;font-size:14px;color:var(--muted)}
+.tabs button[aria-selected="true"]{background:var(--accent);color:var(--surface)}
+.tabs .cnt{font-family:var(--font-num);font-size:12px;margin-left:3px}
+
+/* 달력 */
+.cal{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px}
+.dow,.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.dow span{text-align:center;font-size:12px;color:var(--muted);padding:4px 0}
+.dow span:first-child{color:var(--risk)}
+.day{border:0;background:none;border-radius:10px;min-height:58px;padding:5px 2px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.day .n{font-family:var(--font-num);font-size:14px}
+.day.sun .n{color:var(--risk)}
+.day.out{visibility:hidden}
+.day.today .n{background:var(--fg);color:var(--bg);border-radius:999px;padding:0 6px}
+.day[aria-pressed="true"]{background:var(--accent-soft);outline:1.5px solid var(--accent)}
+.chips{display:flex;flex-direction:column;gap:2px;align-items:center}
+.chip{font-family:var(--font-num);font-size:10.5px;line-height:1.3;padding:0 5px;border-radius:5px;font-weight:600}
+.chip.d{background:var(--done-soft);color:var(--done)}
+.chip.t{background:var(--todo-soft);color:var(--todo)}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);padding:8px 4px 2px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+
+/* 리스트 */
+.section-h{display:flex;justify-content:space-between;align-items:baseline;margin:4px 2px 0}
+.section-h h2{font-size:15px;margin:0}
+.section-h span{font-size:12px;color:var(--muted)}
+.list{display:flex;flex-direction:column;gap:8px}
+.site{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:1fr auto;gap:4px 10px}
+.site .name{font-weight:600;min-width:0}
+.site .meta{grid-column:1/-1;font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:2px 10px}
+.site .addr{grid-column:1/-1;font-size:12.5px;color:var(--muted);min-width:0}
+.badge{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap;align-self:start}
+.badge.d{background:var(--done-soft);color:var(--done)}
+.badge.t{background:var(--todo-soft);color:var(--todo)}
+.badge.r{background:var(--risk-soft);color:var(--risk)}
+.tag{font-size:11px;font-weight:600;border:1px solid var(--line);border-radius:5px;padding:0 5px;color:var(--muted)}
+.result-a{color:var(--done)} .result-b{color:var(--todo)} .result-c{color:var(--risk)}
+.actions{grid-column:1/-1;display:flex;gap:8px;margin-top:6px}
+.actions button{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:8px 0;font-size:13px;font-weight:600}
+.actions button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.empty{text-align:center;color:var(--muted);font-size:13.5px;padding:22px 10px;background:var(--surface);border:1px dashed var(--line);border-radius:12px}
+
+.daylist-h{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.daylist-h button{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:6px 10px;display:flex;flex-direction:column;align-items:center;min-width:52px}
+.daylist-h button .w{font-size:11px;color:var(--muted)}
+.daylist-h button .n{font-family:var(--font-num);font-weight:600}
+.daylist-h button .c{font-size:10.5px;font-family:var(--font-num);color:var(--muted)}
+.daylist-h button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.daylist-h button[aria-pressed="true"] .w,.daylist-h button[aria-pressed="true"] .c{color:var(--surface)}
+
+.top-r{display:flex;align-items:center;gap:8px}
+.gear{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:4px 10px;font-size:13px;font-weight:600}
+.sample.live{color:var(--done);background:var(--done-soft)}
+.settings{background:var(--surface);border:1px solid var(--accent);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.settings h2{font-size:15px;margin:0 0 4px}
+.settings label{font-size:12.5px;font-weight:600;color:var(--muted);margin-top:6px}
+.settings input,.settings textarea{font:inherit;font-size:14px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px 10px;width:100%;min-width:0}
+.settings textarea{font-family:var(--font-num);resize:vertical}
+.settings .hint{font-size:12px;color:var(--muted);margin:0}
+.settings-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.settings-actions button{flex:1 1 auto;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:9px 12px;font-size:13px;font-weight:600}
+.settings-actions button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.status{font-size:12.5px;margin:4px 0 0;white-space:pre-line}
+.status.err{color:var(--risk)} .status.ok{color:var(--done)}
+.foot{font-size:12px;color:var(--muted);line-height:1.6;border-top:1px solid var(--line);padding-top:12px}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+
+<div class="app">
+  <header class="top">
+    <h1>내 현장 점검 달력</h1>
+    <div class="top-r">
+      <span class="sample" id="modeBadge">샘플 데이터</span>
+      <button class="gear" id="openSettings" aria-label="설정">설정</button>
+    </div>
+  </header>
+
+  <section class="settings" id="settings" hidden aria-label="설정">
+    <h2>승강기정보센터 연결</h2>
+    <label for="svcKey">공공데이터포털 인증키 (일반 인증키)</label>
+    <input id="svcKey" type="password" autocomplete="off" spellcheck="false" placeholder="data.go.kr 마이페이지의 인증키">
+    <p class="hint">인증키는 이 기기 브라우저에만 저장되고, 페이지 코드나 다른 사람에게는 전달되지 않습니다.</p>
+    <label for="elevNos">내 현장 승강기고유번호 (한 줄에 하나)</label>
+    <textarea id="elevNos" rows="5" spellcheck="false" placeholder="1805075&#10;1805076"></textarea>
+    <label for="proxyUrl">중계 서버 주소 (선택)</label>
+    <input id="proxyUrl" type="url" spellcheck="false" placeholder="비워 두면 apis.data.go.kr 로 바로 호출">
+    <div class="settings-actions">
+      <button id="saveSettings" class="primary">저장하고 불러오기</button>
+      <button id="useSample">샘플 보기</button>
+      <button id="closeSettings">닫기</button>
+    </div>
+    <p class="status" id="connStatus" role="status"></p>
+  </section>
+
+  <section class="summary" aria-label="이번 달 요약">
+    <div class="monthnav">
+      <button id="prev" aria-label="이전 달">‹</button>
+      <span class="label" id="monthLabel"></span>
+      <button id="next" aria-label="다음 달">›</button>
+    </div>
+    <div class="rate">
+      <div class="big num" id="rate"></div>
+      <div class="counts">
+        <span class="d">점검완료<b id="cDone"></b></span>
+        <span class="t">미점검<b id="cTodo"></b></span>
+        <span>전체<b id="cAll"></b></span>
+      </div>
+    </div>
+    <div class="bar"><i id="barFill"></i></div>
+    <div class="deadline" id="deadline"></div>
+  </section>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-month" aria-selected="true" data-tab="month">월별</button>
+    <button role="tab" id="tab-day" aria-selected="false" data-tab="day">일자별</button>
+    <button role="tab" id="tab-left" aria-selected="false" data-tab="left">남은 현장<span class="cnt" id="leftCnt"></span></button>
+  </nav>
+
+  <main id="view"></main>
+
+  <p class="foot">
+    점검 결과 표기: A 양호 · B 주의관찰 · C 긴급수리. 승강기 자체점검은 월 1회 이상 해야 하므로, 이달 말일까지 점검 기록이 없는 현장을 "남은 현장"으로 봅니다.
+    '샘플 데이터' 표시가 있으면 예시 현장입니다. 오른쪽 위 설정에서 공공데이터포털 인증키와 승강기고유번호를 넣으면 실제 점검 기록을 불러옵니다.
+  </p>
+</div>
+
+<script>
+/* ================================================================
+   데이터 소스 (API 연동 지점)
+   지금은 SampleSource를 쓴다. 실제 연동 시 ApiSource를 구현해 교체.
+   - 자체점검 결과: apis.data.go.kr/B553664/ElevatorSelfCheckService
+     (요청: 점검년월 YYYYMM + 승강기고유번호, 응답: 점검일자·점검자·결과 등)
+   - 검사유효만료/유지관리업체: apis.data.go.kr/B553664/ElevatorInspctExpService
+   공공데이터포털 API는 브라우저에서 직접 호출이 막히는(CORS) 경우가 많아
+   서비스키를 숨기는 작은 프록시 서버를 거쳐 호출하는 것을 가정한다.
+   ================================================================ */
+const _n = new Date(); const TODAY = new Date(_n.getFullYear(), _n.getMonth(), _n.getDate());
+
+const SITES = [
+  ["s01","한빛타워","서울 강남구 테헤란로 152","2134-567",3,"승객용","FM","2027-03-14"],
+  ["s02","서초 리버뷰 아파트 101동","서울 서초구 반포대로 58","2210-114",3,"승객용","POG","2027-01-09"],
+  ["s03","대치 그린빌딩","서울 강남구 삼성로 412","1987-033",4,"승객용","FM","2026-12-20"],
+  ["s04","양재 물류센터","서울 서초구 양재대로 11","2301-778",5,"화물용","FM","2027-06-02"],
+  ["s05","역삼 메디컬센터","서울 강남구 논현로 508","2056-402",6,"침대용","POG","2027-02-18"],
+  ["s06","선릉 오피스텔","서울 강남구 선릉로 433","2177-219",9,"승객용","FM","2027-04-30"],
+  ["s07","잠원 한강아파트 3동","서울 서초구 잠원로 37","1899-651",10,"승객용","POG","2027-05-11"],
+  ["s08","논현 주차빌딩","서울 강남구 학동로 120","2244-090",11,"자동차용","FM","2026-12-08"],
+  ["s09","방배 시니어센터","서울 서초구 방배로 201","2012-388",12,"장애인용","POG","2027-08-25"],
+  ["s10","삼성 컨벤션몰","서울 강남구 영동대로 513","2290-505",13,"에스컬레이터","FM","2027-07-15"],
+  ["s11","개포 상가A동","서울 강남구 개포로 616","1955-127",16,"승객용","FM","2027-02-03"],
+  ["s12","도곡 렉슬 205동","서울 강남구 도곡로 211","2101-846",17,"승객용","POG","2027-09-19"],
+  ["s13","청담 갤러리빌딩","서울 강남구 압구정로 461","2263-312",18,"승객용","FM","2027-03-27"],
+  ["s14","내곡 공공청사","서울 서초구 헌릉로 8길 20","2318-041",19,"승객용","POG","2027-10-05"],
+  ["s15","신사 호텔 별관","서울 강남구 도산대로 155","2088-773",20,"승객용","FM","2027-01-28"],
+  ["s16","우면 연구동","서울 서초구 태봉로 114","2199-260",23,"화물용","POG","2027-06-21"],
+  ["s17","일원 초등학교","서울 강남구 일원로 31","2007-594",24,"장애인용","FM","2027-04-12"],
+  ["s18","수서 역세권 오피스","서울 강남구 밤고개로 99","2335-188",25,"승객용","FM","2027-11-01"],
+  ["s19","반포 쇼핑타운","서울 서초구 신반포로 176","1972-430",26,"에스컬레이터","POG","2027-05-30"],
+  ["s20","세곡 푸르지오 108동","서울 강남구 헌릉로 590","2276-915",27,"승객용","FM","2026-12-14"],
+  ["s21","서초 법조빌딩","서울 서초구 서초중앙로 148","2149-062",27,"승객용","POG","2027-02-26"],
+  ["s22","압구정 현대상가","서울 강남구 압구정로 165","1931-704",30,"승객용","FM","2027-08-08"],
+  ["s23","양재 꽃시장 관리동","서울 서초구 강남대로 27","2122-357",30,"화물용","POG","2027-03-03"],
+  ["s24","율현 공원 관리사무소","서울 강남구 율현동 2-1","2308-829",30,"장애인용","FM","2027-07-07"]
+].map(([id,name,addr,elevNo,baseDay,kind,team,expire])=>({id,name,addr,elevNo,baseDay,kind,team,expire}));
+
+const INSPECTORS = ["김도윤","박서준","이하린","정민재"];
+const ym = (y,m)=>`${y}${String(m+1).padStart(2,"0")}`;
+const daysIn = (y,m)=>new Date(y,m+1,0).getDate();
+
+const SampleSource = {
+  async getMySites(){ return SITES; },
+  /* 해당 월 점검 기록. 완료 기록 + 예정일(아직 안 한 현장) */
+  async getSelfChecks(y,m){
+    const dim = daysIn(y,m), key = y*12+m, todayKey = TODAY.getFullYear()*12+TODAY.getMonth();
+    return SITES.map((s,i)=>{
+      const shift = ((i*7 + key) % 3) - 1;               // 달마다 하루쯤 흔들기
+      const day = Math.min(dim, Math.max(1, s.baseDay + shift));
+      const date = new Date(y,m,day);
+      let done;
+      if (key < todayKey) done = true;                    // 지난달: 모두 완료
+      else if (key > todayKey) done = false;              // 다음달: 예정만
+      else done = i < 19 && date <= TODAY;                // 이번달: 19곳 완료, 5곳 남음
+      const r = (i*13+key)%17;
+      return {
+        siteId:s.id, date, done,
+        inspector: INSPECTORS[(i+key)%4],
+        result: done ? (r===0?"C":r<4?"B":"A") : null
+      };
+    });
+  }
+};
+/* ---------- 실제 API (설정 화면에서 인증키·승강기번호를 넣으면 사용) ---------- */
+const CFG_KEY = "elv-settings";
+function loadCfg(){ try{ return JSON.parse(localStorage.getItem(CFG_KEY)||"{}"); }catch(e){ return {}; } }
+function saveCfg(c){ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); return true; }catch(e){ return false; } }
+
+function parseDate(s){
+  if (!s) return null; s = String(s).replace(/[^0-9]/g,"");
+  if (s.length < 8) return null;
+  return new Date(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8));
+}
+async function callApi(cfg, path, params){
+  const base = (cfg.proxy || "https://apis.data.go.kr").replace(/\/$/,"");
+  const q = new URLSearchParams({_type:"json", ...params});
+  if (cfg.key) q.set("serviceKey", cfg.key);              // 중계 서버를 쓰면 키는 서버에 보관
+  let res;
+  for (let i=0; ; i++){                                   // 공공데이터포털은 가끔 연결을 끊음 → 재시도
+    try { res = await fetch(`${base}/B553664/${path}?${q}`); break; }
+    catch(e){ if (i>=2) throw new Error("NETWORK"); await new Promise(r=>setTimeout(r, 600*(i+1))); }
+  }
+  const text = await res.text();
+  if (text.trim().startsWith("<")){                       // 오류는 XML로 옴
+    const doc = new DOMParser().parseFromString(text,"text/xml");
+    const err = doc.querySelector("returnAuthMsg,errMsg,resultMsg")?.textContent || "알 수 없는 응답";
+    if (/NOT_REGISTERED|등록되지/.test(text)) throw new Error("NOT_REGISTERED:"+path.split("/")[0]);
+    const items = [...doc.querySelectorAll("item")].map(it=>Object.fromEntries([...it.children].map(c=>[c.tagName,c.textContent])));
+    if (!items.length && !/NORMAL/.test(text)) throw new Error(err);
+    return items;
+  }
+  if (/NOT_REGISTERED/.test(text)) throw new Error("NOT_REGISTERED:"+path.split("/")[0]);
+  const json = JSON.parse(text);
+  const hdr = json.response?.header || json.OpenAPI_ServiceResponse?.cmmMsgHeader;
+  if (!res.ok || (hdr?.resultCode && hdr.resultCode !== "00" && hdr.resultCode !== "03"))
+    throw new Error(hdr?.resultMsg || hdr?.returnAuthMsg || ("HTTP "+res.status));
+  const body = json.response?.body || {};
+  let item = body.items?.item ?? body.item ?? [];
+  return Array.isArray(item) ? item : [item];
+}
+const ApiSource = {
+  async getMySites(){
+    const cfg = loadCfg();
+    return Promise.all(cfg.nos.map(async no=>{
+      const [it] = await callApi(cfg, "ElevatorInformationService/getElevatorViewM", {elevator_no:no});
+      return { id:no, elevNo:no,
+        name: it ? `${it.buldNm}${it.elvtrAsignNo ? " "+it.elvtrAsignNo+"호기" : ""}` : `승강기 ${no}`,
+        addr: it ? [it.address1, it.address2].filter(Boolean).join(" ") : "",
+        kind: it?.elvtrKindNm || "", team: "", expire: it?.applcEnDt || "",
+        company: it?.mntCpnyNm || "" };
+    }));
+  },
+  async getSelfChecks(y,m){
+    const cfg = loadCfg();
+    return Promise.all(cfg.nos.map(async no=>{
+      const rows = await callApi(cfg, "ElevatorSelfCheckService/getSelfCheckList", {pageNo:1, numOfRows:1, yyyymm:ym(y,m), elevator_no:no});
+      const r = rows.find(x=>x.selchkBeginDate) || null;
+      return { siteId:no, done: !!r, date: r ? parseDate(r.selchkBeginDate) : null,
+               inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null };
+    }));
+  }
+};
+let Data = SampleSource;
+function pickSource(){
+  const c = loadCfg();
+  Data = ((c.key || c.proxy) && c.nos?.length && !c.sample) ? ApiSource : SampleSource;
+  const b = $("modeBadge"); const live = Data===ApiSource;
+  b.textContent = live ? "실시간 연결" : "샘플 데이터"; b.classList.toggle("live", live);
+}
+
+/* ================= 화면 ================= */
+const WD = ["일","월","화","수","목","금","토"];
+const state = { y:TODAY.getFullYear(), m:TODAY.getMonth(), tab:"month", day:TODAY.getDate(), sites:[], checks:[] };
+const $ = id=>document.getElementById(id);
+const fmtDate = d=>`${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]})`;
+const siteOf = id=>state.sites.find(s=>s.id===id);
+const isThisMonth = ()=>state.y===TODAY.getFullYear() && state.m===TODAY.getMonth();
+
+function expireBadge(s){
+  if (!s.expire) return "";
+  const exp = new Date(s.expire), diff = Math.round((exp - TODAY)/864e5);
+  return diff <= 30 && diff >= 0 ? `<span class="tag" style="color:var(--risk);border-color:var(--risk)">검사만료 D-${diff}</span>` : "";
+}
+function siteCard(c, opts={}){
+  const s = siteOf(c.siteId);
+  let badge;
+  if (c.done) badge = `<span class="badge d">점검완료${c.date ? " "+fmtDate(c.date) : ""}</span>`;
+  else if (!c.date) badge = `<span class="badge t">미점검</span>`;
+  else if (isThisMonth() && c.date < TODAY) badge = `<span class="badge r">예정일 지남</span>`;
+  else badge = `<span class="badge t">예정 ${fmtDate(c.date)}</span>`;
+  const rc = /C|긴급/.test(c.result||"") ? "c" : /B|주의/.test(c.result||"") ? "b" : "a";
+  const res = c.done ? `<span>결과 <b class="result-${rc}">${c.result||"-"}</b></span>${c.inspector?`<span>점검자 ${c.inspector}</span>`:""}` : "";
+  return `<article class="site">
+    <div class="name">${s.name}</div>${badge}
+    <div class="meta"><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${expireBadge(s)}</div>
+    <div class="addr">${s.addr}</div>
+    ${opts.actions ? `<div class="actions"><button data-act="nav" data-id="${s.id}">길찾기</button><button class="primary" data-act="done" data-id="${s.id}">점검 완료로 표시</button></div>`:""}
+  </article>`;
+}
+
+function renderSummary(){
+  const total = state.checks.length, done = state.checks.filter(c=>c.done).length, todo = total-done;
+  const pct = total ? Math.round(done/total*100) : 0;
+  $("monthLabel").textContent = `${state.y}년 ${state.m+1}월`;
+  $("rate").innerHTML = `${pct}<small>%</small>`;
+  $("cDone").textContent = done; $("cTodo").textContent = todo; $("cAll").textContent = total;
+  $("barFill").style.width = pct+"%";
+  $("leftCnt").textContent = todo;
+  const dl = $("deadline");
+  const nowKey = TODAY.getFullYear()*12+TODAY.getMonth(), key = state.y*12+state.m;
+  if (key === nowKey){
+    const left = daysIn(state.y,state.m) - TODAY.getDate();
+    dl.textContent = todo===0 ? "이번 달 자체점검을 모두 마쳤습니다." :
+      left===0 ? `오늘이 이번 달 마지막 날입니다. 남은 ${todo}곳을 오늘 점검해야 합니다.` :
+      `말일까지 ${left}일, 남은 현장 ${todo}곳`;
+    dl.className = "deadline" + (todo && left<=3 ? " hot":"");
+  } else if (key < nowKey){ dl.textContent = "지난 달 기록"; dl.className="deadline"; }
+  else { dl.textContent = "점검 예정만 표시됩니다"; dl.className="deadline"; }
+}
+
+function renderMonth(){
+  const first = new Date(state.y,state.m,1).getDay(), dim = daysIn(state.y,state.m);
+  let cells = "";
+  for (let i=0;i<first;i++) cells += `<span class="day out"></span>`;
+  for (let d=1; d<=dim; d++){
+    const dayChecks = state.checks.filter(c=>c.date && c.date.getDate()===d);
+    const dn = dayChecks.filter(c=>c.done).length, td = dayChecks.length-dn;
+    const isToday = isThisMonth() && d===TODAY.getDate();
+    const wd = (first+d-1)%7;
+    cells += `<button class="day${wd===0?" sun":""}${isToday?" today":""}" data-day="${d}" aria-pressed="${d===state.day}" aria-label="${state.m+1}월 ${d}일 완료 ${dn} 미점검 ${td}">
+      <span class="n">${d}</span><span class="chips">${dn?`<span class="chip d">✓${dn}</span>`:""}${td?`<span class="chip t">${td}</span>`:""}</span></button>`;
+  }
+  const sel = state.checks.filter(c=>c.date && c.date.getDate()===state.day);
+  $("view").innerHTML = `
+    <div class="cal">
+      <div class="dow">${WD.map(w=>`<span>${w}</span>`).join("")}</div>
+      <div class="grid">${cells}</div>
+      <div class="legend"><span><i style="background:var(--done)"></i>점검완료</span><span><i style="background:var(--todo)"></i>예정·미점검</span></div>
+    </div>
+    <div class="section-h"><h2>${state.m+1}월 ${state.day}일</h2><span>${sel.length}곳</span></div>
+    <div class="list">${sel.length ? sel.map(c=>siteCard(c)).join("") : `<div class="empty">이 날짜에는 점검 기록이나 예정이 없습니다.</div>`}</div>`;
+}
+
+function renderDay(){
+  const dim = daysIn(state.y,state.m);
+  let strip = "";
+  for (let d=1; d<=dim; d++){
+    const n = state.checks.filter(c=>c.date && c.date.getDate()===d).length;
+    if (!n) continue;
+    const wd = new Date(state.y,state.m,d).getDay();
+    strip += `<button data-day="${d}" aria-pressed="${d===state.day}"><span class="w">${WD[wd]}</span><span class="n">${d}</span><span class="c">${n}곳</span></button>`;
+  }
+  const groups = [];
+  for (let d=1; d<=dim; d++){
+    const list = state.checks.filter(c=>c.date && c.date.getDate()===d);
+    if (list.length) groups.push(`<div class="section-h" id="d${d}"><h2>${fmtDate(new Date(state.y,state.m,d))}</h2><span>완료 ${list.filter(c=>c.done).length} / ${list.length}</span></div><div class="list">${list.map(c=>siteCard(c)).join("")}</div>`);
+  }
+  $("view").innerHTML = `<div class="daylist-h" id="strip">${strip}</div><div class="list" style="gap:12px">${groups.join("")}</div>`;
+}
+
+function renderLeft(){
+  const left = state.checks.filter(c=>!c.done).sort((a,b)=>(a.date||Infinity)-(b.date||Infinity));
+  $("view").innerHTML = `
+    <div class="section-h"><h2>${state.m+1}월 남은 현장</h2><span>예정일 빠른 순</span></div>
+    <div class="list">${left.length ? left.map(c=>siteCard(c,{actions:true})).join("") : `<div class="empty">남은 현장이 없습니다. 이번 달 점검을 모두 마쳤습니다.</div>`}</div>`;
+}
+
+function render(){
+  renderSummary();
+  document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===state.tab));
+  ({month:renderMonth, day:renderDay, left:renderLeft})[state.tab]();
+}
+
+/* 기기별 편의: 직접 완료로 표시한 현장 (브라우저에만 저장) */
+const LS_KEY = "elv-manual-done";
+function loadManual(){ try{ return JSON.parse(localStorage.getItem(LS_KEY)||"{}"); }catch(e){ return {}; } }
+function saveManual(o){ try{ localStorage.setItem(LS_KEY, JSON.stringify(o)); }catch(e){} }
+
+function explain(e){
+  const m = String(e.message||e);
+  if (m==="NETWORK") return "서버에 연결하지 못했습니다. 이 미리보기 페이지는 보안상 외부 서버 호출이 막혀 있어서, 실제 조회는 앱을 따로 배포하거나 중계 서버를 둔 뒤에 됩니다.";
+  if (m.startsWith("NOT_REGISTERED:ElevatorSelfCheckService")) return "이 인증키는 '승강기자체점검결과정보' API에 활용신청이 되어 있지 않습니다. 공공데이터포털에서 이 API도 활용신청해 주세요.";
+  if (m.startsWith("NOT_REGISTERED")) return "등록되지 않은 인증키입니다. 일반 인증키(Decoding)를 그대로 붙여 넣었는지 확인해 주세요.";
+  return "조회 실패: "+m;
+}
+async function load(){
+  pickSource();
+  try {
+    state.sites = await Data.getMySites();
+    state.checks = await Data.getSelfChecks(state.y, state.m);
+  } catch(e){
+    const st = $("connStatus"); st.textContent = explain(e); st.className = "status err";
+    $("settings").hidden = false;
+    const c = loadCfg(); c.sample = true; saveCfg(c); pickSource();
+    state.sites = await Data.getMySites();
+    state.checks = await Data.getSelfChecks(state.y, state.m);
+  }
+  const manual = loadManual()[ym(state.y,state.m)] || [];
+  state.checks.forEach(c=>{ if(!c.done && manual.includes(c.siteId)){ c.done=true; c.date=new Date(TODAY); c.result="A"; c.inspector="나"; }});
+  if (state.day > daysIn(state.y,state.m)) state.day = 1;
+  render();
+}
+
+$("prev").onclick = ()=>{ state.m--; if(state.m<0){state.m=11;state.y--;} state.day = 1; load(); };
+$("next").onclick = ()=>{ state.m++; if(state.m>11){state.m=0;state.y++;} state.day = 1; load(); };
+document.querySelector(".tabs").addEventListener("click", e=>{
+  const b = e.target.closest("button[data-tab]"); if(!b) return;
+  state.tab = b.dataset.tab; render();
+});
+$("view").addEventListener("click", e=>{
+  const dayBtn = e.target.closest("[data-day]");
+  if (dayBtn){
+    state.day = +dayBtn.dataset.day;
+    if (state.tab==="day"){ render(); document.getElementById("d"+state.day)?.scrollIntoView({behavior:"smooth",block:"start"}); }
+    else render();
+    return;
+  }
+  const act = e.target.closest("[data-act]"); if(!act) return;
+  const s = siteOf(act.dataset.id);
+  if (act.dataset.act==="done"){
+    const all = loadManual(), k = ym(state.y,state.m);
+    all[k] = [...new Set([...(all[k]||[]), s.id])]; saveManual(all);
+    const c = state.checks.find(c=>c.siteId===s.id);
+    c.done = true; c.date = new Date(TODAY); c.result="A"; c.inspector="나";
+    render();
+  } else if (act.dataset.act==="nav"){
+    act.textContent = s.addr; act.disabled = true;
+  }
+});
+/* 설정 화면 */
+function fillSettings(){
+  const c = loadCfg();
+  $("svcKey").value = c.key || ""; $("elevNos").value = (c.nos||[]).join("\n"); $("proxyUrl").value = c.proxy || "";
+}
+$("openSettings").onclick = ()=>{ fillSettings(); $("settings").hidden = !$("settings").hidden; };
+$("closeSettings").onclick = ()=>{ $("settings").hidden = true; };
+$("useSample").onclick = ()=>{ const c = loadCfg(); c.sample = true; saveCfg(c); $("connStatus").textContent = "샘플 데이터로 보고 있습니다."; $("connStatus").className="status"; load(); };
+$("saveSettings").onclick = async ()=>{
+  const key = $("svcKey").value.trim();
+  const nos = [...new Set($("elevNos").value.split(/[\s,]+/).map(s=>s.replace(/[^0-9]/g,"")).filter(Boolean))];
+  const st = $("connStatus");
+  if ((!key && !$("proxyUrl").value.trim()) || !nos.length){ st.textContent = "인증키(또는 중계 서버 주소)와 승강기고유번호를 하나 이상 넣어 주세요."; st.className="status err"; return; }
+  const ok = saveCfg({key, nos, proxy: $("proxyUrl").value.trim(), sample:false});
+  st.textContent = ok ? `승강기 ${nos.length}대 조회 중…` : "이 브라우저는 설정을 저장할 수 없습니다(사생활 보호 모드 등).";
+  st.className = "status";
+  if (!ok) return;
+  await load();
+  if (Data===ApiSource){ st.textContent = `승강기 ${nos.length}대를 불러왔습니다.`; st.className = "status ok"; }
+};
+
+if (!isThisMonth()) state.day = 1;
+load();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>

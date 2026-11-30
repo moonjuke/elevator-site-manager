@@ -1,0 +1,9 @@
+name = "elevator-proxy"
+main = "worker.js"
+compatibility_date = "2024-11-01"
+
+# 인증키는 여기 적지 말고 아래 명령으로 비밀값으로 넣는다:
+#   npx wrangler secret put SERVICE_KEY
+# 앱 주소만 허용하려면(권장):
+# [vars]
+# ALLOWED_ORIGIN = "https://moonjuke.github.io"
