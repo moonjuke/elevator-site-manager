@@ -167,6 +167,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .gate button{border:1px solid var(--accent);background:var(--accent);color:var(--surface);border-radius:10px;padding:12px;font-weight:700;font-size:15px}
 .gate button.ghost{background:var(--bg);color:var(--fg);border-color:var(--line)}
 .who{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.who .push{border:1px solid var(--accent);border-radius:999px;padding:1px 8px}
 .who button{border:0;background:none;color:var(--accent);font-size:12px;font-weight:600;padding:0}
 #members{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 #members h3{font-size:14px;margin:8px 0 2px}
@@ -262,7 +263,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 <script src="firebase-config.js"></script>
 <script>
-  if (window.FIREBASE_CONFIG) ["app","auth","firestore"].forEach(m=>
+  if (window.FIREBASE_CONFIG) ["app","auth","firestore", ...("serviceWorker" in navigator ? ["messaging"] : [])].forEach(m=>
     document.write(`<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-${m}-compat.js"><\/script>`));
 </script>
 <script src="team.js"></script>
@@ -583,6 +584,9 @@ async function loadInspections(){
   if (Data !== ApiSource || state.inspLoading) return;
   const cfg = loadCfg(), cache = readInspCache(), now = Date.now();
   const toItems = arr => (arr||[]).map(r=>({...r, date:parseYmd(r.d), recptn:parseYmd(r.r)})).filter(r=>r.date);
+  if (window.Team?.user && Team.readRecptn){            // 팀 공용 미리 조회 기록 (2시간마다 갱신)
+    try { const sh = await Team.readRecptn(); if (now - sh.at < 3*3600e3) Object.entries(sh.items).forEach(([no, items])=>{ cache[no] = {at: sh.at, items}; }); } catch(e){}
+  }
   const need = [];
   state.sites.forEach(s=>{ const c = cache[s.id]; if (c && now - c.at < INSP_TTL) state.insp[s.id] = toItems(c.items); else need.push(s); });
   if (!need.length) return;
@@ -898,8 +902,9 @@ $("saveSettings").onclick = async ()=>{
 };
 
 if (!isThisMonth()) state.day = 1;
-if (window.Team) Team.boot().then(()=>{ Manual = Team.manualStore; load(); });
-else load();
+const openInsp = ()=>{ if (new URLSearchParams(location.search).get("tab")==="insp") $("tab-insp")?.click(); };   // 알림을 눌러 열었을 때
+if (window.Team) Team.boot().then(()=>{ Manual = Team.manualStore; load().then(openInsp); });
+else load().then(openInsp);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>

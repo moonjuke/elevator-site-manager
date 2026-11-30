@@ -1,5 +1,5 @@
 // 앱 화면을 캐시해 두어 오프라인에서도 열리게 한다. API 응답은 캐시하지 않는다.
-const CACHE = "elv-app-v3";
+const CACHE = "elv-app-v4";
 const ASSETS = ["./", "index.html", "manifest.webmanifest", "icon.svg", "team.js", "firebase-config.js"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))));
 self.addEventListener("activate", e => e.waitUntil(
@@ -10,4 +10,22 @@ self.addEventListener("fetch", e => {
   e.respondWith(fetch(e.request).then(r => {
     const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r;
   }).catch(() => caches.match(e.request)));
+});
+
+// 검사 접수 알림 (Firebase 클라우드 메시징 웹 푸시)
+self.addEventListener("push", e => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) { d = { notification: { body: e.data && e.data.text() } }; }
+  const n = d.notification || d.data || {};
+  const data = d.data || {};
+  e.waitUntil(self.registration.showNotification(n.title || "검사 일정 알림", {
+    body: n.body || "", icon: "icon.svg", badge: "icon.svg", tag: data.tag || undefined, data: { url: data.url || "./?tab=insp" }
+  }));
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || "./", self.registration.scope).href;
+  e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then(ws => {
+    const w = ws.find(c => c.url.startsWith(self.registration.scope));
+    return w ? (w.navigate(url).catch(() => {}), w.focus()) : clients.openWindow(url);
+  }));
 });

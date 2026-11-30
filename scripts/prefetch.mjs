@@ -73,3 +73,43 @@ for (const [y, m] of months) {
   await ref.set({ at: admin.firestore.FieldValue.serverTimestamp(), checks });
   console.log(ym, "checked", ok, "/", todo.length, "done", Object.values(checks).filter(c => c.done).length, "/", NOS.length);
 }
+
+// 검사 접수(검사 예정일): 새로 잡힌 검사가 있으면 팀원 기기로 푸시 알림
+const today = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}${String(now.getUTCDate()).padStart(2, "0")}`;
+const recRef = db.doc("cache/recptn"), recOld = (await recRef.get()).data() || {};
+const firstRun = !recOld.items;
+const items = {}, fresh = [];
+let recOk = 0;
+await mapLimit(NOS, 3, async no => {
+  let rows;
+  try { rows = await call("ElevatorRecptnService/getRecptnV1", { pageNo: 1, numOfRows: 50, elevator_no: no }); }
+  catch (e) { console.log("recptn", e.message.slice(0, 80)); return; }
+  if (!rows) { if (recOld.items?.[no]) items[no] = recOld.items[no]; return; }
+  recOk++;
+  items[no] = rows.map(r => ({ d: String(r.inspctDt || ""), kind: r.inspctKindNm || "", office: r.inspctInsttNm || "", r: String(r.recptnDe || "") })).filter(r => r.d);
+  const seen = new Set((recOld.items?.[no] || []).map(r => r.d + r.kind));
+  for (const r of items[no]) if (r.d >= today && !seen.has(r.d + r.kind)) fresh.push({ no, ...r });
+});
+await recRef.set({ at: admin.firestore.FieldValue.serverTimestamp(), items });
+console.log("recptn", recOk, "/", NOS.length, "new", fresh.length, firstRun ? "(first run: no alerts)" : "");
+
+if (fresh.length && !firstRun) {
+  const sites = (await db.doc("cache/sites").get()).data()?.sites || {};
+  const md = d => `${+d.slice(4, 6)}/${+d.slice(6, 8)}`;
+  const line = f => `${sites[f.no]?.name || "승강기 " + f.no} ${md(f.d)} ${f.kind}`.trim();
+  fresh.sort((a, b) => a.d.localeCompare(b.d));
+  const title = fresh.length === 1 ? "검사 일정이 새로 잡혔습니다" : `검사 일정 ${fresh.length}건이 새로 잡혔습니다`;
+  const body = fresh.slice(0, 4).map(line).join("\n") + (fresh.length > 4 ? `\n외 ${fresh.length - 4}건` : "");
+  const pushDocs = (await db.collection("push").get()).docs;
+  for (const doc of pushDocs) {
+    const tokens = doc.data().tokens || [];
+    if (!tokens.length) continue;
+    const res = await admin.messaging().sendEachForMulticast({
+      tokens, data: { url: "./?tab=insp", tag: "recptn-" + today },
+      webpush: { notification: { title, body, icon: "icon.svg", tag: "recptn-" + today }, fcmOptions: { link: "https://moonjuke.github.io/elevator-site-manager/?tab=insp" } }
+    });
+    const bad = tokens.filter((t, i) => !res.responses[i].success && /registration-token-not-registered|invalid-argument/.test(res.responses[i].error?.code || ""));
+    if (bad.length) await doc.ref.update({ tokens: admin.firestore.FieldValue.arrayRemove(...bad) });
+    console.log("push", doc.id.slice(0, 6), "sent", res.successCount, "/", tokens.length);
+  }
+}

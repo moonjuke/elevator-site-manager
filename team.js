@@ -23,8 +23,13 @@
   function chip(){
     let el = document.getElementById("who");
     if (!el){ el = document.createElement("div"); el.id = "who"; el.className = "who"; document.querySelector(".top").after(el); }
-    el.innerHTML = T.user ? `${esc(T.me?.name || T.user.displayName)}${T.isAdmin ? " · 관리자" : ""} <button id="logout">로그아웃</button>` : "";
+    const pushOn = pushReady() && Notification.permission === "granted" && localStorage.getItem("elv-push") === "1";
+    el.innerHTML = T.user ? `${esc(T.me?.name || T.user.displayName)}${T.isAdmin ? " · 관리자" : ""}`
+      + (T.me?.status === "active" && pushReady() ? ` <button class="push" id="pushBtn">${pushOn ? "알림 켜짐" : "검사 알림 켜기"}</button>` : "")
+      + ` <button id="logout">로그아웃</button>` : "";
     const b = document.getElementById("logout"); if (b) b.onclick = () => auth.signOut().then(() => location.reload());
+    const pb = document.getElementById("pushBtn");
+    if (pb) pb.onclick = () => (pushOn ? T.disablePush() : T.enablePush()).then(chip).catch(e => alert("알림을 켜지 못했습니다: " + (e.message || e)));
   }
 
   async function login(){
@@ -71,7 +76,7 @@
         document.getElementById("gOut").onclick = () => auth.signOut();
         return;
       }
-      hideGate();
+      hideGate(); refreshPush();
       if (!window.TEAM_CFG && T.isAdmin) setTimeout(() => { document.getElementById("openSettings").click(); }, 0);
       resolve();
     });
@@ -89,6 +94,44 @@
     const cd = c.exists ? c.data() : {}, sd = s.exists ? s.data() : {};
     return { at: cd.at?.toMillis?.() || 0, checks: cd.checks || {}, siteAt: sd.at?.toMillis?.() || 0, sites: sd.sites || {} };
   };
+
+  T.readRecptn = async () => {
+    const d = await db.doc("cache/recptn").get(), x = d.exists ? d.data() : {};
+    return { at: x.at?.toMillis?.() || 0, items: x.items || {} };
+  };
+
+  /* 검사 접수 알림 (웹 푸시). 새 검사 접수가 생기면 GitHub Actions가 등록된 기기로 보낸다 */
+  function pushReady(){
+    return !!(window.FIREBASE_VAPID_KEY && firebase.messaging && "Notification" in window && "serviceWorker" in navigator && location.protocol === "https:");
+  }
+  async function pushToken(){
+    if (!(await firebase.messaging.isSupported())) throw new Error("이 브라우저는 푸시 알림을 지원하지 않습니다. 아이폰은 홈 화면에 추가한 앱에서 켜 주세요.");
+    const reg = await navigator.serviceWorker.ready;
+    return firebase.messaging().getToken({ vapidKey: window.FIREBASE_VAPID_KEY, serviceWorkerRegistration: reg });
+  }
+  T.enablePush = async () => {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error("알림 권한이 꺼져 있습니다. 브라우저 설정에서 이 사이트의 알림을 허용해 주세요.");
+    const token = await pushToken();
+    await db.doc("push/" + T.user.uid).set({ tokens: firebase.firestore.FieldValue.arrayUnion(token), name: T.me?.name || "", at: ts() }, { merge: true });
+    localStorage.setItem("elv-push", "1"); localStorage.setItem("elv-push-token", token);
+    alert("검사 일정이 새로 접수되면 이 기기로 알려 드립니다.");
+  };
+  T.disablePush = async () => {
+    const token = localStorage.getItem("elv-push-token");
+    if (token) await db.doc("push/" + T.user.uid).set({ tokens: firebase.firestore.FieldValue.arrayRemove(token) }, { merge: true });
+    localStorage.removeItem("elv-push");
+  };
+  async function refreshPush(){                         // 토큰이 바뀌었으면 다시 등록
+    try {
+      if (!pushReady() || Notification.permission !== "granted" || localStorage.getItem("elv-push") !== "1") return;
+      const token = await pushToken();
+      if (token && token !== localStorage.getItem("elv-push-token")){
+        await db.doc("push/" + T.user.uid).set({ tokens: firebase.firestore.FieldValue.arrayUnion(token), at: ts() }, { merge: true });
+        localStorage.setItem("elv-push-token", token);
+      }
+    } catch(e){}
+  }
 
   T.manualStore = {
     async list(k){
