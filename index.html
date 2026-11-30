@@ -131,6 +131,13 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .memo-form input,.memo-form textarea{font:inherit;font-size:calc(15px * var(--fs,1));color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px 10px;width:100%;box-sizing:border-box}
 .memo-form textarea{min-height:70px;resize:vertical}
 .sheet-actions button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.team-to{display:grid;gap:8px}
+.team-to button{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:14px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font:inherit;font-weight:700;text-align:left}
+.team-to button small{font-weight:500;color:var(--muted);font-size:calc(12.5px * var(--fs,1))}
+.team-to button:disabled{opacity:.55}
+.sheet label.chk{display:flex;align-items:center;gap:8px;font-size:calc(14px * var(--fs,1))}
+.sheet label.chk input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.sheet label.chk[hidden]{display:none}
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--surface);width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:18px max(16px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:10px}
 .sheet h2{margin:0;font-size:calc(16px * var(--fs,1))}
@@ -214,6 +221,9 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .team-box{border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--bg);margin-top:4px}
 .team-h{display:flex;align-items:center;gap:8px}
 .settings .team-h input{flex:1;font-weight:700;background:var(--surface)}
+.team-h .team-del{flex:none;border:1px solid var(--line);background:var(--surface);color:var(--risk);border-radius:8px;padding:7px 10px;font-weight:600;font-size:calc(12.5px * var(--fs,1))}
+.add-team{border:1px dashed var(--line);background:none;border-radius:10px;padding:10px;font-weight:600;color:var(--accent);margin-top:2px}
+.add-team[hidden],.team-del[hidden]{display:none}
 .team-h .cnt{flex:none;font-size:calc(12.5px * var(--fs,1));color:var(--muted);font-variant-numeric:tabular-nums}
 .settings .team-box textarea{background:var(--surface)}
 .find-team{display:flex;align-items:center;gap:8px;font-size:calc(13px * var(--fs,1));margin-top:4px}
@@ -328,19 +338,9 @@ html[data-layout="iphone"] .kmap{height:50vh}
     <input id="svcKey" type="password" autocomplete="off" spellcheck="false" placeholder="data.go.kr 마이페이지의 인증키">
     <p class="hint" id="keyHint">인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다.</p>
     <label for="elevNos">내 현장 승강기고유번호 (팀별, 한 줄에 하나)</label>
-    <div class="team-box">
-      <div class="team-h"><input id="teamName1" aria-label="첫째 팀 이름" maxlength="20"><span class="cnt" id="teamCnt1"></span></div>
-      <textarea id="elevNos" rows="6" spellcheck="false" placeholder="1805075&#10;1805076" aria-label="첫째 팀 승강기고유번호"></textarea>
-    </div>
-    <div class="team-box">
-      <div class="team-h"><input id="teamName2" aria-label="둘째 팀 이름" maxlength="20"><span class="cnt" id="teamCnt2"></span></div>
-      <textarea id="elevNos2" rows="6" spellcheck="false" placeholder="1805077" aria-label="둘째 팀 승강기고유번호"></textarea>
-    </div>
-    <div class="team-box">
-      <div class="team-h"><input id="teamName3" aria-label="셋째 팀 이름" maxlength="20"><span class="cnt" id="teamCnt3"></span></div>
-      <textarea id="elevNos3" rows="6" spellcheck="false" placeholder="1805078" aria-label="셋째 팀 승강기고유번호"></textarea>
-    </div>
-    <p class="hint">줄 맨 앞의 번호만 읽습니다. 번호 뒤의 현장명·호기는 불러온 뒤 자동으로 붙는 표시라 지우거나 고쳐도 됩니다. 다른 팀으로 옮기려면 그 줄을 잘라 다른 팀 칸에 붙여 넣으세요. 팀 이름도 고칠 수 있습니다.</p>
+    <div id="teamBoxes"></div>
+    <button type="button" id="addTeam" class="add-team">+ 팀 추가</button>
+    <p class="hint">줄 맨 앞의 번호만 읽습니다. 번호 뒤의 현장명·호기는 불러온 뒤 자동으로 붙는 표시라 지우거나 고쳐도 됩니다. 다른 팀으로 옮기려면 그 줄을 잘라 다른 팀 칸에 붙여 넣거나, 현장 카드의 '팀 옮기기'를 쓰세요. 팀 이름 고치기·추가·삭제는 '저장하고 불러오기'를 눌러야 반영됩니다.</p>
     <div class="finder">
       <label for="findNo">번호로 건물 승강기 찾기</label>
       <div class="finder-row"><input id="findNo" inputmode="numeric" placeholder="승강기고유번호 하나 (예: 2028966)"><button id="findBtn">찾기</button></div>
@@ -391,6 +391,16 @@ html[data-layout="iphone"] .kmap{height:50vh}
       <p class="sheet-addr" id="mapAddr"></p>
       <div class="map-apps" id="mapApps"></div>
       <div class="sheet-actions"><button id="mapCopy">주소 복사</button><button id="mapClose">닫기</button></div>
+    </div>
+  </div>
+
+  <div class="sheet-bg" id="teamSheet" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="teamTitle">
+      <h2 id="teamTitle">팀 옮기기</h2>
+      <p class="sheet-addr" id="teamSub"></p>
+      <label class="chk" id="teamSameWrap"><input type="checkbox" id="teamSame"> <span id="teamSameLbl"></span></label>
+      <div class="team-to" id="teamTo"></div>
+      <div class="sheet-actions"><button id="teamClose">닫기</button></div>
     </div>
   </div>
 
@@ -494,7 +504,7 @@ const CFG_KEY = "elv-settings";
 function loadCfg(){
   let c = {}; try{ c = JSON.parse(localStorage.getItem(CFG_KEY)||"{}"); }catch(e){}
   // 팀 로그인 중이면 관리자가 저장한 공용 설정(인증키·현장 목록)을 쓴다
-  if (window.TEAM_CFG) c = {...c, key: TEAM_CFG.key||"", nos: TEAM_CFG.nos||[], groups: TEAM_CFG.groups||null, proxy: TEAM_CFG.proxy || c.proxy || "", sample:false};
+  if (window.TEAM_CFG) c = {...c, key: TEAM_CFG.key||"", nos: TEAM_CFG.nos||[], groups: TEAM_CFG.groups||null, groupsVer: TEAM_CFG.groupsVer||0, proxy: TEAM_CFG.proxy || c.proxy || "", sample:false};
   return c;
 }
 function allNos(cfg){ return [...new Set((cfg.nos||[]).map(String))]; }
@@ -508,13 +518,19 @@ function guessTeam(no, addr){
   if (r in REGION_TEAM) return REGION_TEAM[r];
   return /^인천/.test(String(addr).trim()) ? 2 : 0;
 }
+/* 팀 목록: 저장된 팀(설정에서 추가·삭제)을 그대로, 없으면 기본 세 팀. 팀이 없는 번호는 주소로 짐작한 팀(없으면 첫 팀)에 */
+const GROUPS_VER = 2;                                     // 2: 팀 추가·삭제 가능해진 뒤 저장한 설정
 function teamGroups(cfg){
-  const nos = allNos(cfg), have = new Set(nos), saved = Array.isArray(cfg.groups) ? cfg.groups : [];
-  const gs = TEAM_DEFAULT.map((name, i)=>({name: String(saved[i]?.name || name), nos: (saved[i]?.nos || []).map(String).filter(n=>have.has(n))}));
+  const nos = allNos(cfg), have = new Set(nos);
+  let saved = Array.isArray(cfg.groups) && cfg.groups.length ? cfg.groups : TEAM_DEFAULT.map(name=>({name, nos:[]}));
+  // 인천팀이 생기기 전(두 팀)으로 저장된 설정에는 인천팀을 빈 칸으로 붙인다 (한 번 새로 저장하면 그다음부터는 저장한 대로)
+  if (cfg.groups?.length && (cfg.groupsVer||0) < GROUPS_VER && !saved.some(g=>g.name==="인천팀")) saved = [...saved, {name:"인천팀", nos:[]}];
+  const gs = saved.map((g, i)=>({name: String(g.name || `팀 ${i+1}`), nos: (g.nos || []).map(String).filter(n=>have.has(n))}));
   const placed = new Set(gs.flatMap(g=>g.nos));
-  nos.filter(n=>!placed.has(n)).forEach(n=>gs[guessTeam(n)].nos.push(n));   // 아직 팀이 없는 번호
+  nos.filter(n=>!placed.has(n)).forEach(n=>gs[teamIndexFor(gs, n)].nos.push(n));
   return gs;
 }
+function teamIndexFor(gs, no, addr){ const i = gs.findIndex(g=>g.name===TEAM_DEFAULT[guessTeam(no, addr)]); return i >= 0 ? i : 0; }
 function progress(done, total){ if (total > 20) $("modeBadge").textContent = `불러오는 중 ${done}/${total}`; }
 function saveCfg(c){ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); return true; }catch(e){ return false; } }
 
@@ -815,7 +831,7 @@ function memoLine(s){
   if (m.pw) bits.push(`<span>출입 비밀번호 있음</span>`);
   if (m.ctrl) bits.push(`<span>제어반 ${esc(m.ctrl)}</span>`);
   if (m.note) bits.push(`<span>${esc(m.note.length>40 ? m.note.slice(0,40)+"…" : m.note)}</span>`);
-  return `<div class="memo-line">${bits.join("")}<button class="memo-btn" data-act="memo" data-id="${s.id}">${bits.length?"메모 보기":"메모 쓰기"}</button><button class="memo-btn" data-act="brief" data-id="${s.id}">브리핑 복사</button></div>`;
+  return `<div class="memo-line">${bits.join("")}<button class="memo-btn" data-act="memo" data-id="${s.id}">${bits.length?"메모 보기":"메모 쓰기"}</button><button class="memo-btn" data-act="brief" data-id="${s.id}">브리핑 복사</button>${canMoveTeam() ? `<button class="memo-btn" data-act="team" data-id="${s.id}">팀 옮기기</button>` : ""}</div>`;
 }
 let memoSite = null;
 function openMemo(s){
@@ -1365,7 +1381,43 @@ $("view").addEventListener("click", async e=>{
     copyBrief(s);
   } else if (act.dataset.act==="memo"){
     openMemo(s);
+  } else if (act.dataset.act==="team"){
+    openTeamSheet(s);
   }
+});
+/* 팀 옮기기: 카드에서 바로 다른 팀으로 (팀 공용 설정이라 관리자만, 혼자 쓰면 이 기기 설정) */
+function canMoveTeam(){ return Data === ApiSource && (!window.Team?.user || Team.isAdmin); }
+let teamSite = null;
+function openTeamSheet(s){
+  teamSite = s;
+  const gs = teamGroups(loadCfg()), cur = gs.findIndex(g=>g.nos.includes(String(s.id)));
+  const same = state.sites.filter(x=>buldKey(x)===buldKey(s));
+  $("teamSub").textContent = `${s.name} · ${s.elevNo}${cur>=0 ? ` · 지금 ${gs[cur].name}` : ""}`;
+  $("teamSameWrap").hidden = same.length < 2;
+  $("teamSame").checked = same.length > 1;                       // 팀은 지역 단위라 보통 건물째 옮긴다
+  $("teamSameLbl").textContent = `같은 건물 ${same.length}대 모두 옮기기`;
+  $("teamTo").innerHTML = gs.map((g, i)=>`<button data-team-to="${i}" ${i===cur?"disabled":""}>${esc(g.name)}<small>${i===cur ? "지금 팀" : `${g.nos.length}대`}</small></button>`).join("");
+  $("teamSheet").hidden = false;
+}
+async function moveTeam(to){
+  const s = teamSite; if (!s) return;
+  const cfg = loadCfg(), gs = teamGroups(cfg);
+  const ids = ($("teamSame").checked ? state.sites.filter(x=>buldKey(x)===buldKey(s)) : [s]).map(x=>String(x.id));
+  gs.forEach(g=>{ g.nos = g.nos.filter(n=>!ids.includes(n)); });
+  gs[to].nos.push(...ids);
+  const nos = gs.flatMap(g=>g.nos), c = {key: cfg.key || "", nos, groups: gs, groupsVer: GROUPS_VER, proxy: cfg.proxy || ""};
+  $("teamTo").querySelectorAll("button").forEach(b=>b.disabled = true);
+  try { if (window.Team?.user) await Team.saveSettings(c); }
+  catch(e){ toast("팀을 옮기지 못했습니다: "+(e.message||e)); openTeamSheet(s); return; }
+  saveCfg({...c, sample:false});
+  $("teamSheet").hidden = true; teamSite = null;
+  if (!$("settings").hidden) fillSettings();
+  render();
+  toast(`${gs[to].name}에 넣었습니다: ${ids.length > 1 ? `${buldName(s)} ${ids.length}대` : s.name}`);
+}
+$("teamSheet").addEventListener("click", e=>{
+  if (e.target.id==="teamSheet" || e.target.id==="teamClose"){ $("teamSheet").hidden = true; teamSite = null; return; }
+  const b = e.target.closest("[data-team-to]"); if (b && !b.disabled) moveTeam(+b.dataset.teamTo);
 });
 /* 지도 앱 고르기: 설치된 앱이 있으면 앱으로, 없으면 웹 지도(또는 스토어)로 연다 */
 const IS_ANDROID = /Android/i.test(navigator.userAgent);
@@ -1437,10 +1489,9 @@ paintScreenPick();
 function fillSettings(){
   const c = loadCfg();
   $("svcKey").value = c.key || ""; $("proxyUrl").value = c.proxy || "";
-  teamGroups(c).forEach((g, i)=>{ const [nm, ta] = TEAM_UI[i]; $(nm).value = g.name; $(ta).value = nosText(g.nos); });
-  paintTeamCnt();
   const team = !!window.Team?.user, ro = team && !Team.isAdmin;
-  ["svcKey","elevNos","elevNos2","elevNos3","teamName1","teamName2","teamName3","findNo","findBtn","proxyUrl","saveSettings","useSample"].forEach(id=>$(id).disabled = ro);
+  paintTeamBoxes(teamGroups(c), ro);
+  ["svcKey","findNo","findBtn","proxyUrl","saveSettings","useSample"].forEach(id=>$(id).disabled = ro);
   $("keyHint").textContent = !team ? "인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다."
     : ro ? "팀 공용 설정입니다. 관리자만 바꿀 수 있습니다."
     : "팀 공용 설정입니다. 저장하면 승인된 팀원 모두가 이 인증키와 현장 목록을 씁니다.";
@@ -1487,15 +1538,42 @@ function siteLabel(no){
   return s?.name && !/^승강기 \d+$/.test(s.name) ? s.name : (nameHint[no] || "");
 }
 const nosText = nos => nos.map(n=>{ n = String(n); const l = siteLabel(n); return l ? `${n}  ${l}` : n; }).join("\n");
-const TEAM_UI = [["teamName1","elevNos","teamCnt1"], ["teamName2","elevNos2","teamCnt2"], ["teamName3","elevNos3","teamCnt3"]];
+/* 설정의 팀 칸: 팀마다 이름 + 번호 목록, 팀 추가·삭제 (첫 칸 id는 예전처럼 elevNos) */
+const teamBoxes = ()=>[...document.querySelectorAll("#teamBoxes .team-box")];
+function paintTeamBoxes(gs, ro = !!window.Team?.user && !Team.isAdmin){
+  $("teamBoxes").innerHTML = gs.map((g, i)=>`<div class="team-box">
+      <div class="team-h"><input id="teamName${i+1}" class="tname" maxlength="20" value="${esc(g.name)}" aria-label="${i+1}번째 팀 이름" ${ro?"disabled":""}>
+        <span class="cnt"></span><button type="button" class="team-del" data-del-team="${i}" ${ro || gs.length < 2 ? "hidden" : ""}>삭제</button></div>
+      <textarea id="${i ? "elevNos"+(i+1) : "elevNos"}" class="tnos" rows="5" spellcheck="false" placeholder="승강기고유번호 한 줄에 하나" aria-label="${esc(g.name)} 승강기고유번호" ${ro?"disabled":""}></textarea>
+    </div>`).join("");
+  teamBoxes().forEach((b, i)=>{ b.querySelector(".tnos").value = nosText(gs[i].nos); });
+  $("addTeam").hidden = ro;
+  paintTeamCnt();
+}
 /* 여러 칸에 같은 번호가 있으면 위 팀에만 둔다 */
 function currentGroups(){
   const seen = new Set();
-  return TEAM_UI.map(([nm, ta], i)=>({name: $(nm).value.trim() || TEAM_DEFAULT[i], nos: parseNos($(ta).value).filter(n=>!seen.has(n) && seen.add(n))}));
+  return teamBoxes().map((b, i)=>({name: b.querySelector(".tname").value.trim() || `팀 ${i+1}`, nos: parseNos(b.querySelector(".tnos").value).filter(n=>!seen.has(n) && seen.add(n))}));
 }
 function currentNos(){ return currentGroups().flatMap(g=>g.nos); }
-function paintTeamCnt(){ currentGroups().forEach((g, i)=>{ $(TEAM_UI[i][2]).textContent = `${g.nos.length}대`; }); }
-TEAM_UI.forEach(([nm, ta])=>{ $(ta).addEventListener("input", paintTeamCnt); });
+function paintTeamCnt(){ const gs = currentGroups(); teamBoxes().forEach((b, i)=>{ b.querySelector(".cnt").textContent = `${gs[i].nos.length}대`; }); }
+$("teamBoxes").addEventListener("input", e=>{ if (e.target.classList.contains("tnos")) paintTeamCnt(); });
+$("teamBoxes").addEventListener("click", e=>{
+  const d = e.target.closest("[data-del-team]"); if (!d) return;
+  const gs = currentGroups(), i = +d.dataset.delTeam, gone = gs[i];
+  if (gs.length < 2) return;
+  const to = i === 0 ? 1 : 0;
+  if (gone.nos.length && !confirm(`${gone.name}을(를) 지울까요? 이 팀의 ${gone.nos.length}대는 ${gs[to].name}(으)로 옮겨집니다.`)) return;
+  gs[to].nos.push(...gone.nos); gs.splice(i, 1);
+  paintTeamBoxes(gs);
+  $("connStatus").textContent = `${gone.name}을(를) 지웠습니다. '저장하고 불러오기'를 눌러야 반영됩니다.`; $("connStatus").className = "status";
+});
+$("addTeam").onclick = ()=>{
+  const gs = currentGroups(); let n = gs.length + 1, name = "새 팀";
+  while (gs.some(g=>g.name===name)) name = `새 팀 ${n++}`;
+  gs.push({name, nos:[]}); paintTeamBoxes(gs);
+  const inp = teamBoxes().at(-1).querySelector(".tname"); inp.focus(); inp.select();
+};
 $("findBtn").onclick = async ()=>{
   const no = $("findNo").value.replace(/[^0-9]/g,""), out = $("findOut");
   if (!no){ out.innerHTML = `<p class="hint">승강기고유번호를 넣어 주세요.</p>`; return; }
@@ -1507,13 +1585,13 @@ $("findBtn").onclick = async ()=>{
       <label class="check all"><input type="checkbox" id="findAll"> 전체 선택</label>
       ${list.map(x=>{ const n = String(x.elevatorNo), on = have.has(n); nameHint[n] = `${x.buldNm||bld.buldNm||""}${x.elvtrAsignNo?` ${x.elvtrAsignNo}호기`:""}`.trim();
         return `<label class="check"><input type="checkbox" class="fpick" value="${n}" ${on?"checked disabled":""}> ${esc(x.elvtrAsignNo||"?")}호기 <small>${n} · ${esc(x.elvtrKindNm||"")}${on?" · 등록됨":""}</small></label>`; }).join("")}
-      <label class="find-team">넣을 팀 <select id="findTeam">${currentGroups().map((g, i)=>`<option value="${i}" ${i===guessTeam(no, [bld.address1, bld.address2].filter(Boolean).join(" "))?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
+      <label class="find-team">넣을 팀 <select id="findTeam">${(gs=>gs.map((g, i)=>`<option value="${i}" ${i===teamIndexFor(gs, no, [bld.address1, bld.address2].filter(Boolean).join(" "))?"selected":""}>${esc(g.name)}</option>`).join(""))(currentGroups())}</select></label>
       <button id="findAdd" class="primary">선택한 호기 넣기</button></div>`;
     $("findAll").onchange = e=>document.querySelectorAll(".fpick:not(:disabled)").forEach(c=>c.checked = e.target.checked);
     $("findAdd").onclick = ()=>{
       const pick = [...document.querySelectorAll(".fpick:checked:not(:disabled)")].map(c=>c.value);
       if (!pick.length){ toast("넣을 호기를 골라 주세요."); return; }
-      const ti = +$("findTeam").value || 0, ta = $(TEAM_UI[ti][1]);
+      const ti = +$("findTeam").value || 0, ta = teamBoxes()[ti].querySelector(".tnos");
       ta.value = nosText([...new Set([...parseNos(ta.value), ...pick])]); paintTeamCnt();
       out.innerHTML = `<p class="hint">${pick.length}대를 ${esc(currentGroups()[ti].name)} 목록에 넣었습니다. 아래 '저장하고 불러오기'를 누르면 반영됩니다.</p>`;
       $("findNo").value = "";
@@ -1531,9 +1609,9 @@ $("saveSettings").onclick = async ()=>{
   const st = $("connStatus");
   if ((!key && !$("proxyUrl").value.trim()) || !nos.length){ st.textContent = "인증키(또는 중계 서버 주소)와 승강기고유번호를 하나 이상 넣어 주세요."; st.className="status err"; return; }
   if (new Set(groups.map(g=>g.name)).size !== groups.length){ st.textContent = "팀 이름을 서로 다르게 적어 주세요."; st.className="status err"; return; }
-  let ok = saveCfg({key, nos, groups, proxy: $("proxyUrl").value.trim(), sample:false});
+  let ok = saveCfg({key, nos, groups, groupsVer: GROUPS_VER, proxy: $("proxyUrl").value.trim(), sample:false});
   if (window.Team?.user && Team.isAdmin){
-    try { await Team.saveSettings({key, nos, groups, proxy: $("proxyUrl").value.trim()}); ok = true; }
+    try { await Team.saveSettings({key, nos, groups, groupsVer: GROUPS_VER, proxy: $("proxyUrl").value.trim()}); ok = true; }
     catch(e){ st.textContent = "팀 설정을 저장하지 못했습니다: "+(e.message||e); st.className="status err"; return; }
   }
   const total = nos.length;
@@ -1543,7 +1621,7 @@ $("saveSettings").onclick = async ()=>{
   await load();
   if (Data===ApiSource){
     st.textContent = `승강기 ${state.sites.length}대를 불러왔습니다. (${groups.map(g=>`${g.name} ${g.nos.length}대`).join(", ")})`; st.className = "status ok";
-    groups.forEach((g, i)=>{ $(TEAM_UI[i][1]).value = nosText(g.nos); });
+    paintTeamBoxes(groups);
   }
 };
 
