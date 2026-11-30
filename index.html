@@ -346,6 +346,9 @@ html[data-layout="iphone"] .kmap{height:50vh}
       <div class="finder-row"><input id="findNo" inputmode="numeric" placeholder="승강기고유번호 하나 (예: 2028966)"><button id="findBtn">찾기</button></div>
       <div id="findOut"></div>
     </div>
+    <label for="inputUrl">점검 입력 바로가기 주소</label>
+    <input id="inputUrl" type="url" spellcheck="false" placeholder="https://www.elevator.go.kr">
+    <p class="hint">남은 현장 카드의 '정보센터 입력'을 누르면 승강기번호를 복사하고 이 주소를 엽니다. 평소 점검 결과를 입력하는 화면 주소를 넣어 두세요. 비워 두면 국가승강기정보센터 첫 화면을 엽니다.</p>
     <label for="proxyUrl">중계 서버 주소 (선택)</label>
     <input id="proxyUrl" type="url" spellcheck="false" placeholder="비워 두면 apis.data.go.kr 로 바로 호출">
     <div class="settings-actions">
@@ -504,7 +507,7 @@ const CFG_KEY = "elv-settings";
 function loadCfg(){
   let c = {}; try{ c = JSON.parse(localStorage.getItem(CFG_KEY)||"{}"); }catch(e){}
   // 팀 로그인 중이면 관리자가 저장한 공용 설정(인증키·현장 목록)을 쓴다
-  if (window.TEAM_CFG) c = {...c, key: TEAM_CFG.key||"", nos: TEAM_CFG.nos||[], groups: TEAM_CFG.groups||null, groupsVer: TEAM_CFG.groupsVer||0, proxy: TEAM_CFG.proxy || c.proxy || "", sample:false};
+  if (window.TEAM_CFG) c = {...c, key: TEAM_CFG.key||"", nos: TEAM_CFG.nos||[], groups: TEAM_CFG.groups||null, groupsVer: TEAM_CFG.groupsVer||0, inputUrl: TEAM_CFG.inputUrl||"", proxy: TEAM_CFG.proxy || c.proxy || "", sample:false};
   return c;
 }
 function allNos(cfg){ return [...new Set((cfg.nos||[]).map(String))]; }
@@ -866,6 +869,9 @@ async function copyText(t){
     document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand("copy"); } catch(_){} ta.remove(); return ok;
   }
 }
+/* 정보센터 점검 입력 바로가기: 승강기번호를 복사하고 입력 화면을 연다 (공공데이터 API는 조회 전용이라 앱에서 직접 등록은 못 함) */
+const INPUT_URL_DEFAULT = "https://www.elevator.go.kr";
+function inputUrl(){ const u = String(loadCfg().inputUrl||"").trim(); return /^https?:\/\//i.test(u) ? u : INPUT_URL_DEFAULT; }
 async function copyBrief(s, m){
   const ok = await copyText(briefText(s, m));
   toast(ok ? "브리핑을 복사했습니다. 카톡 대화창에 붙여 넣으세요." : "복사하지 못했습니다. 메모 보기에서 '카톡 등으로 보내기'를 써 주세요.");
@@ -899,7 +905,7 @@ function siteCard(c, opts={}){
     ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}" aria-label="${s.addr} 지도에서 보기">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
     ${memoLine(s)}
     ${c.manual ? `<div class="actions"><button data-act="undo" data-id="${s.id}">완료 취소</button></div>`:""}
-    ${opts.actions ? `<div class="actions"><button data-act="nav" data-id="${s.id}">길찾기</button><button class="primary" data-act="done" data-id="${s.id}">점검 완료로 표시</button></div>`:""}
+    ${opts.actions ? `<div class="actions"><button data-act="nav" data-id="${s.id}">길찾기</button><a href="${esc(inputUrl())}" target="_blank" rel="noopener" data-copyno="${esc(s.elevNo)}">정보센터 입력</a><button class="primary" data-act="done" data-id="${s.id}">점검 완료로 표시</button></div>`:""}
   </article>`;
 }
 
@@ -1322,6 +1328,8 @@ document.querySelector(".tabs").addEventListener("click", async e=>{
   if (state.tab==="insp"){ await loadInspections(); if (state.tab==="insp") render(); }
 });
 $("view").addEventListener("click", async e=>{
+  const cp = e.target.closest("[data-copyno]");
+  if (cp){ const no = cp.dataset.copyno; copyText(no).then(ok=>toast(ok ? `승강기번호 ${no} 복사 완료. 정보센터 입력 화면에 붙여 넣으세요.` : `승강기번호 ${no}`)); return; }   // 링크는 그대로 열린다
   const rf = e.target.closest("[data-riskfold]");
   if (rf){ toggleRiskFold(rf); return; }
   const fh = e.target.closest("[data-fold]");
@@ -1405,7 +1413,7 @@ async function moveTeam(to){
   const ids = ($("teamSame").checked ? state.sites.filter(x=>buldKey(x)===buldKey(s)) : [s]).map(x=>String(x.id));
   gs.forEach(g=>{ g.nos = g.nos.filter(n=>!ids.includes(n)); });
   gs[to].nos.push(...ids);
-  const nos = gs.flatMap(g=>g.nos), c = {key: cfg.key || "", nos, groups: gs, groupsVer: GROUPS_VER, proxy: cfg.proxy || ""};
+  const nos = gs.flatMap(g=>g.nos), c = {key: cfg.key || "", nos, groups: gs, groupsVer: GROUPS_VER, inputUrl: cfg.inputUrl || "", proxy: cfg.proxy || ""};
   $("teamTo").querySelectorAll("button").forEach(b=>b.disabled = true);
   try { if (window.Team?.user) await Team.saveSettings(c); }
   catch(e){ toast("팀을 옮기지 못했습니다: "+(e.message||e)); openTeamSheet(s); return; }
@@ -1488,10 +1496,10 @@ paintScreenPick();
 /* 설정 화면 */
 function fillSettings(){
   const c = loadCfg();
-  $("svcKey").value = c.key || ""; $("proxyUrl").value = c.proxy || "";
+  $("svcKey").value = c.key || ""; $("proxyUrl").value = c.proxy || ""; $("inputUrl").value = c.inputUrl || "";
   const team = !!window.Team?.user, ro = team && !Team.isAdmin;
   paintTeamBoxes(teamGroups(c), ro);
-  ["svcKey","findNo","findBtn","proxyUrl","saveSettings","useSample"].forEach(id=>$(id).disabled = ro);
+  ["svcKey","findNo","findBtn","proxyUrl","inputUrl","saveSettings","useSample"].forEach(id=>$(id).disabled = ro);
   $("keyHint").textContent = !team ? "인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다."
     : ro ? "팀 공용 설정입니다. 관리자만 바꿀 수 있습니다."
     : "팀 공용 설정입니다. 저장하면 승인된 팀원 모두가 이 인증키와 현장 목록을 씁니다.";
@@ -1609,9 +1617,11 @@ $("saveSettings").onclick = async ()=>{
   const st = $("connStatus");
   if ((!key && !$("proxyUrl").value.trim()) || !nos.length){ st.textContent = "인증키(또는 중계 서버 주소)와 승강기고유번호를 하나 이상 넣어 주세요."; st.className="status err"; return; }
   if (new Set(groups.map(g=>g.name)).size !== groups.length){ st.textContent = "팀 이름을 서로 다르게 적어 주세요."; st.className="status err"; return; }
-  let ok = saveCfg({key, nos, groups, groupsVer: GROUPS_VER, proxy: $("proxyUrl").value.trim(), sample:false});
+  const inUrl = $("inputUrl").value.trim();
+  if (inUrl && !/^https?:\/\//i.test(inUrl)){ st.textContent = "점검 입력 바로가기 주소는 https:// 로 시작해야 합니다."; st.className="status err"; return; }
+  let ok = saveCfg({key, nos, groups, groupsVer: GROUPS_VER, inputUrl: inUrl, proxy: $("proxyUrl").value.trim(), sample:false});
   if (window.Team?.user && Team.isAdmin){
-    try { await Team.saveSettings({key, nos, groups, groupsVer: GROUPS_VER, proxy: $("proxyUrl").value.trim()}); ok = true; }
+    try { await Team.saveSettings({key, nos, groups, groupsVer: GROUPS_VER, inputUrl: inUrl, proxy: $("proxyUrl").value.trim()}); ok = true; }
     catch(e){ st.textContent = "팀 설정을 저장하지 못했습니다: "+(e.message||e); st.className="status err"; return; }
   }
   const total = nos.length;

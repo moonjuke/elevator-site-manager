@@ -83,9 +83,9 @@
   });
 
   T.saveSettings = async c => {
-    const data = { key:c.key || "", nos:c.nos || [], groups:(c.groups || []).map(g => ({ name:g.name, nos:g.nos })), groupsVer:c.groupsVer || 0, proxy:c.proxy || "", by:T.user.uid, at:ts() };
-    await db.doc("settings/app").set(data);
-    window.TEAM_CFG = data;
+    const data = { key:c.key || "", nos:c.nos || [], groups:(c.groups || []).map(g => ({ name:g.name, nos:g.nos })), groupsVer:c.groupsVer || 0, inputUrl:c.inputUrl || "", proxy:c.proxy || "", by:T.user.uid, at:ts() };
+    await db.doc("settings/app").set(data, { merge:true });          // 여기서 다루지 않는 칸이 생겨도 지우지 않게
+    window.TEAM_CFG = { ...(window.TEAM_CFG || {}), ...data };
   };
 
   // 매일 새벽·낮에 GitHub Actions가 미리 조회해 둔 기록 (cache/{yyyymm}, cache/sites)
