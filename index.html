@@ -65,8 +65,8 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .deadline{font-size:13px;color:var(--muted)}
 .deadline.hot{color:var(--risk);font-weight:600}
 
-.tabs{display:grid;grid-template-columns:repeat(3,1fr);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px}
-.tabs button{border:0;background:none;border-radius:9px;padding:9px 0;font-weight:600;font-size:14px;color:var(--muted)}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px}
+.tabs button{border:0;background:none;border-radius:9px;padding:9px 0;font-weight:600;font-size:14px;color:var(--muted);white-space:nowrap}
 .tabs button[aria-selected="true"]{background:var(--accent);color:var(--surface)}
 .tabs .cnt{font-family:var(--font-num);font-size:12px;margin-left:3px}
 
@@ -158,6 +158,10 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .member button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 10px;font-size:12.5px;font-weight:600}
 .member button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:calc(100% - 32px);background:var(--fg);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:13px;z-index:20}
+.chips-row{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.rchip{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;color:var(--muted)}
+.rchip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.note{font-size:12.5px;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin:0}
 .foot{font-size:12px;color:var(--muted);line-height:1.6;border-top:1px solid var(--line);padding-top:12px}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
@@ -213,6 +217,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     <button role="tab" id="tab-month" aria-selected="true" data-tab="month">월별</button>
     <button role="tab" id="tab-day" aria-selected="false" data-tab="day">일자별</button>
     <button role="tab" id="tab-left" aria-selected="false" data-tab="left">남은 현장<span class="cnt" id="leftCnt"></span></button>
+    <button role="tab" id="tab-insp" aria-selected="false" data-tab="insp">정기검사</button>
   </nav>
 
   <main id="view"></main>
@@ -372,7 +377,8 @@ const ApiSource = {
         name: it ? `${it.buldNm}${it.elvtrAsignNo ? " "+it.elvtrAsignNo+"호기" : ""}` : `승강기 ${no}`,
         addr: it ? [it.address1, it.address2].filter(Boolean).join(" ") : "",
         kind: it?.elvtrKindNm || "", team: "", expire: it?.applcEnDt || "",
-        company: it?.mntCpnyNm || "" };
+        company: it?.mntCpnyNm || "",
+        lastInsp: it?.lastInspctDe || "", lastKind: it?.lastInspctKind || "", lastResult: it?.lastResultNm || "" };
     });
   },
   async getSelfChecks(y,m){
@@ -485,6 +491,58 @@ function renderDay(){
   $("view").innerHTML = `<div class="daylist-h" id="strip">${strip}</div><div class="list" style="gap:12px">${groups.join("")}</div>`;
 }
 
+/* ---------- 정기검사: 검사 유효기간 만료일 + 공단 검사 접수(검사예정일) ---------- */
+const REGION_PIN = ["영종구","서해구","검단구","김포시"];          // 자주 보는 지역 (사용자 요청)
+function regionOf(addr){
+  const tk = String(addr||"").split(/\s+/);
+  return tk.slice(1).find(w=>/(구|시|군)$/.test(w)) || tk[0] || "기타";
+}
+const parseYmd = s => { const d = String(s||"").replace(/[^0-9]/g,""); return d.length>=8 ? new Date(+d.slice(0,4), +d.slice(4,6)-1, +d.slice(6,8)) : null; };
+const dday = d => Math.round((d - TODAY)/864e5);
+async function loadInspections(){
+  if (state.insp) return;
+  state.insp = {}; state.inspNote = "";
+  if (Data !== ApiSource) return;
+  const cfg = loadCfg();
+  await mapLimit(state.sites, 3, async s=>{
+    try {
+      const rows = await callApi(cfg, "ElevatorRecptnService/getRecptnV1", {pageNo:1, numOfRows:20, elevator_no:s.elevNo});
+      const items = rows.map(r=>({date:parseYmd(r.inspctDt), kind:r.inspctKindNm||"", office:r.inspctInsttNm||"", recptn:parseYmd(r.recptnDe)})).filter(r=>r.date);
+      items.sort((a,b)=>b.date-a.date);
+      state.insp[s.id] = items[0] || null;
+    } catch(e){
+      if (String(e.message).startsWith("NOT_REGISTERED")) state.inspNote = "검사예정일은 공공데이터포털에서 '승강기검사접수정보 조회 서비스' 활용신청이 승인되면 함께 보입니다. 지금은 검사 유효기간 만료일 기준으로 보여 줍니다.";
+    }
+  });
+}
+function renderInsp(){
+  const regions = [...new Set([...REGION_PIN, ...state.sites.map(s=>regionOf(s.addr))])];
+  const f = state.region || "전체";
+  const rows = state.sites.filter(s=>f==="전체" || regionOf(s.addr)===f).map(s=>{
+    const exp = s.expire ? new Date(s.expire+"T00:00:00") : null;
+    return {s, exp, plan: state.insp?.[s.id] || null};
+  }).sort((a,b)=>(a.plan?.date||a.exp||Infinity)-(b.plan?.date||b.exp||Infinity));
+  const card = ({s,exp,plan})=>{
+    const d = exp ? dday(exp) : null;
+    const badge = plan && plan.date >= TODAY ? `<span class="badge t">검사예정 ${fmtDate(plan.date)}</span>`
+      : d===null ? `<span class="badge t">만료일 정보 없음</span>`
+      : d < 0 ? `<span class="badge r">유효기간 지남</span>`
+      : `<span class="badge ${d<=60?"r":"d"}">만료 D-${d}</span>`;
+    return `<article class="site">
+      <div class="name">${s.name}</div>${badge}
+      <div class="meta"><span class="tag">${regionOf(s.addr)}</span><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}
+        ${exp?`<span>유효기간 ~${s.expire}</span>`:""}${s.lastInsp?`<span>최종 ${s.lastKind} ${s.lastInsp} ${s.lastResult}</span>`:""}
+        ${plan?`<span>${plan.kind} · ${plan.office}</span>`:""}</div>
+      ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
+    </article>`;
+  };
+  $("view").innerHTML = `
+    <div class="chips-row" role="group" aria-label="지역">${["전체",...regions].map(r=>`<button class="rchip" data-region="${r}" aria-pressed="${r===f}">${r} <span class="num">${r==="전체"?state.sites.length:state.sites.filter(s=>regionOf(s.addr)===r).length}</span></button>`).join("")}</div>
+    <div class="section-h"><h2>정기검사 일정</h2><span>가까운 순</span></div>
+    ${state.inspNote?`<p class="note">${state.inspNote}</p>`:""}
+    <div class="list">${rows.length ? rows.map(card).join("") : `<div class="empty">${f} 지역에 등록된 현장이 없습니다. 설정에서 승강기고유번호를 추가해 주세요.</div>`}</div>`;
+}
+
 function renderLeft(){
   const left = state.checks.filter(c=>!c.done).sort((a,b)=>(a.date||Infinity)-(b.date||Infinity));
   const mine = state.checks.filter(c=>c.manual);
@@ -498,7 +556,7 @@ function renderLeft(){
 function render(){
   renderSummary();
   document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===state.tab));
-  ({month:renderMonth, day:renderDay, left:renderLeft})[state.tab]();
+  ({month:renderMonth, day:renderDay, left:renderLeft, insp:renderInsp})[state.tab]();
 }
 
 /* 기기별 편의: 직접 완료로 표시한 현장 (브라우저에만 저장) */
@@ -542,7 +600,7 @@ function explain(e){
   return "조회 실패: "+m;
 }
 async function load(){
-  pickSource();
+  pickSource(); state.insp = null;
   try {
     state.sites = await Data.getMySites();
     state.checks = await Data.getSelfChecks(state.y, state.m);
@@ -574,11 +632,14 @@ async function load(){
 
 $("prev").onclick = ()=>{ state.m--; if(state.m<0){state.m=11;state.y--;} state.day = 1; load(); };
 $("next").onclick = ()=>{ state.m++; if(state.m>11){state.m=0;state.y++;} state.day = 1; load(); };
-document.querySelector(".tabs").addEventListener("click", e=>{
+document.querySelector(".tabs").addEventListener("click", async e=>{
   const b = e.target.closest("button[data-tab]"); if(!b) return;
   state.tab = b.dataset.tab; render();
+  if (state.tab==="insp" && !state.insp){ await loadInspections(); if (state.tab==="insp") render(); }
 });
 $("view").addEventListener("click", async e=>{
+  const rc = e.target.closest("[data-region]");
+  if (rc){ state.region = rc.dataset.region; render(); return; }
   const dayBtn = e.target.closest("[data-day]");
   if (dayBtn){
     state.day = +dayBtn.dataset.day;
