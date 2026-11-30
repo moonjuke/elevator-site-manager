@@ -34,6 +34,11 @@ service cloud.firestore {
       allow read: if isActive();
     }
 
+    // 검사 알림을 받을 기기 토큰: 본인 것만
+    match /push/{uid} {
+      allow read, write: if isActive() && request.auth.uid == uid;
+    }
+
     // 직접 완료 기록: 승인된 팀원이 자기 이름으로 기록, 지우기는 기록한 사람 또는 관리자
     match /manual/{id} {
       allow read: if isActive();
