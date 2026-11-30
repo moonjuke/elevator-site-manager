@@ -11,6 +11,10 @@ REGIONS = {"인천광역시": ["영종구", "서해구", "검단구"], "경기�
 OUT = os.path.join(os.path.dirname(__file__), "..", "data", "otis-sites.json")
 BASE = "https://apis.data.go.kr/B553664/ElevatorInformationService/getElevatorListM"
 
+def ymd(v):                                 # 포털이 날짜를 2026-12-01 / 20261201 섞어서 줌 → 하나로
+    d = "".join(ch for ch in str(v or "") if ch.isdigit())
+    return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) >= 8 else ""
+
 def page(sido, p):
     q = urllib.parse.urlencode({"serviceKey": KEY, "_type": "json", "numOfRows": 500, "pageNo": p, "sido": sido})
     for i in range(10):                      # 포털이 자주 연결을 끊어서 재시도
@@ -37,8 +41,8 @@ for sido, regions in REGIONS.items():
         if len(t) > 1 and t[1] in regions and COMPANY in (it.get("mntCpnyNm") or ""):
             sites.append({"no": str(it["elevatorNo"]), "region": t[1], "buldNm": it.get("buldNm"), "asign": it.get("elvtrAsignNo"),
                 "addr": " ".join(filter(None, [it.get("address1"), it.get("address2")])), "kind": it.get("elvtrKindNm"),
-                "expire": it.get("applcEnDt"), "company": it.get("mntCpnyNm"), "stts": it.get("elvtrStts"),
-                "lastInsp": it.get("lastInspctDe"), "lastKind": it.get("lastInspctKind"), "lastResult": it.get("lastResultNm")})
+                "expire": ymd(it.get("applcEnDt")), "company": it.get("mntCpnyNm"), "stts": it.get("elvtrStts"),
+                "lastInsp": ymd(it.get("lastInspctDe")), "lastKind": it.get("lastInspctKind"), "lastResult": it.get("lastResultNm")})
 
 sites = sorted({s["no"]: s for s in sites}.values(), key=lambda r: (r["region"], r["addr"], str(r["asign"])))
 try:                                          # 현장이 그대로면 날짜도 그대로 두어 쓸데없는 커밋을 막는다

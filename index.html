@@ -348,6 +348,7 @@ function allNos(cfg){ return [...new Set([...(cfg.nos||[]).map(String), ...Objec
 function progress(done, total){ if (total > 20) $("modeBadge").textContent = `불러오는 중 ${done}/${total}`; }
 function saveCfg(c){ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); return true; }catch(e){ return false; } }
 
+const ymdStr = v=>{ const d = String(v??"").replace(/[^0-9]/g,""); return d.length>=8 ? `${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}` : ""; };
 function parseDate(s){
   if (!s) return null; s = String(s).replace(/[^0-9]/g,"");
   if (s.length < 8) return null;
@@ -415,7 +416,7 @@ const ApiSource = {
       return { id:no, elevNo:no,
         name: it ? `${it.buldNm}${it.elvtrAsignNo ? " "+it.elvtrAsignNo+"호기" : ""}` : `승강기 ${no}`,
         addr: it ? [it.address1, it.address2].filter(Boolean).join(" ") : "",
-        kind: it?.elvtrKindNm || "", team: "", expire: it?.applcEnDt || "",
+        kind: it?.elvtrKindNm || "", team: "", expire: ymdStr(it?.applcEnDt),
         company: it?.mntCpnyNm || "",
         lastInsp: it?.lastInspctDe || "", lastKind: it?.lastInspctKind || "", lastResult: it?.lastResultNm || "" };
     });
@@ -456,8 +457,8 @@ const siteOf = id=>state.sites.find(s=>s.id===id);
 const isThisMonth = ()=>state.y===TODAY.getFullYear() && state.m===TODAY.getMonth();
 
 function expireBadge(s){
-  if (!s.expire) return "";
-  const exp = new Date(s.expire), diff = Math.round((exp - TODAY)/864e5);
+  if (!parseYmd(s.expire)) return "";
+  const exp = parseYmd(s.expire), diff = Math.round((exp - TODAY)/864e5);
   return diff <= 30 && diff >= 0 ? `<span class="tag" style="color:var(--risk);border-color:var(--risk)">검사만료 D-${diff}</span>` : "";
 }
 function siteCard(c, opts={}){
@@ -568,7 +569,7 @@ function renderInsp(){
   const regions = [...new Set([...REGION_PIN, ...state.sites.map(s=>regionOf(s.addr))])];
   const f = state.region || "전체";
   const rows = state.sites.filter(s=>f==="전체" || regionOf(s.addr)===f).map(s=>{
-    const exp = s.expire ? new Date(s.expire+"T00:00:00") : null;
+    const exp = parseYmd(s.expire);
     return {s, exp, plan: state.insp?.[s.id] || null};
   }).sort((a,b)=>(a.plan?.date||a.exp||Infinity)-(b.plan?.date||b.exp||Infinity));
   const card = ({s,exp,plan})=>{
