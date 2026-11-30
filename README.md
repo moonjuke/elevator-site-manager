@@ -15,6 +15,7 @@
 - `index.html` — 앱 전체(화면, 샘플 데이터, API 연동). 설정 화면에서 승강기고유번호와 인증키 또는 중계 서버 주소를 넣습니다. 설정은 그 기기의 브라우저에만 저장됩니다.
 - `manifest.webmanifest`, `sw.js`, `icon.svg` — 휴대폰 홈 화면에 앱처럼 추가하기 위한 파일
 - `team.js`, `firebase-config.js`, `firestore.rules` — 팀 로그인(선택)
+- `qr.js`, `vendor/jsQR.min.js` — QR·번호로 현장 찾기. 머리글의 QR 버튼으로 승강기 안 QR 스티커(국가승강기정보센터 `m.elevator.go.kr/qrcode.do?no_plaq=승강기번호`)를 찍거나 번호를 넣으면, 팀 현장이면 그 카드를 열고 아니면 공개 정보를 보여 주고 팀에 등록할 수 있게 합니다. 앱 주소에 `?no=번호`를 붙이면 그 번호를, `?scan=1`이면 카메라를 바로 엽니다. jsQR(Apache 2.0)은 BarcodeDetector가 없는 브라우저(아이폰 등)에서만 불러옵니다.
 - `worker/` — Cloudflare Worker 중계 서버. 인증키를 서버에 보관하고, 브라우저 CORS 제한을 피합니다.
 
 ## 팀 로그인 (구글 로그인, Firebase)
