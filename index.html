@@ -422,15 +422,31 @@ async function mergeShared(y, m){
   });
   jset(CHK_KEY, store);
 }
+/* 승강기안전관리자: 이름(가림 처리)·선임일·법정교육 유효기간 */
+async function getMngr(cfg, no){
+  try {
+    const items = await callApi(cfg, "ElevatorSafeMngrService/getSafeMngrList", {elevator_no:no, pageNo:1, numOfRows:3});
+    const m = (items||[]).sort((a,b)=>String(b.appointDt||"").localeCompare(String(a.appointDt||"")))[0];
+    return m ? {name: m.shuttleMngrNm||"", appoint: ymdStr(m.appointDt), edu: ymdStr(m.smEduDt), validEnd: ymdStr(m.valdEndDt)} : null;
+  } catch(e){ return undefined; }
+}
+function mngrInfo(s){
+  const m = s.mngr; if (!m) return "";
+  const end = parseYmd(m.validEnd), d = end ? Math.round((end - TODAY)/864e5) : null;
+  const warn = d === null ? "" : d < 0 ? `<span class="tag" style="color:var(--risk);border-color:var(--risk)">관리자 교육 만료</span>`
+    : d <= 60 ? `<span class="tag" style="color:var(--risk);border-color:var(--risk)">관리자 교육 D-${d}</span>` : "";
+  return `<span>관리자 ${esc(m.name||"-")}${m.validEnd?` · 교육 ~${m.validEnd}`:""}</span>${warn}`;
+}
 const ApiSource = {
   async getMySites(){
     const cfg = loadCfg(), cache = jget(SITE_KEY);
     const out = await mapLimit(allNos(cfg), 4, async no=>{
       const c = cache[no];
-      if (c && Date.now() - c.at < 7*864e5) return c.site;
+      if (c && Date.now() - c.at < 7*864e5 && c.site.mngr !== undefined) return c.site;
       let it; try { [it] = await callApi(cfg, "ElevatorInformationService/getElevatorViewM", {elevator_no:no}); }
       catch(e){ if (String(e.message).startsWith("NOT_REGISTERED") || (cfg.nos||[]).length < 3) throw e; }
-      return { id:no, elevNo:no,
+      const mngr = it ? await getMngr(cfg, no) : undefined;
+      return { id:no, mngr, elevNo:no,
         name: it ? `${it.buldNm}${it.elvtrAsignNo ? " "+it.elvtrAsignNo+"호기" : ""}` : `승강기 ${no}`,
         addr: it ? [it.address1, it.address2].filter(Boolean).join(" ") : "",
         kind: it?.elvtrKindNm || "", team: "", expire: ymdStr(it?.applcEnDt),
@@ -500,7 +516,7 @@ function siteCard(c, opts={}){
   const res = c.manual ? `<span>정보센터 기록 없음</span>${c.manualBy?`<span>표시한 사람 ${c.manualBy}</span>`:""}` : c.done ? `<span>결과 <b class="result-${rc}">${c.result||"-"}</b></span>${c.inspector?`<span>점검자 ${c.inspector}</span>`:""}` : "";
   return `<article class="site">
     <div class="name">${s.name}</div>${badge}
-    <div class="meta"><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${expireBadge(s)}</div>
+    <div class="meta"><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${expireBadge(s)}${mngrInfo(s)}</div>
     ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}" aria-label="${s.addr} 지도에서 보기">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
     ${c.manual ? `<div class="actions"><button data-act="undo" data-id="${s.id}">완료 취소</button></div>`:""}
     ${opts.actions ? `<div class="actions"><button data-act="nav" data-id="${s.id}">길찾기</button><button class="primary" data-act="done" data-id="${s.id}">점검 완료로 표시</button></div>`:""}
@@ -645,7 +661,7 @@ function renderInsp(){
   const card = (s, top, sub)=>`<article class="site">
       <div class="name">${s.name}</div>${top}
       <div class="meta"><span class="tag">${regionOf(s.addr)}</span><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${sub||""}
-        ${s.lastInsp?`<span>최종 ${s.lastKind} ${s.lastInsp} ${s.lastResult}</span>`:""}</div>
+        ${s.lastInsp?`<span>최종 ${s.lastKind} ${s.lastInsp} ${s.lastResult}</span>`:""}${mngrInfo(s)}</div>
       ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
     </article>`;
   const dayList = [

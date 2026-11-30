@@ -43,7 +43,13 @@ if (kstHour < 6 || process.env.FORCE_SITES) {
   await mapLimit(NOS, 3, async no => {
     const [it] = (await call("ElevatorInformationService/getElevatorViewM", { elevator_no: no })) || [];
     if (!it) return;
-    sites[no] = { id: no, elevNo: no, name: `${it.buldNm}${it.elvtrAsignNo ? " " + it.elvtrAsignNo + "호기" : ""}`,
+    let mngr = null;
+    try {
+      const ms = (await call("ElevatorSafeMngrService/getSafeMngrList", { elevator_no: no, pageNo: 1, numOfRows: 3 })) || [];
+      const m = ms.sort((a, b) => String(b.appointDt || "").localeCompare(String(a.appointDt || "")))[0];
+      if (m) mngr = { name: m.shuttleMngrNm || "", appoint: ymd(m.appointDt), edu: ymd(m.smEduDt), validEnd: ymd(m.valdEndDt) };
+    } catch (e) { console.log("mngr", no, e.message); }
+    sites[no] = { id: no, elevNo: no, mngr, name: `${it.buldNm}${it.elvtrAsignNo ? " " + it.elvtrAsignNo + "호기" : ""}`,
       addr: [it.address1, it.address2].filter(Boolean).join(" "), kind: it.elvtrKindNm || "", team: "",
       expire: ymd(it.applcEnDt), company: it.mntCpnyNm || "",
       lastInsp: ymd(it.lastInspctDe), lastKind: it.lastInspctKind || "", lastResult: it.lastResultNm || "" };
