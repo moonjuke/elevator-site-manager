@@ -65,7 +65,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .num{font-family:var(--font-num);font-variant-numeric:tabular-nums}
 
 .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.top h1{font-size:calc(18px * var(--fs,1));margin:0;font-weight:700;letter-spacing:-.01em}
+.top h1{font-size:calc(18px * var(--fs,1));margin:0;font-weight:700;letter-spacing:-.01em;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sample{font-size:calc(11px * var(--fs,1));font-weight:600;letter-spacing:.04em;color:var(--todo);background:var(--todo-soft);padding:3px 8px;border-radius:999px;white-space:nowrap}
 
 .summary{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
@@ -206,7 +206,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .daylist-h button[aria-pressed="true"] .w,.daylist-h button[aria-pressed="true"] .c{color:var(--surface)}
 
 .top-r{display:flex;align-items:center;gap:8px}
-.gear{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:4px 10px;font-size:calc(13px * var(--fs,1));font-weight:600}
+.gear{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:4px 10px;font-size:calc(13px * var(--fs,1));font-weight:600;white-space:nowrap}
 .sample.live{color:var(--done);background:var(--done-soft)}
 .settings{background:var(--surface);border:1px solid var(--accent);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
 .settings h2{font-size:calc(15px * var(--fs,1));margin:0 0 4px}
@@ -309,6 +309,97 @@ html[data-layout="ultra"] .actions button,html[data-layout="ultra"] .actions a{p
 html[data-layout="iphone"] .app{padding-top:max(12px,env(safe-area-inset-top,0px))}
 html[data-layout="iphone"] .day{min-height:56px}
 html[data-layout="iphone"] .kmap{height:50vh}
+/* 월간 보고서: 앱 안에서는 종이 한 장처럼, 인쇄하면(PDF로 저장) A4 한 장 */
+.app.reporting > :not(.top):not(#report):not(.toast){display:none!important}
+.gear[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.report{display:flex;flex-direction:column;gap:12px;min-width:0}
+.rep-tools{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.rep-nav{display:flex;align-items:center;justify-content:space-between}
+.rep-nav button{background:none;border:1px solid var(--line);border-radius:10px;width:38px;height:38px;font-size:calc(18px * var(--fs,1))}
+.rep-nav button:disabled{opacity:.3;cursor:default}
+.rep-nav b{font-size:calc(17px * var(--fs,1))}
+.rep-acts{display:flex;flex-wrap:wrap;gap:8px}
+.rep-acts button{flex:1 1 auto;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-weight:600;font-size:calc(13.5px * var(--fs,1))}
+.rep-acts button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.rep-tools .hint{margin:0;font-size:calc(12px * var(--fs,1));color:var(--muted)}
+.rep-page{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 16px 16px;display:flex;flex-direction:column;gap:18px;min-width:0}
+.rep-h{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:6px 16px;border-bottom:2px solid var(--fg);padding-bottom:10px}
+.rep-h .kick{margin:0;font-size:calc(12px * var(--fs,1));font-weight:700;color:var(--accent);letter-spacing:.03em}
+.rep-h h2{margin:2px 0 0;font-size:calc(21px * var(--fs,1));letter-spacing:-.01em;line-height:1.3}
+.rep-meta{margin:0;display:flex;flex-wrap:wrap;gap:2px 14px;font-size:calc(12px * var(--fs,1));color:var(--muted)}
+.rep-meta b{color:var(--fg);font-weight:600}
+.rep-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.kpi{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:1px;min-width:0;word-break:keep-all}
+.kpi .k{font-size:calc(11.5px * var(--fs,1));color:var(--muted);font-weight:600}
+.kpi b{font-family:var(--font-num);font-variant-numeric:tabular-nums;font-size:calc(24px * var(--fs,1));line-height:1.15;font-weight:600}
+.kpi b small{font-size:.6em;margin-left:1px}
+.kpi > small{font-size:calc(11px * var(--fs,1));color:var(--muted);line-height:1.35}
+.kpi.main{background:var(--accent-soft);border-color:transparent}
+.kpi.main b{color:var(--accent)}
+.kpi.t b{color:var(--todo)} .kpi.r b{color:var(--risk)}
+.kpi .bar{height:6px;margin-top:5px}
+.rep-sec{min-width:0}
+.rep-wide{overflow-x:auto}
+.rep-sec h3{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 8px;margin:0 0 4px;font-size:calc(14.5px * var(--fs,1))}
+.rep-sec h3 span{font-size:calc(12px * var(--fs,1));font-weight:500;color:var(--muted)}
+.rep-t{width:100%;border-collapse:collapse;font-size:calc(13px * var(--fs,1))}
+.rep-t th{text-align:left;font-weight:600;font-size:calc(11.5px * var(--fs,1));color:var(--muted);padding:5px 8px;border-bottom:1.5px solid var(--fg);white-space:nowrap}
+.rep-t td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top;word-break:keep-all;overflow-wrap:anywhere}
+.rep-t .nw{white-space:nowrap}
+.rep-t.teams td:first-child{overflow-wrap:normal}
+.rep-t th:first-child,.rep-t td:first-child{padding-left:0}
+.rep-t th:last-child,.rep-t td:last-child{padding-right:0}
+.rep-t .n{text-align:right;font-family:var(--font-num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.rep-t td small{display:block;color:var(--muted);font-size:calc(11.5px * var(--fs,1));font-family:var(--font-body)}
+.rep-t td small.rk{color:var(--risk)}
+.rep-t tr.sum td{font-weight:700;border-bottom:0;border-top:1.5px solid var(--fg)}
+.rep-t .rk{color:var(--risk);font-weight:700}
+.rep-t .tk{color:var(--todo);font-weight:700}
+.rep-none{margin:0;font-size:calc(13px * var(--fs,1));color:var(--muted);padding:6px 0;border-top:1.5px solid var(--fg)}
+.rep-foot{margin:0;font-size:calc(11.5px * var(--fs,1));color:var(--muted);line-height:1.6;border-top:1px solid var(--line);padding-top:10px}
+html[data-layout="pc"] .report,html[data-layout="wide"] .report{max-width:880px;width:100%;align-self:center}
+html[data-layout="pc"] .rep-kpis,html[data-layout="wide"] .rep-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}
+html[data-layout="pc"] .rep-page{padding:28px 32px 22px}
+html[data-layout="cover"] .rep-page{padding:14px 12px}
+/* 좁은 화면(폴드 커버, 360px 폰): 머리줄 버튼 셋과 팀별 표가 한 줄에 들어가게 */
+@media (max-width:380px){
+  .top h1{font-size:calc(15px * var(--fs,1))}
+  .top-r{gap:5px}
+  .gear{padding:4px 7px}
+  .sample{padding:3px 5px;font-size:calc(10.5px * var(--fs,1));letter-spacing:0}
+  .rep-page{padding:14px 12px}
+  .rep-t th,.rep-t td{padding-inline:4px}
+  .rep-t.teams{font-size:calc(12px * var(--fs,1))}
+  .rep-t.teams th,.rep-t.teams td{padding-inline:3px}
+}
+html[data-layout="cover"] .rep-kpis{gap:6px}
+html[data-layout="cover"] .kpi{padding:7px 8px}
+@media print{
+  @page{size:A4 portrait;margin:12mm 12mm 14mm}
+  html,body{background:#fff!important}
+  .app.reporting{max-width:none!important;padding:0!important;gap:0!important;display:block!important}
+  .app.reporting > :not(#report){display:none!important}
+  .app.reporting #report{display:block!important;max-width:none!important;
+    --fs:1;--fg:#14202a;--muted:#55616b;--line:#cfd6db;--surface:#fff;--bg:#fff;--accent:#0f5e78;--accent-soft:#e2eff4;
+    --done:#1f7a52;--done-soft:#e3f3ea;--todo:#9a5a00;--todo-soft:#fdf0dc;--risk:#b3261e;--risk-soft:#fbe5e2;
+    color:var(--fg);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #report .rep-tools{display:none!important}
+  .rep-page{border:0!important;border-radius:0!important;padding:0!important;gap:11px!important}
+  .rep-h{padding-bottom:6px}
+  .rep-h h2{font-size:17pt}
+  .rep-kpis{grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:6px}
+  .kpi{padding:5px 8px}
+  .kpi b{font-size:16pt}
+  .rep-t{font-size:9pt}
+  .rep-t th{font-size:8pt;padding:3px 8px}
+  .rep-t td{padding:3.5px 8px}
+  .rep-t td small{display:inline;margin-left:6px;font-size:8pt}
+  .rep-t td.n small{margin-left:4px}
+  .rep-sec h3{font-size:10.5pt;margin-bottom:2px}
+  .rep-sec h3 span,.rep-none,.rep-foot{font-size:8.5pt}
+  .rep-t tr{break-inside:avoid}
+  .rep-sec h3{break-after:avoid}
+}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -319,6 +410,7 @@ html[data-layout="iphone"] .kmap{height:50vh}
     <h1>내 현장 점검 달력</h1>
     <div class="top-r">
       <span class="sample" id="modeBadge">샘플 데이터</span>
+      <button class="gear" id="openReport" aria-pressed="false">보고서</button>
       <button class="gear" id="openSettings" aria-label="설정">설정</button>
     </div>
   </header>
@@ -359,6 +451,24 @@ html[data-layout="iphone"] .kmap{height:50vh}
     </div>
     <p class="status" id="connStatus" role="status"></p>
     <div id="members"></div>
+  </section>
+
+  <section class="report" id="report" hidden aria-label="월간 보고서">
+    <div class="rep-tools">
+      <div class="rep-nav">
+        <button id="repPrev" aria-label="이전 달">‹</button>
+        <b id="repMonth"></b>
+        <button id="repNext" aria-label="다음 달">›</button>
+      </div>
+      <div class="chips-row" id="repTeams" role="group" aria-label="보고서 팀" hidden></div>
+      <div class="rep-acts">
+        <button id="repPrint" class="primary">인쇄 · PDF 저장</button>
+        <button id="repShare">글로 공유</button>
+        <button id="repClose">닫기</button>
+      </div>
+      <p class="hint" id="repHint"></p>
+    </div>
+    <article class="rep-page" id="repPage"></article>
   </section>
 
   <div class="chips-row" id="teamPick" role="group" aria-label="팀" hidden></div>
@@ -1351,6 +1461,7 @@ function render(){
   document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===state.tab));
   ({month:renderMonth, day:renderDay, left:renderLeft, insp:renderInsp})[state.tab]();
   $("view").insertAdjacentHTML("afterbegin", riskBox());
+  if (rep.open) renderReport();
 }
 
 /* 기기별 편의: 직접 완료로 표시한 현장 (브라우저에만 저장) */
@@ -1409,7 +1520,7 @@ async function load(){
   // 현장이 많으면 다 불러오는 데 오래 걸리므로, 기기에 남은 기록을 먼저 보여 주고 뒤에서 새로 고친다
   const early = Data===ApiSource && readCache(ym(state.y,state.m));
   const want = Data===ApiSource ? allNos(loadCfg()).length : 0;
-  const show = (v)=>{ state.sites = v.sites; state.checks = v.checks; if (state.day > daysIn(state.y,state.m)) state.day = 1; render(); $("modeBadge").textContent = "새로 불러오는 중"; return true; };
+  const show = (v)=>{ state.sites = v.sites; state.checks = v.checks; state.ckKey = ym(state.y,state.m); if (state.day > daysIn(state.y,state.m)) state.day = 1; render(); $("modeBadge").textContent = "새로 불러오는 중"; return true; };
   const showLocal = ()=>{ const v = Data===ApiSource && localView(state.y, state.m); return v ? show(v) : false; };
   let shown = early && (want <= 20 || early.sites.length === want) ? show(early) : showLocal();
   if (!shown && want > 20)                                // 기기에 남은 기록이 거의 없을 때만 안내
@@ -1419,7 +1530,7 @@ async function load(){
     // 현장 정보와 점검 기록을 함께 부른다 (속도는 공용 제한기가 맞춤)
     const [sites, checks] = await Promise.all([Data.getMySites(seq), Data.getSelfChecks(state.y, state.m, seq)]);
     if (stale()) return;
-    state.sites = sites; state.checks = checks;
+    state.sites = sites; state.checks = checks; state.ckKey = ym(state.y,state.m);
     if (Data===ApiSource){ saveCache(ym(state.y,state.m), state.sites, state.checks); pickSource(); }
   } catch(e){
     if (stale()) return;
@@ -1436,6 +1547,7 @@ async function load(){
       st.textContent = explain(e) + "\n'저장하고 불러오기'를 눌러 다시 시도해 주세요.";
       $("modeBadge").textContent = "샘플 데이터"; $("modeBadge").classList.remove("live");
     }
+    state.ckKey = ym(state.y,state.m);
     st.className = "status err";
     fillSettings(); $("settings").hidden = false;
   }
@@ -1449,8 +1561,9 @@ async function load(){
   render();
 }
 
-$("prev").onclick = ()=>{ state.m--; if(state.m<0){state.m=11;state.y--;} state.day = 1; load(); };
-$("next").onclick = ()=>{ state.m++; if(state.m>11){state.m=0;state.y++;} state.day = 1; load(); };
+function goMonth(d){ state.m += d; if (state.m<0){state.m=11;state.y--;} if (state.m>11){state.m=0;state.y++;} state.day = 1; load(); }
+$("prev").onclick = ()=>goMonth(-1);
+$("next").onclick = ()=>goMonth(1);
 document.querySelector(".tabs").addEventListener("click", async e=>{
   const b = e.target.closest("button[data-tab]"); if(!b) return;
   state.tab = b.dataset.tab; render();
@@ -1623,6 +1736,180 @@ $("teamPick").addEventListener("click", e=>{
 });
 window.onLayoutChange = ()=>{ if (state.sites.length) render(); };      // 폴드를 펴고 접을 때 다시 그림
 paintScreenPick();
+
+/* ================= 월간 보고서 =================
+   고른 달·팀의 자체점검 점검률과 미점검 현장, 보완 필요(조건부합격·불합격), 검사 유효기간 만료, 안전관리자 교육 만료를 한 장에.
+   새로 조회하지 않고 앱이 이미 불러온 기록만 쓴다(달을 바꾸면 앱에서 달을 넘길 때와 같이 불러옴).
+   점검률·미점검은 고른 달의 기록, 보완·만료·교육은 오늘 기준 현재 상태.
+   '인쇄 · PDF 저장'은 보고서만 A4로 인쇄(프린터를 'PDF로 저장'), '글로 공유'는 카톡·메일에 붙일 요약 글 */
+const REP_DAYS = 60;                                      // 검사 만료·관리자 교육: 오늘부터 60일 이내(이미 지난 것 포함)
+const rep = {open: false, team: "", title: ""};
+const mmdd = d => `${d.getMonth()+1}/${d.getDate()}`;
+const dTxt = n => n >= 0 ? `D-${n}` : `${-n}일 지남`;
+/* 같은 건물 호기를 "1·2·3호기"로 */
+function unitsTxt(rs){
+  const u = rs.map(r=>unitOf(r.s));
+  if (u.every(Boolean)) return u.sort((a,b)=>a-b).join("·") + "호기";
+  return rs.map(r=>unitOf(r.s) ? `${unitOf(r.s)}호기` : r.s.elevNo).join(", ");
+}
+function byBuilding(list, more = ()=>""){
+  const g = new Map();
+  list.forEach(r=>{ const k = buldKey(r.s) + "|" + more(r); if (!g.has(k)) g.set(k, {name: buldName(r.s) || r.s.name, r0: r, rows: []}); g.get(k).rows.push(r); });
+  return [...g.values()];
+}
+/* 만료가 가까운 승강기의 검사 진행: 만료 90일 전부터 받은 검사 결과 → 앞으로 잡힌 검사 → 미접수 (검사 일정을 아직 안 불러왔으면 빈칸) */
+function expNote(r){
+  if (!r.insp) return "";
+  const from = new Date(r.exp); from.setDate(from.getDate() - 90);
+  const got = r.insp.filter(it=>it.res && it.date >= from && it.date <= TODAY).sort((a,b)=>b.date-a.date)[0];
+  if (got) return `${kindOf(got.kind)}검사 ${got.res} ${mmdd(got.date)}`;
+  const next = r.insp.filter(it=>it.date >= TODAY).sort((a,b)=>a.date-b.date)[0];
+  return next ? `${kindOf(next.kind)}검사 ${mmdd(next.date)} 잡힘` : "미접수";
+}
+function repSum(rows){
+  const cs = rows.filter(r=>r.c), done = cs.filter(r=>r.c.done).length, todo = cs.length - done;
+  let pct = cs.length ? Math.round(done/cs.length*100) : 0;
+  if (todo && pct === 100) pct = 99;                      // 한 대라도 남았으면 100%로 보이지 않게
+  const exp = rows.filter(r=>r.exp && r.expLeft <= REP_DAYS).sort((a,b)=>a.exp-b.exp).map(r=>({...r, note: expNote(r)}));
+  return { n: cs.length, done, todo, pct, manual: cs.filter(r=>r.c.manual).length, todoRows: cs.filter(r=>!r.c.done),
+    risk: rows.filter(r=>r.risk).sort((a,b)=>(b.risk.fail-a.risk.fail) || ((a.risk.left??9e9)-(b.risk.left??9e9))),
+    exp, noRec: exp.filter(r=>r.note==="미접수").length,
+    edu: byBuilding(rows.filter(r=>r.edu && r.edu.left <= REP_DAYS).sort((a,b)=>a.edu.end-b.edu.end), r=>`${r.edu.name}|${+r.edu.end}`),
+    hasMngr: rows.some(r=>r.s.mngr) };
+}
+/* 보고서에 쓸 숫자: 현장마다 한 번만 계산해 팀별·전체에 나눠 쓴다 */
+function repModel(){
+  const key = ym(state.y, state.m), cur = key === ym(TODAY.getFullYear(), TODAY.getMonth());
+  const ic = readInspCache(), ck = new Map(state.checks.map(c=>[String(c.siteId), c]));
+  const gs = Data === ApiSource && state.sites.length ? teamGroups(loadCfg()) : [], teamOf = new Map();
+  gs.forEach((g, i)=>g.nos.forEach(n=>teamOf.set(n, i)));
+  if (rep.team && !gs.some(g=>g.name===rep.team)) rep.team = "";
+  const inspOf = s => state.insp?.[s.id] || (ic[s.id] ? (ic[s.id].items||[]).map(r=>({date: parseYmd(r.d), res: r.res, kind: r.kind})).filter(r=>r.date) : null);
+  const rows = state.sites.map(s=>{
+    const exp = parseYmd(s.expire), end = parseYmd(s.mngr?.validEnd), ti = teamOf.get(String(s.id));
+    return {s, c: ck.get(String(s.id)), ti: ti ?? -1, team: ti === undefined ? "" : gs[ti].name, risk: riskOf(s),
+            exp, expLeft: exp ? dday(exp) : null, insp: inspOf(s), edu: end ? {name: s.mngr.name || "", end, left: dday(end)} : null};
+  });
+  const mine = rep.team ? rows.filter(r=>r.team===rep.team) : rows, S = repSum(mine);
+  const used = gs.filter(g=>g.nos.length), multi = !rep.team && used.length > 1;
+  const teams = multi ? used.map(g=>({name: g.name, x: repSum(rows.filter(r=>r.team===g.name))})) : [];
+  const todoB = byBuilding(S.todoRows.slice().sort((a,b)=>(a.ti-b.ti) || regionOf(a.s.addr).localeCompare(regionOf(b.s.addr), "ko") || buldName(a.s).localeCompare(buldName(b.s), "ko")), r=>r.ti);
+  return {key, cur, gs, rows, mine, S, multi, teams, todoB, nBld: new Set(mine.map(r=>buldKey(r.s))).size, name: rep.team || "전체"};
+}
+function renderReport(){
+  if (!rep.open) return;
+  const nowKey = ym(TODAY.getFullYear(), TODAY.getMonth()), key = ym(state.y, state.m);
+  $("repMonth").textContent = `${state.y}년 ${state.m+1}월`;
+  $("repNext").disabled = key >= nowKey;                 // 앞으로의 달은 점검 기록이 없다
+  const ready = state.ckKey === key;
+  if (!ready){
+    $("repHint").textContent = "";
+    $("repPage").innerHTML = `<div class="empty">${state.m+1}월 점검 기록을 불러오는 중입니다…</div>`;
+    return;
+  }
+  const M = repModel(), {S, cur, multi} = M;
+  $("repTeams").hidden = !M.gs.length;
+  $("repTeams").innerHTML = [{name: "", n: M.rows.length}, ...M.gs.map(g=>({name: g.name, n: g.nos.length}))]
+    .map(t=>`<button class="rchip" data-rteam="${esc(t.name)}" aria-pressed="${t.name===rep.team}">${esc(t.name || "전체")} <span class="num">${t.n}</span></button>`).join("");
+  $("repHint").textContent = loadRunning ? "기록을 새로 불러오는 중입니다. 끝나면 숫자가 바로 바뀝니다."
+    : "인쇄 화면에서 프린터(대상)를 'PDF로 저장'으로 고르면 PDF 파일이 됩니다.";
+  const now = new Date(), hm = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
+  const who = window.Team?.me?.name || window.Team?.user?.displayName || "";
+  const sub = r => [r.s.elevNo, multi && r.team ? esc(r.team) : ""].filter(Boolean).join(" · ");
+  const none = t => `<p class="rep-none">${t}</p>`;
+  const fails = S.risk.filter(r=>r.risk.fail).length, todoLbl = cur ? "남은 현장" : "미점검";
+  const head = `<header class="rep-h"><div><p class="kick">승강기 자체점검 월간 보고서${Data!==ApiSource ? " · 샘플" : ""}</p>
+      <h2>${state.y}년 ${state.m+1}월 · ${esc(M.name)}</h2></div>
+    <p class="rep-meta"><span>대상 <b>${S.n}대 · ${M.nBld}개 건물</b></span><span>작성 <b>${fmtYmd(now)} ${hm}</b></span>${who ? `<span>작성자 <b>${esc(who)}</b></span>` : ""}</p></header>`;
+  const kpis = `<div class="rep-kpis">
+      <div class="kpi main"><span class="k">점검률</span><b>${S.pct}<small>%</small></b><span class="bar"><i style="width:${S.pct}%"></i></span></div>
+      <div class="kpi"><span class="k">점검 완료</span><b>${S.done}</b>${S.manual ? `<small>직접 표시 ${S.manual} 포함</small>` : ""}</div>
+      <div class="kpi${S.todo ? " t" : ""}"><span class="k">${todoLbl}</span><b>${S.todo}</b>${cur ? `<small>${mmdd(TODAY)} 기준</small>` : ""}</div>
+      <div class="kpi${S.risk.length ? " r" : ""}"><span class="k">보완 필요</span><b>${S.risk.length}</b>${fails ? `<small>불합격 ${fails}</small>` : ""}</div>
+      <div class="kpi${S.noRec ? " t" : ""}"><span class="k">검사 만료 임박</span><b>${S.exp.length}</b><small>${S.noRec ? `미접수 ${S.noRec}` : `${REP_DAYS}일 이내`}</small></div>
+      <div class="kpi${S.edu.some(b=>b.r0.edu.left < 0) ? " r" : ""}"><span class="k">관리자 교육</span><b>${S.edu.length}</b><small>${REP_DAYS}일 이내 만료</small></div>
+    </div>`;
+  const teamSec = multi ? `<section class="rep-sec"><h3>팀별 현황</h3><div class="rep-wide"><table class="rep-t teams">
+      <thead><tr><th>팀</th><th class="n">대수</th><th class="n">완료</th><th class="n">${cur ? "남음" : "미점검"}</th><th class="n">점검률</th><th class="n">보완</th><th class="n">만료</th></tr></thead><tbody>
+      ${M.teams.map(({name, x})=>`<tr><td>${esc(name).replace(/·/g, "·<wbr>")}</td><td class="n">${x.n}</td><td class="n">${x.done}</td><td class="n${x.todo ? " tk" : ""}">${x.todo}</td><td class="n">${x.pct}%</td><td class="n${x.risk.length ? " rk" : ""}">${x.risk.length}</td><td class="n">${x.exp.length}</td></tr>`).join("")}
+      <tr class="sum"><td>합계</td><td class="n">${S.n}</td><td class="n">${S.done}</td><td class="n">${S.todo}</td><td class="n">${S.pct}%</td><td class="n">${S.risk.length}</td><td class="n">${S.exp.length}</td></tr>
+    </tbody></table></div></section>` : "";
+  const todoSec = `<section class="rep-sec"><h3>${todoLbl}${cur ? ` · ${mmdd(TODAY)} 기준` : ""}<span>${S.todo}대 · ${M.todoB.length}개 건물</span></h3>
+    ${M.todoB.length ? `<table class="rep-t"><thead><tr><th>건물</th><th>호기</th><th>지역</th></tr></thead><tbody>
+      ${M.todoB.map(b=>`<tr><td>${esc(b.name)}${multi && b.r0.team ? `<small>${esc(b.r0.team)}</small>` : ""}</td><td>${esc(unitsTxt(b.rows))}</td><td>${esc(regionOf(b.r0.s.addr))}</td></tr>`).join("")}
+    </tbody></table>` : none(cur ? "남은 현장이 없습니다. 이번 달 점검을 모두 마쳤습니다." : "미점검 현장이 없습니다.")}</section>`;
+  const riskSec = `<section class="rep-sec"><h3>보완 필요 현장<span>${S.risk.length}대${fails ? ` · 불합격 ${fails}` : ""}</span></h3>
+    ${S.risk.length ? `<table class="rep-t"><thead><tr><th>현장</th><th>검사 결과</th><th class="n">보완 기한</th></tr></thead><tbody>
+      ${S.risk.map(r=>{ const k = r.risk; return `<tr><td>${esc(r.s.name)}<small>${sub(r)}</small></td>
+        <td><b class="${k.fail ? "rk" : "tk"}">${k.fail ? "불합격" : "조건부합격"}</b><small>${esc(kindOf(k.kind))}${k.kind ? "검사 " : ""}${k.date ? `<span class="nw">${fmtYmd(k.date)}</span>` : ""}</small></td>
+        <td class="n">${k.fail ? `<b class="rk">재검사 필요</b>` : k.due ? `${fmtYmd(k.due)}<small class="${k.left < 0 ? "rk" : ""}">${dTxt(k.left)}</small>` : "확인 필요"}</td></tr>`; }).join("")}
+    </tbody></table>` : none("조건부합격·불합격 현장이 없습니다.")}</section>`;
+  const expSec = `<section class="rep-sec"><h3>검사 유효기간 만료 ${REP_DAYS}일 이내<span>${S.exp.length}대${S.noRec ? ` · 미접수 ${S.noRec}` : ""}</span></h3>
+    ${S.exp.length ? `<table class="rep-t"><thead><tr><th>현장</th><th class="n">만료일</th><th>검사 접수</th></tr></thead><tbody>
+      ${S.exp.map(r=>`<tr><td>${esc(r.s.name)}<small>${sub(r)}</small></td><td class="n">${fmtYmd(r.exp)}<small class="${r.expLeft <= 30 ? "rk" : ""}">${dTxt(r.expLeft)}</small></td><td class="${r.note==="미접수" ? "tk" : ""}">${esc(r.note || "-")}</td></tr>`).join("")}
+    </tbody></table>` : none(`${REP_DAYS}일 안에 유효기간이 끝나는 승강기가 없습니다.`)}</section>`;
+  const eduSec = `<section class="rep-sec"><h3>안전관리자 교육 만료 ${REP_DAYS}일 이내<span>${S.edu.length}건</span></h3>
+    ${S.edu.length ? `<table class="rep-t"><thead><tr><th>건물</th><th>관리자</th><th class="n">교육 유효기간</th></tr></thead><tbody>
+      ${S.edu.map(b=>{ const e = b.r0.edu; return `<tr><td>${esc(b.name)}<small>${[esc(unitsTxt(b.rows)), multi && b.r0.team ? esc(b.r0.team) : ""].filter(Boolean).join(" · ")}</small></td><td>${esc(e.name || "-")}</td><td class="n">${fmtYmd(e.end)}<small class="${e.left < 0 ? "rk" : ""}">${dTxt(e.left)}</small></td></tr>`; }).join("")}
+    </tbody></table>` : none(S.hasMngr ? `${REP_DAYS}일 안에 교육 유효기간이 끝나는 관리자가 없습니다.` : "안전관리자 정보가 아직 없습니다.")}</section>`;
+  const foot = `<p class="rep-foot">점검률·${todoLbl}: ${state.y}년 ${state.m+1}월 자체점검 기록(국가승강기정보센터)${S.manual ? `, 정보센터 기록 없이 앱에서 직접 완료로 표시한 ${S.manual}대 포함` : ""}.
+    보완 필요·검사 만료·관리자 교육: 작성일 기준 현재 상태. 조건부합격 보완 기한은 검사이력의 운행 종료일(보통 검사일 + 2개월)입니다.${Data!==ApiSource ? " 샘플 데이터로 만든 예시입니다." : ""}</p>`;
+  $("repPage").innerHTML = head + kpis + teamSec + todoSec + riskSec + expSec + eduSec + foot;
+}
+/* 카톡·메일에 붙일 요약 글 */
+function reportText(){
+  const M = repModel(), {S, cur} = M, todoLbl = cur ? "남은 현장" : "미점검";
+  const L = [`[${state.y}년 ${state.m+1}월 승강기 자체점검 보고] ${M.name}`,
+             `${fmtYmd(TODAY)} 기준 · 대상 ${S.n}대`,
+             `점검률 ${S.pct}% (완료 ${S.done} · ${todoLbl} ${S.todo})`];
+  M.teams.forEach(({name, x})=>L.push(`- ${name} ${x.pct}% (${x.done}/${x.n})`));
+  const MAX = 30;
+  if (S.todo){ L.push("", `■ ${todoLbl} ${S.todo}대`); M.todoB.slice(0, MAX).forEach(b=>L.push(`- ${b.name} ${unitsTxt(b.rows)}`)); if (M.todoB.length > MAX) L.push(`- 외 ${M.todoB.length - MAX}개 건물`); }
+  if (S.risk.length){ L.push("", `■ 보완 필요 ${S.risk.length}대`); S.risk.forEach(r=>L.push(`- ${r.s.name} ${r.risk.fail ? "불합격(재검사 필요)" : `조건부합격${r.risk.due ? ` 기한 ${fmtYmd(r.risk.due)} (${dTxt(r.risk.left)})` : ""}`}`)); }
+  if (S.exp.length){ L.push("", `■ 검사 만료 ${REP_DAYS}일 이내 ${S.exp.length}대`); S.exp.forEach(r=>L.push(`- ${r.s.name} ~${fmtYmd(r.exp)} (${dTxt(r.expLeft)})${r.note ? ` ${r.note}` : ""}`)); }
+  if (S.edu.length){ L.push("", `■ 관리자 교육 만료 ${REP_DAYS}일 이내 ${S.edu.length}건`); S.edu.forEach(b=>L.push(`- ${b.name} ${b.r0.edu.name} ~${fmtYmd(b.r0.edu.end)} (${dTxt(b.r0.edu.left)})`)); }
+  if (S.manual) L.push("", `※ 직접 완료 표시 ${S.manual}대 포함(정보센터 기록 없음)`);
+  return L.join("\n");
+}
+/* 열고 닫기: 폰의 뒤로 가기로도 닫힌다 */
+function openReport(){
+  rep.team = state.team; rep.open = true;
+  $("settings").hidden = true; $("report").hidden = false;
+  document.querySelector(".app").classList.add("reporting"); $("openReport").setAttribute("aria-pressed", "true");
+  renderReport(); window.scrollTo(0, 0);
+  if (!history.state?.report) try { history.pushState({report: 1}, ""); } catch(_){}
+}
+function closeReport(fromHistory){
+  if (!rep.open) return;
+  rep.open = false; $("report").hidden = true;
+  document.querySelector(".app").classList.remove("reporting"); $("openReport").setAttribute("aria-pressed", "false");
+  if (rep.title){ document.title = rep.title; rep.title = ""; }
+  if (!fromHistory && history.state?.report) history.back();
+  render(); window.scrollTo(0, 0);
+}
+$("openReport").onclick = ()=> rep.open ? closeReport() : openReport();
+$("repClose").onclick = ()=> closeReport();
+window.addEventListener("popstate", ()=>{ if (rep.open && !history.state?.report) closeReport(true); });
+if (history.state?.report) try { history.replaceState(null, ""); } catch(_){}   // 보고서를 연 채 새로고침했으면 닫힌 상태로 시작
+$("repPrev").onclick = ()=> goMonth(-1);
+$("repNext").onclick = ()=>{ if (ym(state.y, state.m) < ym(TODAY.getFullYear(), TODAY.getMonth())) goMonth(1); };
+$("repTeams").addEventListener("click", e=>{ const b = e.target.closest("[data-rteam]"); if (b){ rep.team = b.dataset.rteam; renderReport(); } });
+/* 인쇄: PDF로 저장할 때 파일 이름이 문서 제목을 따르므로 잠시 제목을 바꾼다 */
+$("repPrint").onclick = ()=>{
+  if (!rep.title) rep.title = document.title;
+  document.title = `승강기점검보고서_${state.y}-${String(state.m+1).padStart(2,"0")}_${(rep.team || "전체").replace(/[\\/:*?"<>|\s]+/g, "")}`;
+  window.print();
+};
+window.addEventListener("afterprint", ()=>{ if (rep.title){ document.title = rep.title; rep.title = ""; } });
+$("repShare").onclick = async ()=>{
+  if (state.ckKey !== ym(state.y, state.m)) return;
+  const text = reportText(), title = `${state.y}년 ${state.m+1}월 점검 보고`;
+  if (navigator.share && matchMedia("(pointer:coarse)").matches){         // 폰: 공유 창(카톡 등)
+    try { await navigator.share({title, text}); return; } catch(e){ if (e.name === "AbortError") return; }
+  }
+  const ok = await copyText(text);
+  toast(ok ? "보고서 글을 복사했습니다. 카톡이나 메일에 붙여 넣으세요." : "복사하지 못했습니다.");
+};
 
 /* 설정 화면 */
 function fillSettings(){
