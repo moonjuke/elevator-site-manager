@@ -86,9 +86,16 @@ await mapLimit(NOS, 3, async no => {
   catch (e) { console.log("recptn", e.message.slice(0, 80)); return; }
   if (!rows) { if (recOld.items?.[no]) items[no] = recOld.items[no]; return; }
   recOk++;
-  items[no] = rows.map(r => ({ d: String(r.inspctDt || ""), kind: r.inspctKindNm || "", office: r.inspctInsttNm || "", r: String(r.recptnDe || "") })).filter(r => r.d);
-  const seen = new Set((recOld.items?.[no] || []).map(r => r.d + r.kind));
-  for (const r of items[no]) if (r.d >= today && !seen.has(r.d + r.kind)) fresh.push({ no, ...r });
+  const kindOf = k => String(k || "").replace(/검사$/, "");
+  const rec = rows.map(r => ({ d: String(r.inspctDt || "").replace(/\D/g, ""), kind: kindOf(r.inspctKindNm), office: r.inspctInsttNm || "", r: String(r.recptnDe || "") })).filter(r => r.d);
+  const seen = new Set((recOld.items?.[no] || []).map(r => r.d + kindOf(r.kind)));
+  for (const r of rec) if (r.d >= today && !seen.has(r.d + r.kind)) fresh.push({ no, ...r });
+  // 검사이력(지난 검사와 결과)도 함께 저장 → 앱 달력에 지난 검사도 보임
+  const hist = (await call("ElevatorInformationService/getElvtrInspctInqireM", { pageNo: 1, numOfRows: 10, elevator_no: no }).catch(() => null)) || [];
+  const m = new Map();
+  [...rec, ...hist.map(h => ({ d: String(h.inspctDt || "").replace(/\D/g, ""), kind: kindOf(h.inspctKind), office: h.inspctInsttNm || "", res: h.psexamYn || "" }))]
+    .filter(x => x.d).forEach(x => m.set(x.d + x.kind, { ...m.get(x.d + x.kind), ...x }));
+  items[no] = [...m.values()];
 });
 await recRef.set({ at: admin.firestore.FieldValue.serverTimestamp(), items });
 console.log("recptn", recOk, "/", NOS.length, "new", fresh.length, firstRun ? "(first run: no alerts)" : "");
