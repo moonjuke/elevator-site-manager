@@ -1,3 +1,8 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>내 현장 점검 달력</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0f5e78">
@@ -124,6 +129,8 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .foot{font-size:12px;color:var(--muted);line-height:1.6;border-top:1px solid var(--line);padding-top:12px}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
+</head>
+<body>
 
 <div class="app">
   <header class="top">
@@ -258,6 +265,24 @@ function parseDate(s){
   if (s.length < 8) return null;
   return new Date(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8));
 }
+/* 동시에 너무 많이 부르면 포털이 연결을 끊으므로 3개씩 나눠 부른다 */
+async function mapLimit(list, n, fn){
+  const out = new Array(list.length); let next = 0;
+  await Promise.all(Array.from({length:Math.min(n,list.length)}, async ()=>{
+    while (next < list.length){ const i = next++; out[i] = await fn(list[i]); }
+  }));
+  return out;
+}
+/* 마지막으로 불러온 실제 기록을 기기에 보관 → 연결이 안 될 때 대신 보여 줌 */
+const CACHE_KEY = "elv-cache";
+function saveCache(k, sites, checks){
+  try{ const all = JSON.parse(localStorage.getItem(CACHE_KEY)||"{}");
+       all[k] = {at: Date.now(), sites, checks}; localStorage.setItem(CACHE_KEY, JSON.stringify(all)); }catch(e){}
+}
+function readCache(k){
+  try{ const c = JSON.parse(localStorage.getItem(CACHE_KEY)||"{}")[k]; if(!c) return null;
+       c.checks.forEach(x=>{ x.date = x.date ? new Date(x.date) : null; }); return c; }catch(e){ return null; }
+}
 async function callApi(cfg, path, params){
   const base = (cfg.proxy || "https://apis.data.go.kr").replace(/\/$/,"");
   const q = new URLSearchParams({_type:"json", ...params});
@@ -265,7 +290,7 @@ async function callApi(cfg, path, params){
   let res;
   for (let i=0; ; i++){                                   // 공공데이터포털은 가끔 연결을 끊음 → 재시도
     try { res = await fetch(`${base}/B553664/${path}?${q}`); break; }
-    catch(e){ if (i>=2) throw new Error("NETWORK"); await new Promise(r=>setTimeout(r, 600*(i+1))); }
+    catch(e){ if (i>=4) throw new Error("NETWORK"); await new Promise(r=>setTimeout(r, 800*(i+1))); }
   }
   const text = await res.text();
   if (text.trim().startsWith("<")){                       // 오류는 XML로 옴
@@ -288,23 +313,23 @@ async function callApi(cfg, path, params){
 const ApiSource = {
   async getMySites(){
     const cfg = loadCfg();
-    return Promise.all(cfg.nos.map(async no=>{
+    return mapLimit(cfg.nos, 3, async no=>{
       const [it] = await callApi(cfg, "ElevatorInformationService/getElevatorViewM", {elevator_no:no});
       return { id:no, elevNo:no,
         name: it ? `${it.buldNm}${it.elvtrAsignNo ? " "+it.elvtrAsignNo+"호기" : ""}` : `승강기 ${no}`,
         addr: it ? [it.address1, it.address2].filter(Boolean).join(" ") : "",
         kind: it?.elvtrKindNm || "", team: "", expire: it?.applcEnDt || "",
         company: it?.mntCpnyNm || "" };
-    }));
+    });
   },
   async getSelfChecks(y,m){
     const cfg = loadCfg();
-    return Promise.all(cfg.nos.map(async no=>{
+    return mapLimit(cfg.nos, 3, async no=>{
       const rows = await callApi(cfg, "ElevatorSelfCheckService/getSelfCheckList", {pageNo:1, numOfRows:1, yyyymm:ym(y,m), elevator_no:no});
       const r = rows.find(x=>x.selchkBeginDate) || null;
       return { siteId:no, done: !!r, date: r ? parseDate(r.selchkBeginDate) : null,
                inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null };
-    }));
+    });
   }
 };
 let Data = SampleSource;
@@ -425,7 +450,7 @@ function saveManual(o){ try{ localStorage.setItem(LS_KEY, JSON.stringify(o)); }c
 
 function explain(e){
   const m = String(e.message||e);
-  if (m==="NETWORK") return "서버에 연결하지 못했습니다. 이 미리보기 페이지는 보안상 외부 서버 호출이 막혀 있어서, 실제 조회는 앱을 따로 배포하거나 중계 서버를 둔 뒤에 됩니다.";
+  if (m==="NETWORK") return "공공데이터포털 서버가 응답하지 않았습니다. 인증키와 번호는 저장되어 있습니다.";
   if (m.startsWith("NOT_REGISTERED:ElevatorSelfCheckService")) return "이 인증키는 '승강기자체점검결과정보' API에 활용신청이 되어 있지 않습니다. 공공데이터포털에서 이 API도 활용신청해 주세요.";
   if (m.startsWith("NOT_REGISTERED")) return "등록되지 않은 인증키입니다. 일반 인증키(Decoding)를 그대로 붙여 넣었는지 확인해 주세요.";
   return "조회 실패: "+m;
@@ -435,12 +460,23 @@ async function load(){
   try {
     state.sites = await Data.getMySites();
     state.checks = await Data.getSelfChecks(state.y, state.m);
+    if (Data===ApiSource) saveCache(ym(state.y,state.m), state.sites, state.checks);
   } catch(e){
-    const st = $("connStatus"); st.textContent = explain(e); st.className = "status err";
-    $("settings").hidden = false;
-    const c = loadCfg(); c.sample = true; saveCfg(c); pickSource();
-    state.sites = await Data.getMySites();
-    state.checks = await Data.getSelfChecks(state.y, state.m);
+    // 설정(인증키·번호)은 지우지 않는다. 다음에 열 때 다시 시도한다.
+    const st = $("connStatus"); const cached = readCache(ym(state.y,state.m));
+    if (cached){
+      state.sites = cached.sites; state.checks = cached.checks;
+      const t = new Date(cached.at);
+      st.textContent = explain(e) + `\n지금은 ${t.getMonth()+1}/${t.getDate()} ${t.getHours()}:${String(t.getMinutes()).padStart(2,"0")}에 불러온 기록을 보여 줍니다. '저장하고 불러오기'로 다시 시도할 수 있습니다.`;
+      $("modeBadge").textContent = "저장된 기록";
+    } else {
+      state.sites = await SampleSource.getMySites();
+      state.checks = await SampleSource.getSelfChecks(state.y, state.m);
+      st.textContent = explain(e) + "\n'저장하고 불러오기'를 눌러 다시 시도해 주세요.";
+      $("modeBadge").textContent = "샘플 데이터"; $("modeBadge").classList.remove("live");
+    }
+    st.className = "status err";
+    fillSettings(); $("settings").hidden = false;
   }
   const manual = loadManual()[ym(state.y,state.m)] || [];
   state.checks.forEach(c=>{ if(!c.done && manual.includes(c.siteId)){ c.done=true; c.date=new Date(TODAY); c.result="A"; c.inspector="나"; }});
@@ -499,3 +535,5 @@ if (!isThisMonth()) state.day = 1;
 load();
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
+</body>
+</html>
