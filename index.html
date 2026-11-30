@@ -103,6 +103,15 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .site .meta{grid-column:1/-1;font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:2px 10px}
 .site .addr{grid-column:1/-1;font-size:12.5px;color:var(--accent);min-width:0;text-align:left;background:none;border:0;padding:2px 0;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
 .map-ic{font-size:10.5px;font-weight:700;border:1px solid var(--accent);border-radius:5px;padding:0 4px;margin-left:4px;text-decoration:none;display:inline-block}
+.memo-line{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:12.5px;color:var(--muted);border-top:1px dashed var(--line);padding-top:6px;margin-top:2px}
+.memo-line a{color:var(--accent)}
+.memo-line .memo-btn{margin-left:auto;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:8px;padding:3px 10px;font-size:12px;font-weight:600}
+.memo-form{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto}
+.memo-form h3{margin:6px 0 0;font-size:13px;color:var(--muted);font-weight:600}
+.memo-form label{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--muted)}
+.memo-form input,.memo-form textarea{font:inherit;font-size:15px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px 10px;width:100%;box-sizing:border-box}
+.memo-form textarea{min-height:70px;resize:vertical}
+.sheet-actions button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--surface);width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:18px max(16px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:10px}
 .sheet h2{margin:0;font-size:16px}
@@ -259,6 +268,23 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       <p class="sheet-addr" id="mapAddr"></p>
       <div class="map-apps" id="mapApps"></div>
       <div class="sheet-actions"><button id="mapCopy">주소 복사</button><button id="mapClose">닫기</button></div>
+    </div>
+  </div>
+
+  <div class="sheet-bg" id="memoSheet" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="memoTitle">
+      <h2 id="memoTitle">현장 메모</h2>
+      <p class="sheet-addr" id="memoSub">이 기기에만 저장됩니다. 정보를 새로 불러와도 지워지지 않습니다.</p>
+      <div class="memo-form">
+        <h3 id="memoBuldH">건물 공통</h3>
+        <label>기계실·옥상 출입 비밀번호<input id="mPw" autocomplete="off" maxlength="100"></label>
+        <label>관리소장 연락처<input id="mContact" type="tel" autocomplete="off" maxlength="100"></label>
+        <label>주차 위치<input id="mPark" autocomplete="off" maxlength="200"></label>
+        <h3 id="memoUnitH">이 호기</h3>
+        <label>제어반 기종<input id="mCtrl" autocomplete="off" maxlength="100"></label>
+        <label>특이사항<textarea id="mNote" maxlength="2000"></textarea></label>
+      </div>
+      <div class="sheet-actions"><button id="memoClose">닫기</button><button class="primary" id="memoSave">저장</button></div>
     </div>
   </div>
 
@@ -566,6 +592,44 @@ function expireBadge(s){
   const exp = parseYmd(s.expire), diff = Math.round((exp - TODAY)/864e5);
   return diff <= 30 && diff >= 0 ? `<span class="tag" style="color:var(--risk);border-color:var(--risk)">검사만료 D-${diff}</span>` : "";
 }
+/* 현장 메모: 이 기기에만 저장 (승강기 정보·점검 기록 보관함과 따로 두어 새로 불러와도 남는다)
+   출입 비밀번호·관리소장·주차는 건물 단위(같은 건물 호기 모두), 제어반·특이사항은 호기 단위 */
+const MEMO_KEY = "elv-memo";
+const memoAll = ()=>{ const m = jget(MEMO_KEY); m.b ||= {}; m.u ||= {}; return m; };
+const buldKey = s=>`${String(s.addr||"").trim()}|${String(s.name||"").replace(/\s*\d+호기$/,"").trim()}`;
+function memoOf(s){ const m = memoAll(); return {...(m.b[buldKey(s)]||{}), ...(m.u[s.elevNo]||{})}; }
+function memoLine(s){
+  const m = memoOf(s), bits = [];
+  if (m.contact) bits.push(`<span>관리소장 <a href="tel:${esc(m.contact.replace(/[^0-9+]/g,""))}">${esc(m.contact)}</a></span>`);
+  if (m.park) bits.push(`<span>주차 ${esc(m.park)}</span>`);
+  if (m.pw) bits.push(`<span>출입 비밀번호 있음</span>`);
+  if (m.ctrl) bits.push(`<span>제어반 ${esc(m.ctrl)}</span>`);
+  if (m.note) bits.push(`<span>${esc(m.note.length>40 ? m.note.slice(0,40)+"…" : m.note)}</span>`);
+  return `<div class="memo-line">${bits.join("")}<button class="memo-btn" data-act="memo" data-id="${s.id}">${bits.length?"메모 보기":"메모 쓰기"}</button></div>`;
+}
+let memoSite = null;
+function openMemo(s){
+  memoSite = s; const m = memoOf(s);
+  const same = state.sites.filter(x=>buldKey(x)===buldKey(s)).length;
+  $("memoTitle").textContent = s.name;
+  $("memoBuldH").textContent = same > 1 ? `건물 공통 · 같은 건물 ${same}대에 함께 보임` : "건물 공통";
+  $("memoUnitH").textContent = `이 호기 · ${s.elevNo}`;
+  $("mPw").value = m.pw||""; $("mContact").value = m.contact||""; $("mPark").value = m.park||"";
+  $("mCtrl").value = m.ctrl||""; $("mNote").value = m.note||"";
+  $("memoSheet").hidden = false;
+}
+function saveMemo(){
+  const s = memoSite; if (!s) return;
+  const all = memoAll(), v = id=>$(id).value.trim(), now = Date.now();
+  const b = {pw:v("mPw"), contact:v("mContact"), park:v("mPark")}, u = {ctrl:v("mCtrl"), note:v("mNote")};
+  const has = o=>Object.values(o).some(Boolean);
+  if (has(b)) all.b[buldKey(s)] = {...b, at:now}; else delete all.b[buldKey(s)];
+  if (has(u)) all.u[s.elevNo] = {...u, at:now}; else delete all.u[s.elevNo];
+  try { localStorage.setItem(MEMO_KEY, JSON.stringify(all)); }
+  catch(e){ toast("메모를 저장하지 못했습니다: 기기 저장 공간을 확인해 주세요."); return; }
+  try { navigator.storage?.persist?.(); } catch(e){}                 // 브라우저가 저장소를 임의로 비우지 않도록 요청
+  $("memoSheet").hidden = true; memoSite = null; render(); toast("메모를 저장했습니다.");
+}
 function siteCard(c, opts={}){
   const s = siteOf(c.siteId);
   let badge;
@@ -580,6 +644,7 @@ function siteCard(c, opts={}){
     <div class="name">${s.name}</div>${badge}
     <div class="meta"><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${expireBadge(s)}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
     ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}" aria-label="${s.addr} 지도에서 보기">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
+    ${memoLine(s)}
     ${c.manual ? `<div class="actions"><button data-act="undo" data-id="${s.id}">완료 취소</button></div>`:""}
     ${opts.actions ? `<div class="actions"><button data-act="nav" data-id="${s.id}">길찾기</button><button class="primary" data-act="done" data-id="${s.id}">점검 완료로 표시</button></div>`:""}
   </article>`;
@@ -725,6 +790,7 @@ function renderInsp(){
       <div class="meta"><span class="tag">${regionOf(s.addr)}</span><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${sub||""}
         ${s.lastInsp?`<span>최종 ${s.lastKind} ${s.lastInsp} ${s.lastResult}</span>`:""}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
       ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
+      ${memoLine(s)}
     </article>`;
   const dayList = [
     ...sel.insp.map(({s,it})=>card(s, it.res ? `<span class="badge ${/조건|불/.test(it.res)?"t":"d"}">${kindOf(it.kind)||""}검사 ${it.res}</span>` : `<span class="badge i">${kindOf(it.kind)||""}검사${it.date>=TODAY?" 예정":""}</span>`,
@@ -888,6 +954,8 @@ $("view").addEventListener("click", async e=>{
     render();
   } else if (act.dataset.act==="nav"){
     openMapSheet(s);
+  } else if (act.dataset.act==="memo"){
+    openMemo(s);
   }
 });
 /* 지도 앱 고르기: 설치된 앱이 있으면 앱으로, 없으면 웹 지도(또는 스토어)로 연다 */
@@ -915,6 +983,8 @@ function openMapSheet(s){
     catch(e){ const r = document.createRange(); r.selectNodeContents($("mapAddr")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
   };
 }
+$("memoSave").onclick = saveMemo;
+$("memoSheet").addEventListener("click", e=>{ if (e.target.id==="memoSheet" || e.target.id==="memoClose"){ $("memoSheet").hidden = true; memoSite = null; } });
 $("mapSheet").addEventListener("click", e=>{
   if (e.target.id==="mapSheet" || e.target.id==="mapClose" || e.target.closest(".map-app")) { $("mapSheet").hidden = true; $("mapCopy").textContent = "주소 복사"; }
 });
