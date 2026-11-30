@@ -36,6 +36,10 @@
   --risk:#f07a6e; --risk-soft:#3b1b18; color-scheme:dark }
 
 *{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0}
+img{max-width:100%}
 body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15px;line-height:1.5}
 .app{max-width:520px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px 40px;display:flex;flex-direction:column;gap:14px}
 button{font:inherit;color:inherit;cursor:pointer}
@@ -356,16 +360,18 @@ function expireBadge(s){
 function siteCard(c, opts={}){
   const s = siteOf(c.siteId);
   let badge;
-  if (c.done) badge = `<span class="badge d">점검완료${c.date ? " "+fmtDate(c.date) : ""}</span>`;
+  if (c.manual) badge = `<span class="badge d">직접 완료 ${fmtDate(c.manualDate)}</span>`;
+  else if (c.done) badge = `<span class="badge d">점검완료${c.date ? " "+fmtDate(c.date) : ""}</span>`;
   else if (!c.date) badge = `<span class="badge t">미점검</span>`;
   else if (isThisMonth() && c.date < TODAY) badge = `<span class="badge r">예정일 지남</span>`;
   else badge = `<span class="badge t">예정 ${fmtDate(c.date)}</span>`;
   const rc = /C|긴급/.test(c.result||"") ? "c" : /B|주의/.test(c.result||"") ? "b" : "a";
-  const res = c.done ? `<span>결과 <b class="result-${rc}">${c.result||"-"}</b></span>${c.inspector?`<span>점검자 ${c.inspector}</span>`:""}` : "";
+  const res = c.manual ? `<span>정보센터 기록 없음</span>` : c.done ? `<span>결과 <b class="result-${rc}">${c.result||"-"}</b></span>${c.inspector?`<span>점검자 ${c.inspector}</span>`:""}` : "";
   return `<article class="site">
     <div class="name">${s.name}</div>${badge}
     <div class="meta"><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${expireBadge(s)}</div>
     <div class="addr">${s.addr}</div>
+    ${c.manual ? `<div class="actions"><button data-act="undo" data-id="${s.id}">완료 취소</button></div>`:""}
     ${opts.actions ? `<div class="actions"><button data-act="nav" data-id="${s.id}">길찾기</button><button class="primary" data-act="done" data-id="${s.id}">점검 완료로 표시</button></div>`:""}
   </article>`;
 }
@@ -432,9 +438,12 @@ function renderDay(){
 
 function renderLeft(){
   const left = state.checks.filter(c=>!c.done).sort((a,b)=>(a.date||Infinity)-(b.date||Infinity));
+  const mine = state.checks.filter(c=>c.manual);
   $("view").innerHTML = `
     <div class="section-h"><h2>${state.m+1}월 남은 현장</h2><span>예정일 빠른 순</span></div>
-    <div class="list">${left.length ? left.map(c=>siteCard(c,{actions:true})).join("") : `<div class="empty">남은 현장이 없습니다. 이번 달 점검을 모두 마쳤습니다.</div>`}</div>`;
+    <div class="list">${left.length ? left.map(c=>siteCard(c,{actions:true})).join("") : `<div class="empty">남은 현장이 없습니다. 이번 달 점검을 모두 마쳤습니다.</div>`}</div>
+    ${mine.length ? `<div class="section-h"><h2>직접 완료 표시한 현장</h2><span>${mine.length}곳 · 취소 가능</span></div>
+    <div class="list">${mine.map(c=>siteCard(c)).join("")}</div>` : ""}`;
 }
 
 function render(){
@@ -445,7 +454,26 @@ function render(){
 
 /* 기기별 편의: 직접 완료로 표시한 현장 (브라우저에만 저장) */
 const LS_KEY = "elv-manual-done";
-function loadManual(){ try{ return JSON.parse(localStorage.getItem(LS_KEY)||"{}"); }catch(e){ return {}; } }
+function loadManual(){
+  try{
+    const all = JSON.parse(localStorage.getItem(LS_KEY)||"{}");
+    for (const k in all) if (Array.isArray(all[k])) all[k] = Object.fromEntries(all[k].map(id=>[id, null]));  // 예전 형식
+    return all;
+  }catch(e){ return {}; }
+}
+const isoDay = d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+/* 직접 완료 표시를 점검 기록 위에 덮어쓴다. 원래 값은 보관해 두고 취소하면 되돌린다. */
+function applyManual(c, dayStr){
+  const d = dayStr ? new Date(dayStr+"T00:00:00") : new Date(TODAY);
+  c.orig = {date:c.date, result:c.result, inspector:c.inspector};
+  c.done = true; c.manual = true; c.manualDate = d;
+  c.date = (d.getFullYear()===state.y && d.getMonth()===state.m) ? d : null;  // 그 달 날짜일 때만 달력에 표시
+  c.result = null; c.inspector = "";
+}
+function undoManual(c){
+  Object.assign(c, c.orig || {date:null, result:null, inspector:""});
+  c.done = false; c.manual = false; delete c.orig;
+}
 function saveManual(o){ try{ localStorage.setItem(LS_KEY, JSON.stringify(o)); }catch(e){} }
 
 function explain(e){
@@ -478,8 +506,8 @@ async function load(){
     st.className = "status err";
     fillSettings(); $("settings").hidden = false;
   }
-  const manual = loadManual()[ym(state.y,state.m)] || [];
-  state.checks.forEach(c=>{ if(!c.done && manual.includes(c.siteId)){ c.done=true; c.date=new Date(TODAY); c.result="A"; c.inspector="나"; }});
+  const manual = loadManual()[ym(state.y,state.m)] || {};
+  state.checks.forEach(c=>{ if(!c.done && c.siteId in manual) applyManual(c, manual[c.siteId]); });
   if (state.day > daysIn(state.y,state.m)) state.day = 1;
   render();
 }
@@ -502,9 +530,13 @@ $("view").addEventListener("click", e=>{
   const s = siteOf(act.dataset.id);
   if (act.dataset.act==="done"){
     const all = loadManual(), k = ym(state.y,state.m);
-    all[k] = [...new Set([...(all[k]||[]), s.id])]; saveManual(all);
-    const c = state.checks.find(c=>c.siteId===s.id);
-    c.done = true; c.date = new Date(TODAY); c.result="A"; c.inspector="나";
+    all[k] = {...(all[k]||{}), [s.id]: isoDay(TODAY)}; saveManual(all);
+    applyManual(state.checks.find(c=>c.siteId===s.id), isoDay(TODAY));
+    render();
+  } else if (act.dataset.act==="undo"){
+    const all = loadManual(), k = ym(state.y,state.m);
+    if (all[k]) { delete all[k][s.id]; saveManual(all); }
+    undoManual(state.checks.find(c=>c.siteId===s.id));
     render();
   } else if (act.dataset.act==="nav"){
     act.textContent = s.addr; act.disabled = true;
