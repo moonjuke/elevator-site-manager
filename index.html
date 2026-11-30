@@ -210,6 +210,15 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .settings label.check{display:flex;align-items:center;gap:8px;font-size:calc(14px * var(--fs,1));color:var(--fg);margin-top:10px}
 .settings label.check input{width:20px;height:20px;padding:0;flex:none;accent-color:var(--accent,#2563eb)}
 .finder{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+/* 팀별 현장 목록 (설정) */
+.team-box{border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--bg);margin-top:4px}
+.team-h{display:flex;align-items:center;gap:8px}
+.settings .team-h input{flex:1;font-weight:700;background:var(--surface)}
+.team-h .cnt{flex:none;font-size:calc(12.5px * var(--fs,1));color:var(--muted);font-variant-numeric:tabular-nums}
+.settings .team-box textarea{background:var(--surface)}
+.find-team{display:flex;align-items:center;gap:8px;font-size:calc(13px * var(--fs,1));margin-top:4px}
+.find-team select{flex:1;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:8px}
+#teamPick[hidden]{display:none}
 .finder-row{display:flex;gap:8px}
 .finder-row button,.found button{flex:none;padding:0 16px;border:1px solid var(--line);background:var(--surface);border-radius:9px;font-weight:600}
 .found button{padding:10px;margin-top:4px}
@@ -318,9 +327,16 @@ html[data-layout="iphone"] .kmap{height:50vh}
     <label for="svcKey">공공데이터포털 인증키 (일반 인증키)</label>
     <input id="svcKey" type="password" autocomplete="off" spellcheck="false" placeholder="data.go.kr 마이페이지의 인증키">
     <p class="hint" id="keyHint">인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다.</p>
-    <label for="elevNos">내 현장 승강기고유번호 (한 줄에 하나)</label>
-    <textarea id="elevNos" rows="8" spellcheck="false" placeholder="1805075&#10;1805076"></textarea>
-    <p class="hint">줄 맨 앞의 번호만 읽습니다. 번호 뒤의 현장명·호기는 불러온 뒤 자동으로 붙는 표시라 지우거나 고쳐도 됩니다.</p>
+    <label for="elevNos">내 현장 승강기고유번호 (팀별, 한 줄에 하나)</label>
+    <div class="team-box">
+      <div class="team-h"><input id="teamName1" aria-label="첫째 팀 이름" maxlength="20"><span class="cnt" id="teamCnt1"></span></div>
+      <textarea id="elevNos" rows="6" spellcheck="false" placeholder="1805075&#10;1805076" aria-label="첫째 팀 승강기고유번호"></textarea>
+    </div>
+    <div class="team-box">
+      <div class="team-h"><input id="teamName2" aria-label="둘째 팀 이름" maxlength="20"><span class="cnt" id="teamCnt2"></span></div>
+      <textarea id="elevNos2" rows="6" spellcheck="false" placeholder="1805077" aria-label="둘째 팀 승강기고유번호"></textarea>
+    </div>
+    <p class="hint">줄 맨 앞의 번호만 읽습니다. 번호 뒤의 현장명·호기는 불러온 뒤 자동으로 붙는 표시라 지우거나 고쳐도 됩니다. 다른 팀으로 옮기려면 그 줄을 잘라 다른 팀 칸에 붙여 넣으세요. 팀 이름도 고칠 수 있습니다.</p>
     <div class="finder">
       <label for="findNo">번호로 건물 승강기 찾기</label>
       <div class="finder-row"><input id="findNo" inputmode="numeric" placeholder="승강기고유번호 하나 (예: 2028966)"><button id="findBtn">찾기</button></div>
@@ -337,6 +353,7 @@ html[data-layout="iphone"] .kmap{height:50vh}
     <div id="members"></div>
   </section>
 
+  <div class="chips-row" id="teamPick" role="group" aria-label="팀" hidden></div>
   <section class="summary" aria-label="이번 달 요약">
     <div class="monthnav">
       <button id="prev" aria-label="이전 달">‹</button>
@@ -473,10 +490,24 @@ const CFG_KEY = "elv-settings";
 function loadCfg(){
   let c = {}; try{ c = JSON.parse(localStorage.getItem(CFG_KEY)||"{}"); }catch(e){}
   // 팀 로그인 중이면 관리자가 저장한 공용 설정(인증키·현장 목록)을 쓴다
-  if (window.TEAM_CFG) c = {...c, key: TEAM_CFG.key||"", nos: TEAM_CFG.nos||[], proxy: TEAM_CFG.proxy || c.proxy || "", sample:false};
+  if (window.TEAM_CFG) c = {...c, key: TEAM_CFG.key||"", nos: TEAM_CFG.nos||[], groups: TEAM_CFG.groups||null, proxy: TEAM_CFG.proxy || c.proxy || "", sample:false};
   return c;
 }
 function allNos(cfg){ return [...new Set((cfg.nos||[]).map(String))]; }
+/* 팀: 현장을 두 팀으로 나눠 관리. 설정에 저장된 groups가 없으면(예전 목록) 주소의 구·시로 나눠 보여 준다 */
+const TEAM_DEFAULT = ["영종·서해구팀", "김포팀"];
+const REGION_TEAM = {"영종구":0, "서해구":0, "중구":0, "서구":0, "김포시":1, "검단구":1};
+function guessTeam(no, addr){
+  if (addr === undefined){ const s = state.sites.find(x=>String(x.id)===String(no)) || jget(SITE_KEY)[no]?.site; addr = s?.addr || ""; }
+  return REGION_TEAM[regionOf(addr)] ?? 0;
+}
+function teamGroups(cfg){
+  const nos = allNos(cfg), have = new Set(nos), saved = Array.isArray(cfg.groups) ? cfg.groups : [];
+  const gs = TEAM_DEFAULT.map((name, i)=>({name: String(saved[i]?.name || name), nos: (saved[i]?.nos || []).map(String).filter(n=>have.has(n))}));
+  const placed = new Set(gs.flatMap(g=>g.nos));
+  nos.filter(n=>!placed.has(n)).forEach(n=>gs[guessTeam(n)].nos.push(n));   // 아직 팀이 없는 번호
+  return gs;
+}
 function progress(done, total){ if (total > 20) $("modeBadge").textContent = `불러오는 중 ${done}/${total}`; }
 function saveCfg(c){ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); return true; }catch(e){ return false; } }
 
@@ -611,7 +642,7 @@ function ageBadge(s){
 }
 /* 모든 탭 맨 위에 고정: 조건부합격·불합격 현장 */
 function riskBox(){
-  const list = state.sites.map(s=>({s, k:riskOf(s)})).filter(x=>x.k)
+  const list = V.sites.map(s=>({s, k:riskOf(s)})).filter(x=>x.k)
     .sort((a,b)=>(b.k.fail-a.k.fail) || ((a.k.left??9e9)-(b.k.left??9e9)));
   if (!list.length) return "";
   const row = ({s,k})=>`<div class="risk-row">
@@ -738,6 +769,24 @@ try { state.leftView = localStorage.getItem("elv-leftview") || "list"; } catch(e
 const $ = id=>document.getElementById(id);
 const fmtDate = d=>`${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]})`;
 const siteOf = id=>state.sites.find(s=>s.id===id);
+/* 화면에 보이는 현장: 팀을 고르면 그 팀 현장만 (state.sites/checks 는 전체 그대로 둔다) */
+const TEAM_VIEW_KEY = "elv-teamview";
+state.team = (()=>{ try { return localStorage.getItem(TEAM_VIEW_KEY) || ""; } catch(_){ return ""; } })();
+let V = {sites: [], checks: []};
+function applyTeams(){
+  const show = Data === ApiSource && state.sites.length > 0;
+  const gs = show ? teamGroups(loadCfg()) : [], used = gs.filter(g=>g.nos.length);
+  const byNo = new Map(); gs.forEach(g=>g.nos.forEach(n=>byNo.set(n, g.name)));
+  if (state.team && !used.some(g=>g.name===state.team)) state.team = "";
+  const pick = state.team ? new Set(gs.find(g=>g.name===state.team).nos) : null;
+  state.sites.forEach(s=>{ s.team = state.team || used.length < 2 ? "" : (byNo.get(String(s.id)) || ""); });
+  V = pick ? {sites: state.sites.filter(s=>pick.has(String(s.id))), checks: state.checks.filter(c=>pick.has(String(c.siteId)))}
+           : {sites: state.sites, checks: state.checks};
+  const tp = $("teamPick");
+  tp.hidden = used.length < 2;
+  tp.innerHTML = used.length < 2 ? "" : [{name:"", label:"전체", n: state.sites.length}, ...used.map(g=>({name:g.name, label:g.name, n:g.nos.length}))]
+    .map(t=>`<button class="rchip" data-team="${esc(t.name)}" aria-pressed="${t.name===state.team}">${esc(t.label)} <span class="num">${t.n}</span></button>`).join("");
+}
 const isThisMonth = ()=>state.y===TODAY.getFullYear() && state.m===TODAY.getMonth();
 
 function expireBadge(s){
@@ -831,7 +880,7 @@ function siteCard(c, opts={}){
 }
 
 function renderSummary(){
-  const total = state.checks.length, done = state.checks.filter(c=>c.done).length, todo = total-done;
+  const total = V.checks.length, done = V.checks.filter(c=>c.done).length, todo = total-done;
   const pct = total ? Math.round(done/total*100) : 0;
   $("monthLabel").textContent = `${state.y}년 ${state.m+1}월`;
   $("rate").innerHTML = `${pct}<small>%</small>`;
@@ -855,14 +904,14 @@ function renderMonth(){
   let cells = "";
   for (let i=0;i<first;i++) cells += `<span class="day out"></span>`;
   for (let d=1; d<=dim; d++){
-    const dayChecks = state.checks.filter(c=>c.date && c.date.getDate()===d);
+    const dayChecks = V.checks.filter(c=>c.date && c.date.getDate()===d);
     const dn = dayChecks.filter(c=>c.done).length, td = dayChecks.length-dn;
     const isToday = isThisMonth() && d===TODAY.getDate();
     const wd = (first+d-1)%7;
     cells += `<button class="day${wd===0?" sun":""}${isToday?" today":""}" data-day="${d}" aria-pressed="${d===state.day}" aria-label="${state.m+1}월 ${d}일 완료 ${dn} 미점검 ${td}">
       <span class="n">${d}</span><span class="chips">${dn?`<span class="chip d">✓${dn}</span>`:""}${td?`<span class="chip t">${td}</span>`:""}</span></button>`;
   }
-  const sel = state.checks.filter(c=>c.date && c.date.getDate()===state.day);
+  const sel = V.checks.filter(c=>c.date && c.date.getDate()===state.day);
   $("view").innerHTML = `
     <div class="cal">
       <div class="dow">${WD.map(w=>`<span>${w}</span>`).join("")}</div>
@@ -877,14 +926,14 @@ function renderDay(){
   const dim = daysIn(state.y,state.m);
   let strip = "";
   for (let d=1; d<=dim; d++){
-    const n = state.checks.filter(c=>c.date && c.date.getDate()===d).length;
+    const n = V.checks.filter(c=>c.date && c.date.getDate()===d).length;
     if (!n) continue;
     const wd = new Date(state.y,state.m,d).getDay();
     strip += `<button data-day="${d}" aria-pressed="${d===state.day}"><span class="w">${WD[wd]}</span><span class="n">${d}</span><span class="c">${n}곳</span></button>`;
   }
   const groups = [];
   for (let d=1; d<=dim; d++){
-    const list = state.checks.filter(c=>c.date && c.date.getDate()===d);
+    const list = V.checks.filter(c=>c.date && c.date.getDate()===d);
     if (list.length) groups.push(foldHead("day", fmtDate(new Date(state.y,state.m,d)), `완료 ${list.filter(c=>c.done).length} / ${list.length}`, ` id="d${d}"`)
       + foldList("day", list.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c), ""));
   }
@@ -951,9 +1000,10 @@ function inspEvents(sites){
   return ev;
 }
 function renderInsp(){
-  const regions = [...new Set([...REGION_PIN, ...state.sites.map(s=>regionOf(s.addr))])];
-  const f = state.region || "전체";
-  const sites = state.sites.filter(s=>f==="전체" || regionOf(s.addr)===f);
+  // 팀을 골랐으면 그 팀에 있는 지역만
+  const regions = [...new Set([...REGION_PIN.filter(r=>!state.team || V.sites.some(s=>regionOf(s.addr)===r)), ...V.sites.map(s=>regionOf(s.addr))])];
+  const f = regions.includes(state.region) ? state.region : "전체";
+  const sites = V.sites.filter(s=>f==="전체" || regionOf(s.addr)===f);
   const ev = inspEvents(sites);
   const first = new Date(state.y,state.m,1).getDay(), dim = daysIn(state.y,state.m);
   let cells = "", mInsp = 0, mExp = 0;
@@ -982,7 +1032,7 @@ function renderInsp(){
   const soon = sites.map(s=>({s, exp:parseYmd(s.expire)})).filter(x=>x.exp && dday(x.exp)>=0 && dday(x.exp)<=60 && !(state.insp?.[x.s.id]||[]).some(it=>it.date>=TODAY))
     .sort((a,b)=>a.exp-b.exp);
   $("view").innerHTML = `
-    <div class="chips-row" role="group" aria-label="지역">${["전체",...regions].map(r=>`<button class="rchip" data-region="${r}" aria-pressed="${r===f}">${r} <span class="num">${r==="전체"?state.sites.length:state.sites.filter(s=>regionOf(s.addr)===r).length}</span></button>`).join("")}</div>
+    <div class="chips-row" role="group" aria-label="지역">${["전체",...regions].map(r=>`<button class="rchip" data-region="${r}" aria-pressed="${r===f}">${r} <span class="num">${r==="전체"?V.sites.length:V.sites.filter(s=>regionOf(s.addr)===r).length}</span></button>`).join("")}</div>
     ${state.inspNote?`<p class="note">${state.inspNote}</p>`:""}
     <div class="cal">
       <div class="insp-sum">검사일정관리 · ${state.y}년 ${state.m+1}월 <span>검사 ${mInsp} · 만료 ${mExp}</span></div>
@@ -1040,7 +1090,7 @@ function locate(){
 /* 이번 달 미점검 현장을 건물별로 묶는다 */
 function todoGroups(){
   const g = new Map();
-  state.checks.filter(c=>!c.done).forEach(c=>{
+  V.checks.filter(c=>!c.done).forEach(c=>{
     const s = siteOf(c.siteId); if (!s) return;
     const k = buldKey(s), o = g.get(k) || {key:k, name:buldName(s), addr:s.addr, sites:[]};
     o.sites.push(s); g.set(k, o);
@@ -1100,7 +1150,7 @@ async function drawMap(){
   if (!window.KAKAO_JS_KEY){ msg("카카오 지도 키가 아직 없어 지도를 보여 줄 수 없습니다."); renderNear(todoGroups(), 0, null); return; }
   try { await loadKakao(); } catch(e){ msg("카카오 지도를 불러오지 못했습니다. 인터넷 연결과 지도 키의 사이트 도메인 등록을 확인해 주세요."); renderNear(todoGroups(), 0, null); return; }
   msg("내 위치와 현장 위치를 찾는 중입니다…");
-  const [me] = await Promise.all([locate(), geocodeAll(state.checks.filter(c=>!c.done).map(c=>siteOf(c.siteId))).catch(()=>{})]);
+  const [me] = await Promise.all([locate(), geocodeAll(V.checks.filter(c=>!c.done).map(c=>siteOf(c.siteId))).catch(()=>{})]);
   if (token !== drawMap.n || !$("kmap")) return;                    // 그사이 다른 화면으로 바뀜
   if (me) state.me = me;
   const here = me || state.me || null;
@@ -1130,8 +1180,8 @@ async function drawMap(){
   renderNear(groups, R, here);
 }
 function renderLeft(){
-  const left = state.checks.filter(c=>!c.done).sort((a,b)=>(a.date||Infinity)-(b.date||Infinity));
-  const mine = state.checks.filter(c=>c.manual);
+  const left = V.checks.filter(c=>!c.done).sort((a,b)=>(a.date||Infinity)-(b.date||Infinity));
+  const mine = V.checks.filter(c=>c.manual);
   const mode = left.length ? state.leftView : "list";
   const toggle = left.length ? `<div class="chips-row" role="group" aria-label="보기">
       <button class="rchip" data-lview="list" aria-pressed="${mode==="list"}">목록</button><button class="rchip" data-lview="map" aria-pressed="${mode==="map"}">지도</button></div>` : "";
@@ -1154,6 +1204,7 @@ function renderLeft(){
 }
 
 function render(){
+  applyTeams();
   $("view").className = "tab-"+state.tab;     // "day"를 그대로 쓰면 달력 칸(.day) 스타일이 붙는다
   renderSummary();
   document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===state.tab));
@@ -1366,15 +1417,22 @@ $("screenPick").addEventListener("click", e=>{
   const b = e.target.closest("[data-screen-pick]"); if (!b || !window.screenMode) return;
   screenMode.set(b.dataset.screenPick); paintScreenPick(); render();
 });
+$("teamPick").addEventListener("click", e=>{
+  const b = e.target.closest("[data-team]"); if (!b) return;
+  state.team = b.dataset.team; try { localStorage.setItem(TEAM_VIEW_KEY, state.team); } catch(_){}
+  render();
+});
 window.onLayoutChange = ()=>{ if (state.sites.length) render(); };      // 폴드를 펴고 접을 때 다시 그림
 paintScreenPick();
 
 /* 설정 화면 */
 function fillSettings(){
   const c = loadCfg();
-  $("svcKey").value = c.key || ""; $("elevNos").value = nosText(c.nos||[]); $("proxyUrl").value = c.proxy || "";
+  $("svcKey").value = c.key || ""; $("proxyUrl").value = c.proxy || "";
+  teamGroups(c).forEach((g, i)=>{ const [nm, ta] = TEAM_UI[i]; $(nm).value = g.name; $(ta).value = nosText(g.nos); });
+  paintTeamCnt();
   const team = !!window.Team?.user, ro = team && !Team.isAdmin;
-  ["svcKey","elevNos","findNo","findBtn","proxyUrl","saveSettings","useSample"].forEach(id=>$(id).disabled = ro);
+  ["svcKey","elevNos","elevNos2","teamName1","teamName2","findNo","findBtn","proxyUrl","saveSettings","useSample"].forEach(id=>$(id).disabled = ro);
   $("keyHint").textContent = !team ? "인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다."
     : ro ? "팀 공용 설정입니다. 관리자만 바꿀 수 있습니다."
     : "팀 공용 설정입니다. 저장하면 승인된 팀원 모두가 이 인증키와 현장 목록을 씁니다.";
@@ -1421,7 +1479,15 @@ function siteLabel(no){
   return s?.name && !/^승강기 \d+$/.test(s.name) ? s.name : (nameHint[no] || "");
 }
 const nosText = nos => nos.map(n=>{ n = String(n); const l = siteLabel(n); return l ? `${n}  ${l}` : n; }).join("\n");
-function currentNos(){ return parseNos($("elevNos").value); }
+const TEAM_UI = [["teamName1","elevNos","teamCnt1"], ["teamName2","elevNos2","teamCnt2"]];
+/* 두 칸에 같은 번호가 있으면 위 팀에만 둔다 */
+function currentGroups(){
+  const seen = new Set();
+  return TEAM_UI.map(([nm, ta], i)=>({name: $(nm).value.trim() || TEAM_DEFAULT[i], nos: parseNos($(ta).value).filter(n=>!seen.has(n) && seen.add(n))}));
+}
+function currentNos(){ return currentGroups().flatMap(g=>g.nos); }
+function paintTeamCnt(){ currentGroups().forEach((g, i)=>{ $(TEAM_UI[i][2]).textContent = `${g.nos.length}대`; }); }
+TEAM_UI.forEach(([nm, ta])=>{ $(ta).addEventListener("input", paintTeamCnt); });
 $("findBtn").onclick = async ()=>{
   const no = $("findNo").value.replace(/[^0-9]/g,""), out = $("findOut");
   if (!no){ out.innerHTML = `<p class="hint">승강기고유번호를 넣어 주세요.</p>`; return; }
@@ -1433,13 +1499,15 @@ $("findBtn").onclick = async ()=>{
       <label class="check all"><input type="checkbox" id="findAll"> 전체 선택</label>
       ${list.map(x=>{ const n = String(x.elevatorNo), on = have.has(n); nameHint[n] = `${x.buldNm||bld.buldNm||""}${x.elvtrAsignNo?` ${x.elvtrAsignNo}호기`:""}`.trim();
         return `<label class="check"><input type="checkbox" class="fpick" value="${n}" ${on?"checked disabled":""}> ${esc(x.elvtrAsignNo||"?")}호기 <small>${n} · ${esc(x.elvtrKindNm||"")}${on?" · 등록됨":""}</small></label>`; }).join("")}
+      <label class="find-team">넣을 팀 <select id="findTeam">${currentGroups().map((g, i)=>`<option value="${i}" ${i===guessTeam(no, [bld.address1, bld.address2].filter(Boolean).join(" "))?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
       <button id="findAdd" class="primary">선택한 호기 넣기</button></div>`;
     $("findAll").onchange = e=>document.querySelectorAll(".fpick:not(:disabled)").forEach(c=>c.checked = e.target.checked);
     $("findAdd").onclick = ()=>{
       const pick = [...document.querySelectorAll(".fpick:checked:not(:disabled)")].map(c=>c.value);
       if (!pick.length){ toast("넣을 호기를 골라 주세요."); return; }
-      $("elevNos").value = nosText([...new Set([...currentNos(), ...pick])]);
-      out.innerHTML = `<p class="hint">${pick.length}대를 목록에 넣었습니다. 아래 '저장하고 불러오기'를 누르면 반영됩니다.</p>`;
+      const ti = +$("findTeam").value || 0, ta = $(TEAM_UI[ti][1]);
+      ta.value = nosText([...new Set([...parseNos(ta.value), ...pick])]); paintTeamCnt();
+      out.innerHTML = `<p class="hint">${pick.length}대를 ${esc(currentGroups()[ti].name)} 목록에 넣었습니다. 아래 '저장하고 불러오기'를 누르면 반영됩니다.</p>`;
       $("findNo").value = "";
     };
   } catch(e){ out.innerHTML = `<p class="hint" style="color:var(--risk)">${esc(explain(e))}</p>`; }
@@ -1451,12 +1519,13 @@ $("closeSettings").onclick = ()=>{ $("settings").hidden = true; };
 $("useSample").onclick = ()=>{ const c = loadCfg(); c.sample = true; saveCfg(c); $("connStatus").textContent = "샘플 데이터로 보고 있습니다."; $("connStatus").className="status"; load(); };
 $("saveSettings").onclick = async ()=>{
   const key = $("svcKey").value.trim();
-  const nos = currentNos();
+  const groups = currentGroups(), nos = groups.flatMap(g=>g.nos);
   const st = $("connStatus");
   if ((!key && !$("proxyUrl").value.trim()) || !nos.length){ st.textContent = "인증키(또는 중계 서버 주소)와 승강기고유번호를 하나 이상 넣어 주세요."; st.className="status err"; return; }
-  let ok = saveCfg({key, nos, proxy: $("proxyUrl").value.trim(), sample:false});
+  if (groups[0].name === groups[1].name){ st.textContent = "두 팀 이름을 다르게 적어 주세요."; st.className="status err"; return; }
+  let ok = saveCfg({key, nos, groups, proxy: $("proxyUrl").value.trim(), sample:false});
   if (window.Team?.user && Team.isAdmin){
-    try { await Team.saveSettings({key, nos, proxy: $("proxyUrl").value.trim()}); ok = true; }
+    try { await Team.saveSettings({key, nos, groups, proxy: $("proxyUrl").value.trim()}); ok = true; }
     catch(e){ st.textContent = "팀 설정을 저장하지 못했습니다: "+(e.message||e); st.className="status err"; return; }
   }
   const total = nos.length;
@@ -1464,7 +1533,10 @@ $("saveSettings").onclick = async ()=>{
   st.className = "status";
   if (!ok) return;
   await load();
-  if (Data===ApiSource){ st.textContent = `승강기 ${state.sites.length}대를 불러왔습니다.`; st.className = "status ok"; $("elevNos").value = nosText(nos); }
+  if (Data===ApiSource){
+    st.textContent = `승강기 ${state.sites.length}대를 불러왔습니다. (${groups.map(g=>`${g.name} ${g.nos.length}대`).join(", ")})`; st.className = "status ok";
+    groups.forEach((g, i)=>{ $(TEAM_UI[i][1]).value = nosText(g.nos); });
+  }
 };
 
 if (!isThisMonth()) state.day = 1;
