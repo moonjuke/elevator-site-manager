@@ -777,14 +777,15 @@ function applyTeams(){
   const show = Data === ApiSource && state.sites.length > 0;
   const gs = show ? teamGroups(loadCfg()) : [], used = gs.filter(g=>g.nos.length);
   const byNo = new Map(); gs.forEach(g=>g.nos.forEach(n=>byNo.set(n, g.name)));
-  if (state.team && !used.some(g=>g.name===state.team)) state.team = "";
+  if (state.team && !gs.some(g=>g.name===state.team)) state.team = "";
   const pick = state.team ? new Set(gs.find(g=>g.name===state.team).nos) : null;
   state.sites.forEach(s=>{ s.team = state.team || used.length < 2 ? "" : (byNo.get(String(s.id)) || ""); });
   V = pick ? {sites: state.sites.filter(s=>pick.has(String(s.id))), checks: state.checks.filter(c=>pick.has(String(c.siteId)))}
            : {sites: state.sites, checks: state.checks};
+  // 한 팀에만 현장이 있어도 팀 버튼은 보인다 (빈 팀은 0)
   const tp = $("teamPick");
-  tp.hidden = used.length < 2;
-  tp.innerHTML = used.length < 2 ? "" : [{name:"", label:"전체", n: state.sites.length}, ...used.map(g=>({name:g.name, label:g.name, n:g.nos.length}))]
+  tp.hidden = !show;
+  tp.innerHTML = !show ? "" : [{name:"", label:"전체", n: state.sites.length}, ...gs.map(g=>({name:g.name, label:g.name, n:g.nos.length}))]
     .map(t=>`<button class="rchip" data-team="${esc(t.name)}" aria-pressed="${t.name===state.team}">${esc(t.label)} <span class="num">${t.n}</span></button>`).join("");
 }
 const isThisMonth = ()=>state.y===TODAY.getFullYear() && state.m===TODAY.getMonth();
