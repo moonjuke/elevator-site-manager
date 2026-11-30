@@ -11,13 +11,35 @@ const KEY = cfg.key, NOS = [...new Set((cfg.nos || []).map(String))];
 if (!KEY || !NOS.length) { console.log("settings/app 에 인증키나 현장 목록이 없습니다"); process.exit(0); }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// 공용 속도 제한기: 모든 요청이 한 줄로 서서 초당 RATE건까지만 나간다(앱과 같은 인증키를 쓰므로 앱보다 낮게).
+// 제한(429)에 걸리면 각자 따로 재시도하지 않고 모든 요청을 함께 잠시 멈춘다.
+// 429가 오면 속도를 30% 낮추고, 30건 연속 잘 되면 1씩 다시 올린다.
+const RATE = 10, RATE_MIN = 3, CONC = 6;
+let rate = RATE, okRun = 0, nextAt = 0, pausedUntil = 0, sent = 0, limited = 0;
+function onLimited(i) {
+  const now = Date.now();
+  if (pausedUntil < now) rate = Math.max(RATE_MIN, rate * 0.7);
+  okRun = 0; limited++; pausedUntil = Math.max(pausedUntil, now + 1000 + 500 * i);
+}
+function onPassed() { if (rate < RATE && ++okRun >= 30) { okRun = 0; rate = Math.min(RATE, rate + 1); } }
+async function slot() {
+  for (;;) {
+    const now = Date.now();
+    if (pausedUntil > now) { await sleep(pausedUntil - now); continue; }
+    const at = Math.max(now, nextAt); nextAt = at + 1000 / rate;
+    if (at > now) await sleep(at - now);
+    if (pausedUntil <= Date.now()) return;
+  }
+}
 async function call(path, params) {
   const q = new URLSearchParams({ serviceKey: KEY, _type: "json", ...params });
   for (let i = 0; i < 10; i++) {
     try {
+      await slot(); sent++;
       const res = await fetch(`https://apis.data.go.kr/B553664/${path}?${q}`, { signal: AbortSignal.timeout(40000) });
       const text = await res.text();
-      if (res.status === 429 || /PER_SECOND_EXCEEDS/.test(text)) { await sleep(1000 * (i + 1)); continue; }
+      if (res.status === 429 || /PER_SECOND_EXCEEDS/.test(text)) { onLimited(i); continue; }
+      onPassed();
       if (/NOT_REGISTERED|REQUESTS_EXCEEDS/.test(text)) throw new Error(text.slice(0, 200));
       const body = JSON.parse(text).response?.body || {};
       const item = body.items?.item ?? body.item ?? [];
@@ -40,7 +62,7 @@ const ymd = v => { const d = String(v ?? "").replace(/\D/g, ""); return d.length
 const kstHour = (new Date().getUTCHours() + 9) % 24;
 if (kstHour < 6 || process.env.FORCE_SITES) {
   const sites = {};
-  await mapLimit(NOS, 3, async no => {
+  await mapLimit(NOS, CONC, async no => {
     const [it] = (await call("ElevatorInformationService/getElevatorViewM", { elevator_no: no })) || [];
     if (!it) return;
     let mngr = null;
@@ -80,7 +102,7 @@ for (const [y, m] of months) {
   const checks = { ...old };
   const todo = NOS.filter(no => !old[no]?.done);          // 완료된 건 다시 안 부름
   let ok = 0;
-  await mapLimit(todo, 3, async no => {
+  await mapLimit(todo, CONC, async no => {
     const rows = await call("ElevatorSelfCheckService/getSelfCheckList", { pageNo: 1, numOfRows: 1, yyyymm: ym, elevator_no: no });
     if (!rows) return;
     const r = rows.find(x => x.selchkBeginDate);
@@ -98,7 +120,7 @@ const recRef = db.doc("cache/recptn"), recOld = (await recRef.get()).data() || {
 const firstRun = !recOld.items;
 const items = {}, fresh = [];
 let recOk = 0;
-await mapLimit(NOS, 3, async no => {
+await mapLimit(NOS, CONC, async no => {
   let rows;
   try { rows = await call("ElevatorRecptnService/getRecptnV1", { pageNo: 1, numOfRows: 50, elevator_no: no }); }
   catch (e) { console.log("recptn", e.message.slice(0, 80)); return; }
@@ -138,3 +160,4 @@ if (fresh.length && !firstRun) {
     console.log("push", doc.id.slice(0, 6), "sent", res.successCount, "/", tokens.length);
   }
 }
+console.log("api sent", sent, "limited(429)", limited, "rate/s", rate.toFixed(1));
