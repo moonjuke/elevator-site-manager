@@ -134,6 +134,13 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .tag{font-size:11px;font-weight:600;border:1px solid var(--line);border-radius:5px;padding:0 5px;color:var(--muted)}
 .result-a{color:var(--done)} .result-b{color:var(--todo)} .result-c{color:var(--risk)}
 .actions{grid-column:1/-1;display:flex;gap:8px;margin-top:6px}
+.actions a{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:8px 0;font-size:13px;font-weight:600;text-align:center;text-decoration:none;color:var(--fg)}
+.kmap{height:52vh;min-height:280px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--surface);display:flex;align-items:center;justify-content:center;margin:8px 0 4px}
+.kmap .empty{border:0;background:none}
+.kpin{min-width:30px;height:30px;padding:0 8px;border-radius:999px;border:2px solid #fff;background:var(--todo);color:#fff;font-weight:800;font-size:13px;box-shadow:0 1px 5px rgba(0,0,0,.45);transform:translateY(-6px);cursor:pointer}
+.kpin.sel{background:var(--risk);transform:translateY(-6px) scale(1.15)}
+.me-dot{width:16px;height:16px;border-radius:50%;background:#2f7cf6;border:3px solid #fff;box-shadow:0 0 0 7px rgba(47,124,246,.25)}
+.site.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .actions button{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:8px 0;font-size:13px;font-weight:600}
 .actions{flex-wrap:wrap}
 .pick{flex:1 1 100%;display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;color:var(--muted)}
@@ -582,6 +589,7 @@ function pickSource(){
 /* ================= 화면 ================= */
 const WD = ["일","월","화","수","목","금","토"];
 const state = { y:TODAY.getFullYear(), m:TODAY.getMonth(), tab:"month", day:TODAY.getDate(), sites:[], checks:[] };
+try { state.leftView = localStorage.getItem("elv-leftview") || "list"; } catch(e){ state.leftView = "list"; }
 const $ = id=>document.getElementById(id);
 const fmtDate = d=>`${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]})`;
 const siteOf = id=>state.sites.find(s=>s.id===id);
@@ -815,10 +823,153 @@ function renderInsp(){
     <div class="list">${soon.length ? soon.map(({s,exp})=>card(s, `<span class="badge ${dday(exp)<=30?"r":"t"}">만료 D-${dday(exp)}</span>`, `<span>유효기간 ~${ymdStr(s.expire)}</span>`)).join("") : `<div class="empty">해당 현장이 없습니다.</div>`}</div>`;
 }
 
+/* ---------- 남은 현장 지도: 미점검 현장을 건물별 핀으로, 내 위치에서 가까운 순, 길안내 원터치 ----------
+   공공데이터에는 좌표가 없어 카카오 지도(주소 → 좌표)를 쓴다. 좌표는 주소별로 기기에 보관해 다시 묻지 않는다. */
+const GEO_KEY = "elv-geo";
+const cleanAddr = a => String(a||"").replace(/\([^)]*\)/g,"").replace(/\s+/g," ").trim();
+const buldName = s => String(s.name||"").replace(/\s*\d+호기$/,"").trim();
+let kakaoMaps = null, kakaoSdk = null;
+function loadKakao(){
+  if (!window.KAKAO_JS_KEY) return Promise.reject(new Error("NO_KEY"));
+  if (window.kakao?.maps?.services) return Promise.resolve();
+  return kakaoMaps ||= new Promise((ok, no)=>{
+    const sc = document.createElement("script");
+    sc.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(KAKAO_JS_KEY)}&libraries=services&autoload=false`;
+    sc.onload = ()=> window.kakao?.maps ? kakao.maps.load(ok) : (kakaoMaps = null, no(new Error("LOAD")));
+    sc.onerror = ()=>{ kakaoMaps = null; no(new Error("LOAD")); };
+    document.head.appendChild(sc);
+  });
+}
+function geoOf(s){ const g = s && jget(GEO_KEY)[cleanAddr(s.addr)]; return g && g.lat ? g : null; }
+async function geocodeAll(sites){
+  await loadKakao();
+  const cache = jget(GEO_KEY), gc = new kakao.maps.services.Geocoder(), ps = new kakao.maps.services.Places(), OK = kakao.maps.services.Status.OK;
+  const todo = [...new Map(sites.filter(s=>s && s.addr).map(s=>[cleanAddr(s.addr), s])).entries()]
+    .filter(([a])=>!cache[a] || (!cache[a].lat && Date.now() - cache[a].at > 7*864e5));     // 못 찾은 주소는 일주일 뒤 다시
+  const one = (fn, q)=>new Promise(res=>{ try { fn(q, (d, st)=>res(st===OK && d && d[0] ? {lat:+d[0].y, lng:+d[0].x} : null)); } catch(e){ res(null); } });
+  for (const [a, s] of todo){
+    const r = await one(gc.addressSearch.bind(gc), a) || await one(ps.keywordSearch.bind(ps), `${buldName(s)} ${regionOf(s.addr)}`);
+    cache[a] = r ? {...r, at:Date.now()} : {at:Date.now()};
+  }
+  if (todo.length) jset(GEO_KEY, cache);
+}
+function km(a, b){
+  const t = x=>x*Math.PI/180, dLa = t(b.lat-a.lat), dLo = t(b.lng-a.lng);
+  const h = Math.sin(dLa/2)**2 + Math.cos(t(a.lat))*Math.cos(t(b.lat))*Math.sin(dLo/2)**2;
+  return 2*6371*Math.asin(Math.sqrt(h));
+}
+const fmtKm = d => d < 1 ? `${Math.round(d*1000)}m` : `${d.toFixed(1)}km`;
+function locate(){
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return new Promise(res=>navigator.geolocation.getCurrentPosition(
+    p=>res({lat:p.coords.latitude, lng:p.coords.longitude}), ()=>res(null), {timeout:8000, maximumAge:120000}));
+}
+/* 이번 달 미점검 현장을 건물별로 묶는다 */
+function todoGroups(){
+  const g = new Map();
+  state.checks.filter(c=>!c.done).forEach(c=>{
+    const s = siteOf(c.siteId); if (!s) return;
+    const k = buldKey(s), o = g.get(k) || {key:k, name:buldName(s), addr:s.addr, sites:[]};
+    o.sites.push(s); g.set(k, o);
+  });
+  return [...g.values()].map(o=>({...o, geo: geoOf(o.sites[0])}));
+}
+/* 길안내: 좌표로 바로 경로 안내 (카카오내비는 카카오 SDK, 없으면 카카오맵 경로) */
+function routeLinks(name, g){
+  const n = encodeURIComponent(name), host = encodeURIComponent(location.hostname||"elevator-app");
+  return [
+    {name:"네이버지도", href: appLink("nmap", `route/car?dlat=${g.lat}&dlng=${g.lng}&dname=${n}&appname=${host}`, "com.nhn.android.nmap", `https://map.naver.com/p/search/${n}`)},
+    {name:"T맵", href: appLink("tmap", `route?goalname=${n}&goalx=${g.lng}&goaly=${g.lat}`, "com.skt.tmap.ku", "https://play.google.com/store/apps/details?id=com.skt.tmap.ku")},
+  ];
+}
+function loadKakaoSdk(){
+  return kakaoSdk ||= new Promise((ok, no)=>{
+    const sc = document.createElement("script");
+    sc.src = "https://t1.kakaocdn.net/kakao_js_sdk/2.7.2/kakao.min.js"; sc.crossOrigin = "anonymous";
+    sc.onload = ()=>{ try { if (!Kakao.isInitialized()) Kakao.init(KAKAO_JS_KEY); ok(); } catch(e){ kakaoSdk = null; no(e); } };
+    sc.onerror = ()=>{ kakaoSdk = null; no(new Error("LOAD")); };
+    document.head.appendChild(sc);
+  });
+}
+async function startKakaoNavi(name, g){
+  try { await loadKakaoSdk(); Kakao.Navi.start({name, x:g.lng, y:g.lat, coordType:"wgs84"}); }
+  catch(e){ location.href = appLink("kakaomap", `route?ep=${g.lat},${g.lng}&by=CAR`, "net.daum.android.map", `https://map.kakao.com/link/to/${encodeURIComponent(name)},${g.lat},${g.lng}`); }
+}
+const goButtons = (g)=> g.geo
+  ? `<button data-knavi="${esc(g.key)}">카카오내비</button>${routeLinks(g.name, g.geo).map(l=>`<a href="${l.href}" rel="noopener">${l.name}</a>`).join("")}`
+  : `<button data-act="nav" data-id="${g.sites[0].id}">지도 앱에서 찾기</button>`;
+function nearCard(g){
+  const units = g.sites.map(s=>(String(s.name).match(/(\d+)호기$/)||[])[1]).filter(Boolean);
+  return `<article class="site${g.key===state.selB?" sel":""}" data-bcard="${esc(g.key)}">
+    <div class="name">${esc(g.name)}</div><span class="badge t">미점검 ${g.sites.length}대</span>
+    <div class="meta">${g.dist!=null?`<span><b>${fmtKm(g.dist)}</b></span>`:g.geo?"":`<span>위치를 찾지 못함</span>`}${units.length?`<span>${units.join(", ")}호기</span>`:`<span>${g.sites.map(s=>s.elevNo).join(", ")}</span>`}</div>
+    ${g.addr ? `<button class="addr" data-act="nav" data-id="${g.sites[0].id}">${esc(g.addr)} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
+    ${memoLine(g.sites[0])}
+    <div class="actions">${goButtons(g)}</div>
+  </article>`;
+}
+function renderNear(groups, R, me){
+  const list = $("nearList"); if (!list) return;
+  const inR = g => g.geo && (!me || !R || g.dist <= R);
+  const arr = groups.filter(inR).sort((a,b)=>(b.key===state.selB)-(a.key===state.selB) || (a.dist??9e9)-(b.dist??9e9));
+  const miss = (!me || !R) ? groups.filter(g=>!g.geo) : [];
+  $("nearSub").textContent = me ? (R ? `내 위치 ${R}km 안 ${arr.length}곳` : `가까운 순 ${arr.length}곳`) : "내 위치를 몰라 주소 순";
+  list.innerHTML = arr.length || miss.length ? [...arr, ...miss].map(nearCard).join("")
+    : `<div class="empty">${R}km 안에 미점검 현장이 없습니다. 거리를 넓혀 보세요.</div>`;
+}
+async function drawMap(){
+  const token = drawMap.n = (drawMap.n||0) + 1;
+  const msg = t=>{ const m = $("kmapMsg"); if (m) m.textContent = t; };
+  const R = state.radius ?? 10;
+  if (!window.KAKAO_JS_KEY){ msg("카카오 지도 키가 아직 없어 지도를 보여 줄 수 없습니다."); renderNear(todoGroups(), 0, null); return; }
+  try { await loadKakao(); } catch(e){ msg("카카오 지도를 불러오지 못했습니다. 인터넷 연결과 지도 키의 사이트 도메인 등록을 확인해 주세요."); renderNear(todoGroups(), 0, null); return; }
+  msg("내 위치와 현장 위치를 찾는 중입니다…");
+  const [me] = await Promise.all([locate(), geocodeAll(state.checks.filter(c=>!c.done).map(c=>siteOf(c.siteId))).catch(()=>{})]);
+  if (token !== drawMap.n || !$("kmap")) return;                    // 그사이 다른 화면으로 바뀜
+  if (me) state.me = me;
+  const here = me || state.me || null;
+  const groups = todoGroups().map(g=>({...g, dist: here && g.geo ? km(here, g.geo) : null}));
+  const shown = groups.filter(g=>g.geo && (!here || !R || g.dist <= R));
+  const el = $("kmap"); el.innerHTML = ""; el.style.display = "block";
+  const c0 = here || shown[0]?.geo || {lat:37.49, lng:126.55};
+  const map = new kakao.maps.Map(el, {center: new kakao.maps.LatLng(c0.lat, c0.lng), level: 7});
+  const bounds = new kakao.maps.LatLngBounds();
+  if (here){
+    const p = new kakao.maps.LatLng(here.lat, here.lng); bounds.extend(p);
+    new kakao.maps.CustomOverlay({map, position:p, content:'<div class="me-dot" aria-label="내 위치"></div>', zIndex:3});
+  }
+  const pins = [];
+  shown.forEach(g=>{
+    const pos = new kakao.maps.LatLng(g.geo.lat, g.geo.lng); bounds.extend(pos);
+    const pin = document.createElement("button");
+    pin.className = "kpin" + (g.key===state.selB ? " sel" : ""); pin.textContent = g.sites.length; pin.setAttribute("aria-label", `${g.name} 미점검 ${g.sites.length}대`);
+    pin.onclick = ()=>{
+      state.selB = g.key; pins.forEach(x=>x.classList.toggle("sel", x===pin));
+      renderNear(groups, R, here); $("nearList")?.firstElementChild?.scrollIntoView({behavior:"smooth", block:"nearest"});
+    };
+    pins.push(pin);
+    new kakao.maps.CustomOverlay({map, position:pos, content:pin, clickable:true, zIndex:2});
+  });
+  if (shown.length) map.setBounds(bounds, 40, 30, 40, 30);
+  renderNear(groups, R, here);
+}
 function renderLeft(){
   const left = state.checks.filter(c=>!c.done).sort((a,b)=>(a.date||Infinity)-(b.date||Infinity));
   const mine = state.checks.filter(c=>c.manual);
-  $("view").innerHTML = `
+  const mode = left.length ? state.leftView : "list";
+  const toggle = left.length ? `<div class="chips-row" role="group" aria-label="보기">
+      <button class="rchip" data-lview="list" aria-pressed="${mode==="list"}">목록</button><button class="rchip" data-lview="map" aria-pressed="${mode==="map"}">지도</button></div>` : "";
+  if (mode === "map"){
+    const R = state.radius ?? 10;
+    $("view").innerHTML = `${toggle}
+      <div class="chips-row" role="group" aria-label="거리" style="margin-top:8px">${[5,10,20,0].map(r=>`<button class="rchip" data-radius="${r}" aria-pressed="${r===R}">${r?`${r}km 안`:"전체"}</button>`).join("")}</div>
+      <div class="kmap" id="kmap"><div class="empty" id="kmapMsg">지도를 불러오는 중입니다…</div></div>
+      <div class="section-h"><h2>${state.m+1}월 미점검 현장</h2><span id="nearSub"></span></div>
+      <div class="list" id="nearList"></div>`;
+    drawMap();
+    return;
+  }
+  $("view").innerHTML = `${toggle}
     <div class="section-h"><h2>${state.m+1}월 남은 현장</h2><span>예정일 빠른 순</span></div>
     <div class="list">${left.length ? left.map(c=>siteCard(c,{actions:true})).join("") : `<div class="empty">남은 현장이 없습니다. 이번 달 점검을 모두 마쳤습니다.</div>`}</div>
     ${mine.length ? `<div class="section-h"><h2>직접 완료 표시한 현장</h2><span>${mine.length}곳 · 취소 가능</span></div>
@@ -918,6 +1069,12 @@ document.querySelector(".tabs").addEventListener("click", async e=>{
   if (state.tab==="insp"){ await loadInspections(); if (state.tab==="insp") render(); }
 });
 $("view").addEventListener("click", async e=>{
+  const lv = e.target.closest("[data-lview]");
+  if (lv){ state.leftView = lv.dataset.lview; try { localStorage.setItem("elv-leftview", state.leftView); } catch(_){} render(); return; }
+  const rd = e.target.closest("[data-radius]");
+  if (rd){ state.radius = +rd.dataset.radius; render(); return; }
+  const kn = e.target.closest("[data-knavi]");
+  if (kn){ const g = todoGroups().find(x=>x.key===kn.dataset.knavi); if (g?.geo) startKakaoNavi(g.name, g.geo); return; }
   const rc = e.target.closest("[data-region]");
   if (rc){ state.region = rc.dataset.region; render(); return; }
   const dayBtn = e.target.closest("[data-day]");
@@ -973,10 +1130,16 @@ function mapLinks(addr){
     {name:"구글 지도", href: `https://www.google.com/maps/search/?api=1&query=${q}`},
   ];
 }
+let sheetSite = null;
 function openMapSheet(s){
-  const sh = $("mapSheet");
+  const sh = $("mapSheet"), g = geoOf(s);
+  sheetSite = s;
   $("mapAddr").textContent = s.addr;
-  $("mapApps").innerHTML = mapLinks(s.addr).map(m=>`<a class="map-app" href="${m.href}" rel="noopener">${m.name}</a>`).join("");
+  $("mapTitle").textContent = g ? "길안내 · 지도 앱으로 열기" : "지도 앱으로 열기";
+  $("mapApps").innerHTML = (g ? `<button class="map-app" data-sheet-navi>카카오내비 길안내</button>` + routeLinks(buldName(s), g).map(m=>`<a class="map-app" href="${m.href}" rel="noopener">${m.name} 길안내</a>`).join("") : "")
+    + mapLinks(s.addr).map(m=>`<a class="map-app" href="${m.href}" rel="noopener">${m.name}</a>`).join("");
+  // 좌표를 아직 모르면 찾아 두고, 시트가 열려 있으면 길안내 버튼을 붙인다
+  if (!g && window.KAKAO_JS_KEY) geocodeAll([s]).then(()=>{ if (!sh.hidden && sheetSite===s && geoOf(s)) openMapSheet(s); }).catch(()=>{});
   sh.hidden = false;
   $("mapCopy").onclick = async ()=>{
     try { await navigator.clipboard.writeText(s.addr); $("mapCopy").textContent = "복사했습니다"; }
@@ -986,6 +1149,7 @@ function openMapSheet(s){
 $("memoSave").onclick = saveMemo;
 $("memoSheet").addEventListener("click", e=>{ if (e.target.id==="memoSheet" || e.target.id==="memoClose"){ $("memoSheet").hidden = true; memoSite = null; } });
 $("mapSheet").addEventListener("click", e=>{
+  if (e.target.closest("[data-sheet-navi]") && sheetSite){ const g = geoOf(sheetSite); if (g) startKakaoNavi(buldName(sheetSite), g); $("mapSheet").hidden = true; return; }
   if (e.target.id==="mapSheet" || e.target.id==="mapClose" || e.target.closest(".map-app")) { $("mapSheet").hidden = true; $("mapCopy").textContent = "주소 복사"; }
 });
 
