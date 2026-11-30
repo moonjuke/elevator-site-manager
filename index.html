@@ -408,10 +408,22 @@ async function callApi(cfg, path, params){
   let item = body.items?.item ?? body.item ?? [];
   return Array.isArray(item) ? item : [item];
 }
+/* 이미 불러온 승강기 정보·점검 기록은 기기에 보관 → 번호를 추가해도 새 번호만 부른다 */
+const SITE_KEY = "elv-site", CHK_KEY = "elv-chk";
+const jget = k=>{ try{ return JSON.parse(localStorage.getItem(k)||"{}"); }catch(e){ return {}; } };
+const jset = (k,v)=>{ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
+function chkFresh(c, y, m){
+  if (!c) return false;
+  if (c.done) return true;                                // 한 번 완료된 기록은 바뀌지 않음
+  const nowKey = TODAY.getFullYear()*12+TODAY.getMonth(), key = y*12+m;
+  return Date.now() - c.at < (key < nowKey ? 864e5 : 30*60e3);   // 미점검은 이번 달 30분, 지난 달 하루
+}
 const ApiSource = {
   async getMySites(){
-    const cfg = loadCfg(), cm = companyMap(cfg);
-    return mapLimit(allNos(cfg), 4, async no=>{
+    const cfg = loadCfg(), cm = companyMap(cfg), cache = jget(SITE_KEY);
+    const out = await mapLimit(allNos(cfg), 4, async no=>{
+      const c = cache[no];
+      if (!cm[no] && c && Date.now() - c.at < 7*864e5) return c.site;
       const x = cm[no];
       if (x) return { id:no, elevNo:no, name:`${x.buldNm}${x.asign ? " "+x.asign+"호기" : ""}`, addr:x.addr,
         kind:x.kind||"", team:"", expire:x.expire||"", company:x.company||"",
@@ -423,16 +435,20 @@ const ApiSource = {
         addr: it ? [it.address1, it.address2].filter(Boolean).join(" ") : "",
         kind: it?.elvtrKindNm || "", team: "", expire: ymdStr(it?.applcEnDt),
         company: it?.mntCpnyNm || "",
-        lastInsp: it?.lastInspctDe || "", lastKind: it?.lastInspctKind || "", lastResult: it?.lastResultNm || "" };
+        lastInsp: ymdStr(it?.lastInspctDe), lastKind: it?.lastInspctKind || "", lastResult: it?.lastResultNm || "" };
     });
+    out.forEach(x=>{ if (!cm[x.id] && x.addr) cache[x.id] = {at: Date.now(), site: x}; });
+    jset(SITE_KEY, cache);
+    return out;
   },
   async getSelfChecks(y,m){
-    const cfg = loadCfg(), nos = allNos(cfg); let n = 0, fail = 0, lastErr;
-    const out = await mapLimit(nos, 3, async no=>{
+    const cfg = loadCfg(), all = allNos(cfg), k = ym(y,m), store = jget(CHK_KEY), cache = store[k] || {};
+    const nos = all.filter(no=>!chkFresh(cache[no], y, m)); let n = 0, fail = 0, lastErr;
+    const fetched = await mapLimit(nos, 3, async no=>{
       let rows;
       try { rows = await callApi(cfg, "ElevatorSelfCheckService/getSelfCheckList", {pageNo:1, numOfRows:1, yyyymm:ym(y,m), elevator_no:no}); }
       catch(e){                                           // 한 대 실패로 전체를 버리지 않는다
-        if (String(e.message).startsWith("NOT_REGISTERED") || nos.length < 3) throw e;
+        if (String(e.message).startsWith("NOT_REGISTERED") || all.length < 3) throw e;
         fail++; lastErr = e; progress(++n, nos.length);
         return { siteId:no, done:false, date:null, inspector:"", result:null, failed:true };
       }
@@ -440,7 +456,13 @@ const ApiSource = {
       return { siteId:no, done: !!r, date: r ? parseDate(r.selchkBeginDate) : null,
                inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null, _p: progress(++n, nos.length) };
     });
-    if (fail === nos.length) throw lastErr;
+    if (nos.length && fail === nos.length && !Object.keys(cache).length) throw lastErr;
+    fetched.forEach(c=>{ if (!c.failed) cache[c.siteId] = {at: Date.now(), done: c.done, date: c.date ? +c.date : null, inspector: c.inspector, result: c.result}; });
+    store[k] = cache; Object.keys(store).sort().slice(0, -6).forEach(x=>delete store[x]);   // 최근 6달만 보관
+    jset(CHK_KEY, store);
+    const got = Object.fromEntries(fetched.map(c=>[c.siteId, c]));
+    const out = all.map(no=>{ if (got[no]) return got[no]; const c = cache[no];
+      return { siteId:no, done: !!c?.done, date: c?.date ? new Date(c.date) : null, inspector: c?.inspector||"", result: c?.result||null }; });
     if (fail) setTimeout(()=>toast(`${fail}대는 점검 기록을 불러오지 못해 미점검으로 보입니다. 잠시 뒤 다시 불러와 주세요.`), 0);
     return out;
   }
