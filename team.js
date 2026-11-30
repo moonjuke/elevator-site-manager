@@ -1,0 +1,120 @@
+/* 팀 모드: 구글 로그인 + Firestore 공유
+   - 처음 로그인한 사람이 관리자가 된다 (meta/admin)
+   - 다른 사람은 로그인하면 '승인 대기'가 되고, 관리자가 설정 화면에서 승인한다
+   - 승인된 팀원은 관리자가 저장한 인증키·현장 목록(settings/app)과 직접 완료 기록(manual)을 함께 쓴다 */
+(function(){
+  if (!window.FIREBASE_CONFIG || !window.firebase) return;
+  firebase.initializeApp(window.FIREBASE_CONFIG);
+  const auth = firebase.auth(), db = firebase.firestore();
+  const ts = () => firebase.firestore.FieldValue.serverTimestamp();
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const T = window.Team = { user:null, me:null, isAdmin:false };
+
+  let gate;
+  function show(html){
+    if (!gate){ gate = document.createElement("section"); gate.className = "gate"; document.querySelector(".top").after(gate); }
+    gate.innerHTML = html; gate.hidden = false;
+    document.querySelectorAll(".app > :not(.top):not(.gate):not(.toast)").forEach(el => el.classList.add("gated"));
+  }
+  function hideGate(){
+    if (gate) gate.hidden = true;
+    document.querySelectorAll(".gated").forEach(el => el.classList.remove("gated"));
+  }
+  function chip(){
+    let el = document.getElementById("who");
+    if (!el){ el = document.createElement("div"); el.id = "who"; el.className = "who"; document.querySelector(".top").after(el); }
+    el.innerHTML = T.user ? `${esc(T.me?.name || T.user.displayName)}${T.isAdmin ? " · 관리자" : ""} <button id="logout">로그아웃</button>` : "";
+    const b = document.getElementById("logout"); if (b) b.onclick = () => auth.signOut().then(() => location.reload());
+  }
+
+  async function login(){
+    const p = new firebase.auth.GoogleAuthProvider();
+    try { await auth.signInWithPopup(p); }
+    catch(e){
+      if (/popup-blocked|operation-not-supported|popup-closed-by-user/.test(e.code||"")) { if (e.code !== "auth/popup-closed-by-user") await auth.signInWithRedirect(p); }
+      else throw e;
+    }
+  }
+  const loginHtml = `<h2>로그인</h2><p>팀에서 함께 쓰려면 구글 계정으로 로그인해 주세요.<br>처음 로그인한 사람이 관리자가 됩니다.</p><button id="gLogin">Google로 로그인</button><p id="gErr"></p>`;
+  function bindLogin(){
+    document.getElementById("gLogin").onclick = () => login().catch(e => { document.getElementById("gErr").textContent = "로그인하지 못했습니다: " + (e.message||e); });
+  }
+
+  async function enter(user){
+    const adminRef = db.doc("meta/admin");
+    let adm = await adminRef.get();
+    if (!adm.exists){ await adminRef.set({ uid:user.uid, at:ts() }); adm = await adminRef.get(); }
+    T.isAdmin = adm.data().uid === user.uid;
+    const meRef = db.doc("members/" + user.uid);
+    let me = await meRef.get();
+    if (!me.exists){
+      await meRef.set({ name:user.displayName || user.email, email:user.email || "", status:T.isAdmin ? "active" : "pending", at:ts() });
+      me = await meRef.get();
+    }
+    T.me = me.data();
+    if (T.me.status === "active"){
+      const s = await db.doc("settings/app").get();
+      window.TEAM_CFG = s.exists ? s.data() : null;
+    }
+  }
+
+  T.boot = () => new Promise(resolve => {
+    auth.onAuthStateChanged(async user => {
+      T.user = user; chip();
+      if (!user){ show(loginHtml); bindLogin(); return; }
+      try { await enter(user); }
+      catch(e){ show(`<h2>연결 오류</h2><p>${esc(e.message||e)}</p><button id="gRetry">다시 시도</button>`); document.getElementById("gRetry").onclick = () => location.reload(); return; }
+      chip();
+      if (T.me.status !== "active"){
+        show(`<h2>승인 대기 중</h2><p>${esc(T.me.name)}님의 가입 요청을 관리자에게 보냈습니다.<br>관리자가 승인하면 이 화면을 새로고침해 주세요.</p><button id="gReload">새로고침</button><button class="ghost" id="gOut">다른 계정으로 로그인</button>`);
+        document.getElementById("gReload").onclick = () => location.reload();
+        document.getElementById("gOut").onclick = () => auth.signOut();
+        return;
+      }
+      hideGate();
+      if (!window.TEAM_CFG && T.isAdmin) setTimeout(() => { document.getElementById("openSettings").click(); }, 0);
+      resolve();
+    });
+  });
+
+  T.saveSettings = async c => {
+    const data = { key:c.key || "", nos:c.nos || [], proxy:c.proxy || "", by:T.user.uid, at:ts() };
+    await db.doc("settings/app").set(data);
+    window.TEAM_CFG = data;
+  };
+
+  T.manualStore = {
+    async list(k){
+      const q = await db.collection("manual").where("ym", "==", k).get();
+      const o = {}; q.forEach(d => { const x = d.data(); o[x.siteId] = { date:x.date, name:x.name, uid:x.uid }; });
+      return o;
+    },
+    async set(k, id, date){
+      const e = { ym:k, siteId:String(id), date, uid:T.user.uid, name:T.me.name, at:ts() };
+      await db.doc(`manual/${k}_${id}`).set(e);
+      return e;
+    },
+    async remove(k, id){ await db.doc(`manual/${k}_${id}`).delete(); }
+  };
+
+  T.renderMembers = async box => {
+    box.innerHTML = `<h3>팀원 관리</h3><p class="hint">불러오는 중…</p>`;
+    const q = await db.collection("members").get();
+    const rows = []; q.forEach(d => rows.push({ id:d.id, ...d.data() }));
+    rows.sort((a,b) => (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1));
+    box.innerHTML = `<h3>팀원 관리</h3>` + rows.map(m => `
+      <div class="member"><div class="nm">${esc(m.name)}${m.id === T.user.uid ? " (나)" : ""}<small>${esc(m.email)} · ${m.status === "active" ? "승인됨" : "승인 대기"}</small></div>
+      ${m.id === T.user.uid ? "" : m.status === "active"
+        ? `<button data-m="${m.id}" data-op="off">내보내기</button>`
+        : `<button data-m="${m.id}" data-op="del">거절</button><button class="primary" data-m="${m.id}" data-op="on">승인</button>`}</div>`).join("");
+    box.onclick = async e => {
+      const b = e.target.closest("[data-m]"); if (!b) return;
+      b.disabled = true;
+      const ref = db.doc("members/" + b.dataset.m);
+      if (b.dataset.op === "on") await ref.update({ status:"active" });
+      else if (b.dataset.op === "off") await ref.update({ status:"pending" });
+      else await ref.delete();
+      T.renderMembers(box);
+    };
+  };
+})();
