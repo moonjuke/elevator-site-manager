@@ -29,6 +29,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // 미리 조회해 둔 점검 기록: 승인된 팀원은 읽기만 (쓰기는 GitHub Actions가 서비스 계정으로)
+    match /cache/{doc} {
+      allow read: if isActive();
+    }
+
     // 직접 완료 기록: 승인된 팀원이 자기 이름으로 기록, 지우기는 기록한 사람 또는 관리자
     match /manual/{id} {
       allow read: if isActive();

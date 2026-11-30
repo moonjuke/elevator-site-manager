@@ -406,7 +406,20 @@ function chkFresh(c, y, m){
   if (!c) return false;
   if (c.done) return true;                                // 한 번 완료된 기록은 바뀌지 않음
   const nowKey = TODAY.getFullYear()*12+TODAY.getMonth(), key = y*12+m;
-  return Date.now() - c.at < (key < nowKey ? 864e5 : 30*60e3);   // 미점검은 이번 달 30분, 지난 달 하루
+  return Date.now() - c.at < (key < nowKey ? 864e5 : 2*3600e3);    // 미점검은 이번 달 2시간, 지난 달 하루 (팀 공용 기록이 2시간마다 갱신됨)
+}
+/* 팀 공용 미리 조회 기록을 기기 보관함에 합친다 → 포털에는 빠진 것만 묻는다 */
+async function mergeShared(y, m){
+  if (!window.Team?.user || !Team.readShared) return;
+  let sh; try { sh = await Team.readShared(ym(y,m)); } catch(e){ return; }
+  const sc = jget(SITE_KEY);
+  Object.entries(sh.sites).forEach(([no, x])=>{ if (!sc[no] || sc[no].at < sh.siteAt) sc[no] = {at: sh.siteAt, site: x}; });
+  jset(SITE_KEY, sc);
+  const store = jget(CHK_KEY), k = ym(y,m), c = store[k] ||= {};
+  Object.entries(sh.checks).forEach(([no, x])=>{
+    if (!c[no] || (c[no].at||0) < sh.at) c[no] = {at: sh.at, done: !!x.done, date: x.date ? +parseDate(x.date) : null, inspector: x.inspector||"", result: x.result||null};
+  });
+  jset(CHK_KEY, store);
 }
 const ApiSource = {
   async getMySites(){
@@ -706,6 +719,7 @@ async function load(){
     $("view").innerHTML = `<div class="empty">현장 ${want}대를 불러오는 중입니다. 처음에는 3~4분쯤 걸립니다. 앱을 켜 둔 채로 기다려 주세요.</div>`;
   } else if (early){ state.sites = early.sites; state.checks = early.checks; if (state.day > daysIn(state.y,state.m)) state.day = 1; render(); $("modeBadge").textContent = "새로 불러오는 중"; }
   try {
+    if (Data===ApiSource) await mergeShared(state.y, state.m);
     state.sites = await Data.getMySites();
     state.checks = await Data.getSelfChecks(state.y, state.m);
     if (Data===ApiSource){ saveCache(ym(state.y,state.m), state.sites, state.checks); pickSource(); }

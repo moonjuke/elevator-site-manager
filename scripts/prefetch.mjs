@@ -1,0 +1,75 @@
+// 팀 현장의 자체점검 기록과 승강기 정보를 미리 조회해 Firestore(cache/*)에 넣어 둔다.
+// 앱은 이걸 먼저 읽고, 빠진 것만 공공데이터포털에 묻는다.
+// 필요: 환경변수 FIREBASE_SERVICE_ACCOUNT (Firebase 콘솔 > 프로젝트 설정 > 서비스 계정 > 새 비공개 키 의 JSON 전체)
+import admin from "firebase-admin";
+
+admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
+const db = admin.firestore();
+
+const cfg = (await db.doc("settings/app").get()).data() || {};
+const KEY = cfg.key, NOS = [...new Set((cfg.nos || []).map(String))];
+if (!KEY || !NOS.length) { console.log("settings/app 에 인증키나 현장 목록이 없습니다"); process.exit(0); }
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function call(path, params) {
+  const q = new URLSearchParams({ serviceKey: KEY, _type: "json", ...params });
+  for (let i = 0; i < 10; i++) {
+    try {
+      const res = await fetch(`https://apis.data.go.kr/B553664/${path}?${q}`, { signal: AbortSignal.timeout(40000) });
+      const text = await res.text();
+      if (res.status === 429 || /PER_SECOND_EXCEEDS/.test(text)) { await sleep(1000 * (i + 1)); continue; }
+      if (/NOT_REGISTERED|REQUESTS_EXCEEDS/.test(text)) throw new Error(text.slice(0, 200));
+      const body = JSON.parse(text).response?.body || {};
+      const item = body.items?.item ?? body.item ?? [];
+      return Array.isArray(item) ? item : [item];
+    } catch (e) {
+      if (/NOT_REGISTERED|REQUESTS_EXCEEDS/.test(e.message)) throw e;
+      await sleep(1500 * (i + 1));
+    }
+  }
+  return null;                                           // 끝내 실패: 이번엔 건너뜀
+}
+async function mapLimit(list, n, fn) {
+  const out = []; let next = 0;
+  await Promise.all(Array.from({ length: n }, async () => { while (next < list.length) { const i = next++; out[i] = await fn(list[i]); } }));
+  return out;
+}
+const ymd = v => { const d = String(v ?? "").replace(/\D/g, ""); return d.length >= 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : ""; };
+
+// 승강기 정보 (하루 한 번이면 충분: 새벽 실행 때만)
+const kstHour = (new Date().getUTCHours() + 9) % 24;
+if (kstHour < 6 || process.env.FORCE_SITES) {
+  const sites = {};
+  await mapLimit(NOS, 3, async no => {
+    const [it] = (await call("ElevatorInformationService/getElevatorViewM", { elevator_no: no })) || [];
+    if (!it) return;
+    sites[no] = { id: no, elevNo: no, name: `${it.buldNm}${it.elvtrAsignNo ? " " + it.elvtrAsignNo + "호기" : ""}`,
+      addr: [it.address1, it.address2].filter(Boolean).join(" "), kind: it.elvtrKindNm || "", team: "",
+      expire: ymd(it.applcEnDt), company: it.mntCpnyNm || "",
+      lastInsp: ymd(it.lastInspctDe), lastKind: it.lastInspctKind || "", lastResult: it.lastResultNm || "" };
+  });
+  await db.doc("cache/sites").set({ at: admin.firestore.FieldValue.serverTimestamp(), sites });
+  console.log("sites", Object.keys(sites).length, "/", NOS.length);
+}
+
+// 자체점검: 이번 달 (월초 3일은 지난 달도)
+const now = new Date(Date.now() + 9 * 3600e3);
+const months = [[now.getUTCFullYear(), now.getUTCMonth()]];
+if (now.getUTCDate() <= 3) months.push(now.getUTCMonth() === 0 ? [now.getUTCFullYear() - 1, 11] : [now.getUTCFullYear(), now.getUTCMonth() - 1]);
+for (const [y, m] of months) {
+  const ym = `${y}${String(m + 1).padStart(2, "0")}`;
+  const ref = db.doc("cache/" + ym), old = (await ref.get()).data()?.checks || {};
+  const checks = { ...old };
+  const todo = NOS.filter(no => !old[no]?.done);          // 완료된 건 다시 안 부름
+  let ok = 0;
+  await mapLimit(todo, 3, async no => {
+    const rows = await call("ElevatorSelfCheckService/getSelfCheckList", { pageNo: 1, numOfRows: 1, yyyymm: ym, elevator_no: no });
+    if (!rows) return;
+    const r = rows.find(x => x.selchkBeginDate);
+    checks[no] = { done: !!r, date: r ? String(r.selchkBeginDate) : null, inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null };
+    ok++;
+  });
+  for (const no of Object.keys(checks)) if (!NOS.includes(no)) delete checks[no];
+  await ref.set({ at: admin.firestore.FieldValue.serverTimestamp(), checks });
+  console.log(ym, "checked", ok, "/", todo.length, "done", Object.values(checks).filter(c => c.done).length, "/", NOS.length);
+}
