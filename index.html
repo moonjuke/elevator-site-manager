@@ -144,6 +144,15 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .badge.t{background:var(--todo-soft);color:var(--todo)}
 .risk-box{border:1px solid var(--risk);background:var(--risk-soft);border-radius:14px;padding:10px 12px;margin-bottom:14px}
 .risk-box .section-h{margin:0 0 6px}
+.risk-fold{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;width:100%;margin:0;padding:2px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.risk-fold h2{font-size:calc(15px * var(--fs,1));margin:0}
+.risk-fold .rcnt{font-size:calc(12px * var(--fs,1));color:var(--muted)}
+.risk-fold .rtop{margin-left:auto;color:var(--risk);font-weight:700;font-size:calc(13px * var(--fs,1));font-variant-numeric:tabular-nums}
+.risk-fold .chev{flex:none;width:9px;height:9px;border-right:2px solid var(--risk);border-bottom:2px solid var(--risk);transform:rotate(45deg);margin:0 4px 4px 0;transition:transform .15s}
+.risk-box.folded .chev{transform:rotate(-45deg);margin-bottom:0}
+.risk-box:not(.folded) .rtop{display:none}
+.risk-box.folded .risk-rows{display:none}
+.risk-rows{margin-top:6px}
 .risk-row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;border-top:1px solid color-mix(in srgb,var(--risk) 25%,transparent);padding:8px 0}
 .risk-row:first-of-type{border-top:0}
 .risk-row .rn{font-weight:600}
@@ -595,7 +604,25 @@ function riskBox(){
       <span class="rn">${esc(s.name)}</span>
       <span class="rd">${k.fail ? "불합격" : k.left===null ? "조건부" : k.left>=0 ? `D-${k.left}` : `${-k.left}일 지남`}</span>
       <span class="rs">${s.elevNo} · ${esc(k.kind||"")} ${k.date?isoDay(k.date):""} ${esc(k.res)}${k.due?` · 보완 기한 ${isoDay(k.due)}`:""}</span></div>`;
-  return `<section class="risk-box"><div class="section-h"><h2>보완 필요 현장</h2><span>${list.length}곳</span></div>${list.map(row).join("")}</section>`;
+  const folded = riskFolded();
+  // 접었을 때 머리줄에 남길 요약: 불합격 수, 가장 급한 보완 기한
+  const fails = list.filter(x=>x.k.fail).length;
+  const near = list.find(x=>!x.k.fail && x.k.left!==null && x.k.left!==undefined)?.k.left;
+  const topTxt = [fails ? `불합격 ${fails}곳` : "", near===undefined ? "" : near>=0 ? `가장 급한 D-${near}` : `기한 ${-near}일 지남`].filter(Boolean).join(" · ");
+  return `<section class="risk-box${folded?" folded":""}">
+    <button type="button" class="risk-fold" data-riskfold aria-expanded="${!folded}" aria-controls="riskRows">
+      <span class="chev" aria-hidden="true"></span><h2>보완 필요 현장</h2><span class="rcnt">${list.length}곳</span><span class="rtop">${topTxt}</span>
+    </button>
+    <div class="risk-rows" id="riskRows">${list.map(row).join("")}</div></section>`;
+}
+/* 보완 필요 현장 접기: 이 기기에만 기억 */
+const RISK_FOLD_KEY = "elv-riskfold";
+function riskFolded(){ try { return localStorage.getItem(RISK_FOLD_KEY)==="1"; } catch(_){ return false; } }
+function toggleRiskFold(btn){
+  const box = btn.closest(".risk-box");
+  const folded = box.classList.toggle("folded");
+  btn.setAttribute("aria-expanded", String(!folded));
+  try { localStorage.setItem(RISK_FOLD_KEY, folded ? "1" : "0"); } catch(_){}
 }
 function mngrInfo(s){
   const m = s.mngr; if (!m) return "";
@@ -1171,6 +1198,8 @@ document.querySelector(".tabs").addEventListener("click", async e=>{
   if (state.tab==="insp"){ await loadInspections(); if (state.tab==="insp") render(); }
 });
 $("view").addEventListener("click", async e=>{
+  const rf = e.target.closest("[data-riskfold]");
+  if (rf){ toggleRiskFold(rf); return; }
   const lv = e.target.closest("[data-lview]");
   if (lv){ state.leftView = lv.dataset.lview; try { localStorage.setItem("elv-leftview", state.leftView); } catch(_){} render(); return; }
   const rd = e.target.closest("[data-radius]");
