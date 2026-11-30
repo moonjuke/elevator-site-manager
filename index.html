@@ -11,6 +11,24 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<script>
+/* 화면 맞춤(기기별): 자동 / 폴드5 / 갤럭시 S26 울트라 / 아이폰 16 / PC. 그리기 전에 적용해 깜빡임이 없게 한다.
+   폴드5는 펼치면(가로 600px 이상) 2열, 접으면(커버 화면) 좁은 화면용으로 바뀐다. */
+(function(){
+  var mode = "auto"; try { mode = localStorage.getItem("elv-screen") || "auto"; } catch(e){}
+  var last = "";
+  function apply(){
+    var w = window.innerWidth, wide = w >= 600;
+    var lay = mode === "ultra" ? "ultra" : mode === "iphone" ? "iphone" : mode === "pc" ? "pc"
+            : mode === "fold" ? (wide ? "wide" : "cover") : (w >= 1100 ? "pc" : wide ? "wide" : "phone");
+    var el = document.documentElement; el.setAttribute("data-screen", mode); el.setAttribute("data-layout", lay);
+    if (last && last !== lay && window.onLayoutChange) window.onLayoutChange(lay);
+    last = lay;
+  }
+  window.screenMode = { get: function(){ return mode; }, set: function(v){ mode = v; try { localStorage.setItem("elv-screen", v); } catch(e){} apply(); } };
+  apply(); window.addEventListener("resize", apply);
+})();
+</script>
 <style>
 /* Layout: 한 손 조작 모바일 앱. 상단 요약(월 이동·점검률) → 탭(월별/일자별/남은 현장) → 리스트 */
 :root{
@@ -202,10 +220,50 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .member button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:calc(100% - 32px);background:var(--fg);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:13px;z-index:20}
 .chips-row{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+#screenPick{flex-wrap:wrap}
 .rchip{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;color:var(--muted)}
 .rchip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
 .note{font-size:12.5px;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin:0}
 .foot{font-size:12px;color:var(--muted);line-height:1.6;border-top:1px solid var(--line);padding-top:12px}
+/* 화면 맞춤: html[data-layout] = pc / wide(폴드 펼침·태블릿) / cover(폴드 커버) / ultra / iphone / phone(기본) */
+html[data-layout="pc"] .app{max-width:1280px;padding-inline:24px}
+html[data-layout="pc"] .list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+html[data-layout="pc"] .list > .empty,html[data-layout="pc"] .list > .section-h,html[data-layout="pc"] .list > .list{grid-column:1/-1}
+html[data-layout="pc"] #view.month,html[data-layout="pc"] #view.left.map{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:10px 20px;align-items:start}
+html[data-layout="pc"] #view.month > *,html[data-layout="pc"] #view.left.map > *{grid-column:1/-1}
+html[data-layout="pc"] #view.month > .cal{grid-column:1}
+html[data-layout="pc"] #view.month > .pane,html[data-layout="pc"] #view.left.map > .pane{grid-column:2}
+html[data-layout="pc"] #view.month .list,html[data-layout="pc"] #view.left.map .list{grid-template-columns:minmax(0,1fr)}
+html[data-layout="pc"] #view.left.map > .kmap{grid-column:1;height:calc(100vh - 140px);position:sticky;top:12px;margin:0}
+html[data-layout="pc"] .day{min-height:84px}
+html[data-layout="pc"] .sheet{max-width:640px;border-radius:16px;margin-bottom:5vh}
+html[data-layout="pc"] .settings{max-width:760px;width:100%;align-self:center}
+html[data-layout="wide"] .app{max-width:1100px}
+html[data-layout="wide"] .list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+html[data-layout="wide"] .list > .empty,html[data-layout="wide"] .list > .section-h,html[data-layout="wide"] .list > .list{grid-column:1/-1}
+html[data-layout="wide"] #view.month{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:10px 16px;align-items:start}
+html[data-layout="wide"] #view.month > *{grid-column:1/-1}
+html[data-layout="wide"] #view.month > .cal{grid-column:1}
+html[data-layout="wide"] #view.month > .pane{grid-column:2}
+html[data-layout="wide"] #view.month .list{grid-template-columns:minmax(0,1fr)}
+html[data-layout="wide"] .day{min-height:72px}
+html[data-layout="wide"] .kmap{height:62vh}
+html[data-layout="wide"] .sheet{max-width:640px}
+html[data-layout="cover"] body{font-size:14px}
+html[data-layout="cover"] .app{padding-left:max(10px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px));gap:10px}
+html[data-layout="cover"] .day{min-height:48px;padding:3px 1px}
+html[data-layout="cover"] .day .n{font-size:12.5px}
+html[data-layout="cover"] .tabs button{font-size:12.5px;padding-inline:2px}
+html[data-layout="cover"] .rate .big{font-size:28px}
+html[data-layout="cover"] .site{padding:10px 11px}
+html[data-layout="ultra"] body{font-size:16px}
+html[data-layout="ultra"] .day{min-height:66px}
+html[data-layout="ultra"] .day .n{font-size:15px}
+html[data-layout="ultra"] .kmap{height:58vh}
+html[data-layout="ultra"] .actions button,html[data-layout="ultra"] .actions a{padding:11px 0;font-size:14px}
+html[data-layout="iphone"] .app{padding-top:max(12px,env(safe-area-inset-top,0px))}
+html[data-layout="iphone"] .day{min-height:56px}
+html[data-layout="iphone"] .kmap{height:50vh}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -221,6 +279,15 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   </header>
 
   <section class="settings" id="settings" hidden aria-label="설정">
+    <h2>화면 맞춤 (이 기기)</h2>
+    <div class="chips-row" role="group" aria-label="화면 맞춤" id="screenPick">
+      <button class="rchip" data-screen-pick="auto">자동</button>
+      <button class="rchip" data-screen-pick="fold">갤럭시 Z 폴드5</button>
+      <button class="rchip" data-screen-pick="ultra">갤럭시 S26 울트라</button>
+      <button class="rchip" data-screen-pick="iphone">아이폰 16</button>
+      <button class="rchip" data-screen-pick="pc">PC</button>
+    </div>
+    <p class="hint" id="screenHint"></p>
     <h2>승강기정보센터 연결</h2>
     <label for="svcKey">공공데이터포털 인증키 (일반 인증키)</label>
     <input id="svcKey" type="password" autocomplete="off" spellcheck="false" placeholder="data.go.kr 마이페이지의 인증키">
@@ -726,8 +793,8 @@ function renderMonth(){
       <div class="grid">${cells}</div>
       <div class="legend"><span><i style="background:var(--done)"></i>점검완료</span><span><i style="background:var(--todo)"></i>예정·미점검</span></div>
     </div>
-    <div class="section-h"><h2>${state.m+1}월 ${state.day}일</h2><span>${sel.length}곳</span></div>
-    <div class="list">${sel.length ? sel.map(c=>siteCard(c)).join("") : `<div class="empty">이 날짜에는 점검 기록이나 예정이 없습니다.</div>`}</div>`;
+    <div class="pane"><div class="section-h"><h2>${state.m+1}월 ${state.day}일</h2><span>${sel.length}곳</span></div>
+    <div class="list">${sel.length ? sel.map(c=>siteCard(c)).join("") : `<div class="empty">이 날짜에는 점검 기록이나 예정이 없습니다.</div>`}</div></div>`;
 }
 
 function renderDay(){
@@ -993,8 +1060,9 @@ function renderLeft(){
     $("view").innerHTML = `${toggle}
       <div class="chips-row" role="group" aria-label="거리" style="margin-top:8px">${[5,10,20,0].map(r=>`<button class="rchip" data-radius="${r}" aria-pressed="${r===R}">${r?`${r}km 안`:"전체"}</button>`).join("")}</div>
       <div class="kmap" id="kmap"><div class="empty" id="kmapMsg">지도를 불러오는 중입니다…</div></div>
-      <div class="section-h"><h2>${state.m+1}월 미점검 현장</h2><span id="nearSub"></span></div>
-      <div class="list" id="nearList"></div>`;
+      <div class="pane"><div class="section-h"><h2>${state.m+1}월 미점검 현장</h2><span id="nearSub"></span></div>
+      <div class="list" id="nearList"></div></div>`;
+    $("view").classList.add("map");
     drawMap();
     return;
   }
@@ -1006,6 +1074,7 @@ function renderLeft(){
 }
 
 function render(){
+  $("view").className = state.tab;
   renderSummary();
   document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===state.tab));
   ({month:renderMonth, day:renderDay, left:renderLeft, insp:renderInsp})[state.tab]();
@@ -1186,6 +1255,26 @@ $("mapSheet").addEventListener("click", e=>{
   if (e.target.closest("[data-sheet-navi]") && sheetSite){ const g = geoOf(sheetSite); if (g) startKakaoNavi(buldName(sheetSite), g); $("mapSheet").hidden = true; return; }
   if (e.target.id==="mapSheet" || e.target.id==="mapClose" || e.target.closest(".map-app")) { $("mapSheet").hidden = true; $("mapCopy").textContent = "주소 복사"; }
 });
+
+/* 화면 맞춤 고르기 (바로 적용, 이 기기에만 저장) */
+const SCREEN_HINT = {
+  auto: "화면 폭에 맞춰 자동으로 바뀝니다. 폴드를 펴거나 태블릿이면 2열, PC면 3열로 보입니다.",
+  fold: "펼치면 달력과 목록을 나란히, 현장 카드를 2열로 보여 줍니다. 접으면 커버 화면에 맞게 글자와 칸을 줄입니다.",
+  ultra: "큰 화면에 맞게 글자와 버튼을 조금 키우고 달력 칸과 지도를 길게 씁니다.",
+  iphone: "다이내믹 아일랜드·상태 표시줄을 피해 여백을 두고, 달력 칸을 아이폰 화면 비율에 맞춥니다.",
+  pc: "넓은 모니터용입니다. 달력과 목록, 지도와 목록을 나란히 두고 현장 카드를 3열로 보여 줍니다.",
+};
+function paintScreenPick(){
+  const m = window.screenMode?.get() || "auto";
+  document.querySelectorAll("[data-screen-pick]").forEach(b=>b.setAttribute("aria-pressed", b.dataset.screenPick===m));
+  $("screenHint").textContent = SCREEN_HINT[m] || "";
+}
+$("screenPick").addEventListener("click", e=>{
+  const b = e.target.closest("[data-screen-pick]"); if (!b || !window.screenMode) return;
+  screenMode.set(b.dataset.screenPick); paintScreenPick(); render();
+});
+window.onLayoutChange = ()=>{ if (state.sites.length) render(); };      // 폴드를 펴고 접을 때 다시 그림
+paintScreenPick();
 
 /* 설정 화면 */
 function fillSettings(){
