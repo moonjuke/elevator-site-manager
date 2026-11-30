@@ -114,6 +114,13 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .badge{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap;align-self:start}
 .badge.d{background:var(--done-soft);color:var(--done)}
 .badge.t{background:var(--todo-soft);color:var(--todo)}
+.risk-box{border:1px solid var(--risk);background:var(--risk-soft);border-radius:14px;padding:10px 12px;margin-bottom:14px}
+.risk-box .section-h{margin:0 0 6px}
+.risk-row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;border-top:1px solid color-mix(in srgb,var(--risk) 25%,transparent);padding:8px 0}
+.risk-row:first-of-type{border-top:0}
+.risk-row .rn{font-weight:600}
+.risk-row .rd{color:var(--risk);font-weight:700;font-variant-numeric:tabular-nums}
+.risk-row .rs{grid-column:1/-1;font-size:12px;opacity:.8}
 .badge.r{background:var(--risk-soft);color:var(--risk)}
 .tag{font-size:11px;font-weight:600;border:1px solid var(--line);border-radius:5px;padding:0 5px;color:var(--muted)}
 .result-a{color:var(--done)} .result-b{color:var(--todo)} .result-c{color:var(--risk)}
@@ -430,6 +437,40 @@ async function getMngr(cfg, no){
     return m ? {name: m.shuttleMngrNm||"", appoint: ymdStr(m.appointDt), edu: ymdStr(m.smEduDt), validEnd: ymdStr(m.valdEndDt)} : null;
   } catch(e){ return undefined; }
 }
+/* 조건부합격·불합격: 보완 기한 = 검사일 + FIX_MONTHS개월 */
+const FIX_MONTHS = 3;
+function riskOf(s){
+  const r = String(s.lastResult||"");
+  if (!/조건부|불합격/.test(r)) return null;
+  const d = parseYmd(s.lastInsp);
+  if (/불합격/.test(r)) return {fail:true, date:d, left:null};
+  const due = d ? new Date(d.getFullYear(), d.getMonth()+FIX_MONTHS, d.getDate()) : null;
+  return {fail:false, date:d, due, left: due ? dday(due) : null};
+}
+function riskBadge(s){
+  const k = riskOf(s); if (!k) return "";
+  if (k.fail) return `<span class="tag" style="color:var(--risk);border-color:var(--risk)">불합격 · 재검사 필요</span>`;
+  return `<span class="tag" style="color:var(--risk);border-color:var(--risk)">조건부합격 보완 ${k.left===null?"기한 확인":k.left>=0?`D-${k.left}`:`기한 ${-k.left}일 지남`}</span>`;
+}
+/* 노후: 설치 15년 이상 정밀안전검사 대상, 21년 이상 노후 */
+function ageOf(s){ const d = parseYmd(s.installed); return d ? Math.floor((TODAY - d)/(365.25*864e5)) : null; }
+function ageBadge(s){
+  const y = ageOf(s); if (y === null) return "";
+  if (y >= 21) return `<span class="tag" style="color:var(--risk);border-color:var(--risk)">노후 ${y}년 · 21년 이상</span>`;
+  if (y >= 15) return `<span class="tag" style="color:var(--todo);border-color:var(--todo)">${y}년 · 정밀안전검사 대상</span>`;
+  return `<span>설치 ${y}년</span>`;
+}
+/* 모든 탭 맨 위에 고정: 조건부합격·불합격 현장 */
+function riskBox(){
+  const list = state.sites.map(s=>({s, k:riskOf(s)})).filter(x=>x.k)
+    .sort((a,b)=>(b.k.fail-a.k.fail) || ((a.k.left??9e9)-(b.k.left??9e9)));
+  if (!list.length) return "";
+  const row = ({s,k})=>`<div class="risk-row">
+      <span class="rn">${esc(s.name)}</span>
+      <span class="rd">${k.fail ? "불합격" : k.left===null ? "조건부" : k.left>=0 ? `D-${k.left}` : `${-k.left}일 지남`}</span>
+      <span class="rs">${s.elevNo} · ${esc(s.lastKind||"")} ${s.lastInsp||""} ${esc(s.lastResult||"")}${k.due?` · 보완 기한 ${isoDay(k.due)}`:""}</span></div>`;
+  return `<section class="risk-box"><div class="section-h"><h2>보완 필요 현장</h2><span>${list.length}곳</span></div>${list.map(row).join("")}</section>`;
+}
 function mngrInfo(s){
   const m = s.mngr; if (!m) return "";
   const end = parseYmd(m.validEnd), d = end ? Math.round((end - TODAY)/864e5) : null;
@@ -442,7 +483,7 @@ const ApiSource = {
     const cfg = loadCfg(), cache = jget(SITE_KEY);
     const out = await mapLimit(allNos(cfg), 4, async no=>{
       const c = cache[no];
-      if (c && Date.now() - c.at < 7*864e5 && c.site.mngr !== undefined) return c.site;
+      if (c && Date.now() - c.at < 7*864e5 && c.site.mngr !== undefined && "installed" in c.site) return c.site;
       let it; try { [it] = await callApi(cfg, "ElevatorInformationService/getElevatorViewM", {elevator_no:no}); }
       catch(e){ if (String(e.message).startsWith("NOT_REGISTERED") || (cfg.nos||[]).length < 3) throw e; }
       const mngr = it ? await getMngr(cfg, no) : undefined;
@@ -450,7 +491,7 @@ const ApiSource = {
         name: it ? `${it.buldNm}${it.elvtrAsignNo ? " "+it.elvtrAsignNo+"호기" : ""}` : `승강기 ${no}`,
         addr: it ? [it.address1, it.address2].filter(Boolean).join(" ") : "",
         kind: it?.elvtrKindNm || "", team: "", expire: ymdStr(it?.applcEnDt),
-        company: it?.mntCpnyNm || "",
+        company: it?.mntCpnyNm || "", installed: ymdStr(it?.frstInstallationDe || it?.installationDe),
         lastInsp: ymdStr(it?.lastInspctDe), lastKind: it?.lastInspctKind || "", lastResult: it?.lastResultNm || "" };
     });
     out.forEach(x=>{ if (x.addr) cache[x.id] = {at: Date.now(), site: x}; });
@@ -516,7 +557,7 @@ function siteCard(c, opts={}){
   const res = c.manual ? `<span>정보센터 기록 없음</span>${c.manualBy?`<span>표시한 사람 ${c.manualBy}</span>`:""}` : c.done ? `<span>결과 <b class="result-${rc}">${c.result||"-"}</b></span>${c.inspector?`<span>점검자 ${c.inspector}</span>`:""}` : "";
   return `<article class="site">
     <div class="name">${s.name}</div>${badge}
-    <div class="meta"><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${expireBadge(s)}${mngrInfo(s)}</div>
+    <div class="meta"><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${expireBadge(s)}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
     ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}" aria-label="${s.addr} 지도에서 보기">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
     ${c.manual ? `<div class="actions"><button data-act="undo" data-id="${s.id}">완료 취소</button></div>`:""}
     ${opts.actions ? `<div class="actions"><button data-act="nav" data-id="${s.id}">길찾기</button><button class="primary" data-act="done" data-id="${s.id}">점검 완료로 표시</button></div>`:""}
@@ -661,7 +702,7 @@ function renderInsp(){
   const card = (s, top, sub)=>`<article class="site">
       <div class="name">${s.name}</div>${top}
       <div class="meta"><span class="tag">${regionOf(s.addr)}</span><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${sub||""}
-        ${s.lastInsp?`<span>최종 ${s.lastKind} ${s.lastInsp} ${s.lastResult}</span>`:""}${mngrInfo(s)}</div>
+        ${s.lastInsp?`<span>최종 ${s.lastKind} ${s.lastInsp} ${s.lastResult}</span>`:""}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
       ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
     </article>`;
   const dayList = [
@@ -701,6 +742,7 @@ function render(){
   renderSummary();
   document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===state.tab));
   ({month:renderMonth, day:renderDay, left:renderLeft, insp:renderInsp})[state.tab]();
+  $("view").insertAdjacentHTML("afterbegin", riskBox());
 }
 
 /* 기기별 편의: 직접 완료로 표시한 현장 (브라우저에만 저장) */

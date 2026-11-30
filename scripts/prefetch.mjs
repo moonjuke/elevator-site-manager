@@ -51,7 +51,7 @@ if (kstHour < 6 || process.env.FORCE_SITES) {
     } catch (e) { console.log("mngr", no, e.message); }
     sites[no] = { id: no, elevNo: no, mngr, name: `${it.buldNm}${it.elvtrAsignNo ? " " + it.elvtrAsignNo + "호기" : ""}`,
       addr: [it.address1, it.address2].filter(Boolean).join(" "), kind: it.elvtrKindNm || "", team: "",
-      expire: ymd(it.applcEnDt), company: it.mntCpnyNm || "",
+      expire: ymd(it.applcEnDt), company: it.mntCpnyNm || "", installed: ymd(it.frstInstallationDe || it.installationDe),
       lastInsp: ymd(it.lastInspctDe), lastKind: it.lastInspctKind || "", lastResult: it.lastResultNm || "" };
   });
   await db.doc("cache/sites").set({ at: admin.firestore.FieldValue.serverTimestamp(), sites });
