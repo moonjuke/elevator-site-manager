@@ -56,6 +56,19 @@ async function mapLimit(list, n, fn) {
   await Promise.all(Array.from({ length: n }, async () => { while (next < list.length) { const i = next++; out[i] = await fn(list[i]); } }));
   return out;
 }
+// 점검 시작·종료 시간 → "14:20" (앱 index.html 의 hhmm 과 같게)
+function hhmm(v) {
+  const s = String(v ?? "").trim(); if (!s) return "";
+  const m = s.match(/(\d{1,2}):(\d{2})/); let h, mi;
+  if (m) { h = +m[1]; mi = +m[2]; }
+  else {
+    const d = s.replace(/\D/g, "");
+    if (d.length >= 12) { h = +d.slice(8, 10); mi = +d.slice(10, 12); }
+    else if (d.length === 4 || d.length === 6) { h = +d.slice(0, 2); mi = +d.slice(2, 4); }
+    else return "";
+  }
+  return h < 24 && mi < 60 ? `${String(h).padStart(2, "0")}:${String(mi).padStart(2, "0")}` : "";
+}
 const ymd = v => { const d = String(v ?? "").replace(/\D/g, ""); return d.length >= 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : ""; };
 
 // 승강기 정보 (하루 한 번이면 충분: 새벽 4시 실행 때만. 매달 1일 0시 실행은 새 달 점검 기록만)
@@ -104,13 +117,14 @@ for (const [y, m] of months) {
   const ym = `${y}${String(m + 1).padStart(2, "0")}`;
   const ref = db.doc("cache/" + ym), old = (await ref.get()).data()?.checks || {};
   const checks = { ...old };
-  const todo = NOS.filter(no => !old[no]?.done);          // 완료된 건 다시 안 부름
+  const todo = NOS.filter(no => !old[no]?.done || old[no].st === undefined);   // 완료된 건 다시 안 부름 (점검 시간을 받기 전 기록만 한 번 더)
   let ok = 0;
   await mapLimit(todo, CONC, async no => {
     const rows = await call("ElevatorSelfCheckService/getSelfCheckList", { pageNo: 1, numOfRows: 1, yyyymm: ym, elevator_no: no });
     if (!rows) return;
     const r = rows.find(x => x.selchkBeginDate);
-    checks[no] = { done: !!r, date: r ? String(r.selchkBeginDate) : null, inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null };
+    checks[no] = { done: !!r, date: r ? String(r.selchkBeginDate) : null, inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null,
+                   st: hhmm(r?.selChkStDt), en: hhmm(r?.selChkEnDt) };
     ok++;
   });
   for (const no of Object.keys(checks)) if (!NOS.includes(no)) delete checks[no];
