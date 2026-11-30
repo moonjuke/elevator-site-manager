@@ -8,3 +8,5 @@ window.FIREBASE_CONFIG = {
   messagingSenderId: "392982188751",
   appId: "1:392982188751:web:821e9580098b8658c51dba"
 };
+// 웹 푸시(검사 접수 알림)용 공개 키: Firebase 콘솔 > 프로젝트 설정 > 클라우드 메시징 > 웹 푸시 인증서
+window.FIREBASE_VAPID_KEY = "BLheI1JdBui8XBefwkBAST3Ak8F92ewuI0t__RXxUmM26cSaLhDTgDoOdIEvb5qPfstVdcOP659dD5EE6He6z4A";
