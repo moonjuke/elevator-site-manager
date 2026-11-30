@@ -105,6 +105,9 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .result-a{color:var(--done)} .result-b{color:var(--todo)} .result-c{color:var(--risk)}
 .actions{grid-column:1/-1;display:flex;gap:8px;margin-top:6px}
 .actions button{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:8px 0;font-size:13px;font-weight:600}
+.actions{flex-wrap:wrap}
+.pick{flex:1 1 100%;display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;color:var(--muted)}
+.pick input{flex:1;min-width:0;font:inherit;font-family:var(--font-num);color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:7px 10px}
 .actions button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
 .empty{text-align:center;color:var(--muted);font-size:13.5px;padding:22px 10px;background:var(--surface);border:1px dashed var(--line);border-radius:12px}
 
@@ -529,9 +532,22 @@ $("view").addEventListener("click", e=>{
   const act = e.target.closest("[data-act]"); if(!act) return;
   const s = siteOf(act.dataset.id);
   if (act.dataset.act==="done"){
+    // 점검한 날짜를 고르게 한다. 보고 있는 달 안에서만 고를 수 있다.
+    const first = new Date(state.y,state.m,1), last = new Date(state.y,state.m,daysIn(state.y,state.m));
+    const def = TODAY < first ? first : TODAY > last ? last : TODAY;
+    act.closest(".actions").innerHTML = `
+      <label class="pick">점검한 날짜<input type="date" id="pick-${s.id}" min="${isoDay(first)}" max="${isoDay(last)}" value="${isoDay(def)}"></label>
+      <button data-act="done-cancel" data-id="${s.id}">취소</button>
+      <button class="primary" data-act="done-save" data-id="${s.id}">완료 저장</button>`;
+  } else if (act.dataset.act==="done-cancel"){
+    render();
+  } else if (act.dataset.act==="done-save"){
+    const v = document.getElementById("pick-"+s.id).value;
+    const d = v && new Date(v+"T00:00:00");
+    if (!d || d.getFullYear()!==state.y || d.getMonth()!==state.m){ document.getElementById("pick-"+s.id).focus(); return; }
     const all = loadManual(), k = ym(state.y,state.m);
-    all[k] = {...(all[k]||{}), [s.id]: isoDay(TODAY)}; saveManual(all);
-    applyManual(state.checks.find(c=>c.siteId===s.id), isoDay(TODAY));
+    all[k] = {...(all[k]||{}), [s.id]: v}; saveManual(all);
+    applyManual(state.checks.find(c=>c.siteId===s.id), v);
     render();
   } else if (act.dataset.act==="undo"){
     const all = loadManual(), k = ym(state.y,state.m);
