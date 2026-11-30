@@ -494,11 +494,13 @@ const SampleSource = {
       if (key < todayKey) done = true;                    // 지난달: 모두 완료
       else if (key > todayKey) done = false;              // 다음달: 예정만
       else done = i < 19 && date <= TODAY;                // 이번달: 19곳 완료, 5곳 남음
-      const r = (i*13+key)%17;
+      const r = (i*13+key)%17, h = 9 + (i*5 + key) % 8, mi = (i*17) % 4 * 15;
       return {
         siteId:s.id, date, done,
         inspector: INSPECTORS[(i+key)%4],
-        result: done ? (r===0?"C":r<4?"B":"A") : null
+        result: done ? (r===0?"C":r<4?"B":"A") : null,
+        st: done ? `${String(h).padStart(2,"0")}:${String(mi).padStart(2,"0")}` : "",
+        en: done ? `${String(h + (mi >= 30 ? 1 : 0)).padStart(2,"0")}:${String((mi + 30) % 60).padStart(2,"0")}` : ""
       };
     });
   }
@@ -554,6 +556,22 @@ function parseDate(s){
   if (s.length < 8) return null;
   return new Date(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8));
 }
+/* 점검 시작·종료 시간 → "14:20". 포털 형식이 확실하지 않아 숫자로 맞춘다 (YYYYMMDDHHmm…, HHmm(ss), HH:mm) */
+function hhmm(v){
+  const s = String(v ?? "").trim(); if (!s) return "";
+  const m = s.match(/(\d{1,2}):(\d{2})/); let h, mi;
+  if (m){ h = +m[1]; mi = +m[2]; }
+  else {
+    const d = s.replace(/\D/g, "");
+    if (d.length >= 12){ h = +d.slice(8,10); mi = +d.slice(10,12); }
+    else if (d.length === 4 || d.length === 6){ h = +d.slice(0,2); mi = +d.slice(2,4); }
+    else return "";
+  }
+  return h < 24 && mi < 60 ? `${String(h).padStart(2,"0")}:${String(mi).padStart(2,"0")}` : "";
+}
+const timeRange = c => c.st ? c.st + (c.en && c.en !== c.st ? "~" + c.en : "") : "";
+/* 같은 날 목록: 점검 시작 시간 순 (시간 없는 완료 → 미점검·예정은 뒤로) */
+const byTime = (a, b) => (b.done - a.done) || (a.st || "99").localeCompare(b.st || "99");
 /* 여러 건을 n개씩 나눠 부른다. 실제 속도는 아래 공용 속도 제한기(apiSlot)가 정한다 */
 async function mapLimit(list, n, fn){
   const out = new Array(list.length); let next = 0;
@@ -655,7 +673,7 @@ function nextTeamRun(t){
 }
 function chkFresh(c, y, m){
   if (!c) return false;
-  if (c.done) return true;                                // 한 번 완료된 기록은 바뀌지 않음
+  if (c.done) return c.st !== undefined;                  // 한 번 완료된 기록은 바뀌지 않음 (점검 시간을 받기 전에 저장한 것만 한 번 더)
   const nowKey = TODAY.getFullYear()*12+TODAY.getMonth(), key = y*12+m;
   if (key < nowKey) return Date.now() - c.at < 864e5;     // 지난 달 미점검: 하루
   // 이번 달 미점검: 다음 팀 미리 조회가 돌 때까지는 기기에 있는 기록을 그대로 쓴다.
@@ -672,7 +690,11 @@ async function mergeShared(y, m){
   jset(SITE_KEY, sc);
   const store = jget(CHK_KEY), k = ym(y,m), c = store[k] ||= {};
   Object.entries(sh.checks).forEach(([no, x])=>{
-    if (!c[no] || (c[no].at||0) < sh.at) c[no] = {at: sh.at, done: !!x.done, date: x.date ? +parseDate(x.date) : null, inspector: x.inspector||"", result: x.result||null};
+    const p = c[no], date = x.date ? +parseDate(x.date) : null;
+    // 점검 시간이 없는 예전 공용 기록이면 기기에 있던 같은 날 시간은 살린다
+    const keep = x.st === undefined && p?.date === date;
+    if (!p || (p.at||0) < sh.at) c[no] = {at: sh.at, done: !!x.done, date, inspector: x.inspector||"", result: x.result||null,
+                                          st: keep ? p.st : x.st, en: keep ? p.en : x.en};
   });
   jset(CHK_KEY, store);
 }
@@ -851,19 +873,20 @@ const ApiSource = {
       catch(e){                                           // 한 대 실패로 전체를 버리지 않는다
         if (String(e.message).startsWith("NOT_REGISTERED") || all.length < 3) throw e;
         fail++; lastErr = e; progStep(seq);
-        return { siteId:no, done:false, date:null, inspector:"", result:null, failed:true };
+        return { siteId:no, done:false, date:null, inspector:"", result:null, st:"", en:"", failed:true };
       }
       const r = rows.find(x=>x.selchkBeginDate) || null;
       return { siteId:no, done: !!r, date: r ? parseDate(r.selchkBeginDate) : null,
-               inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null, _p: progStep(seq) };
+               inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null,
+               st: hhmm(r?.selChkStDt), en: hhmm(r?.selChkEnDt), _p: progStep(seq) };
     });
     if (nos.length && fail === nos.length && !Object.keys(cache).length) throw lastErr;
-    fetched.forEach(c=>{ if (!c.failed) cache[c.siteId] = {at: Date.now(), done: c.done, date: c.date ? +c.date : null, inspector: c.inspector, result: c.result}; });
+    fetched.forEach(c=>{ if (!c.failed) cache[c.siteId] = {at: Date.now(), done: c.done, date: c.date ? +c.date : null, inspector: c.inspector, result: c.result, st: c.st, en: c.en}; });
     store[k] = cache; Object.keys(store).sort().slice(0, -6).forEach(x=>delete store[x]);   // 최근 6달만 보관
     jset(CHK_KEY, store);
     const got = Object.fromEntries(fetched.map(c=>[c.siteId, c]));
     const out = all.map(no=>{ if (got[no]) return got[no]; const c = cache[no];
-      return { siteId:no, done: !!c?.done, date: c?.date ? new Date(c.date) : null, inspector: c?.inspector||"", result: c?.result||null }; });
+      return { siteId:no, done: !!c?.done, date: c?.date ? new Date(c.date) : null, inspector: c?.inspector||"", result: c?.result||null, st: c?.st||"", en: c?.en||"" }; });
     if (fail) setTimeout(()=>toast(`${fail}대는 점검 기록을 불러오지 못해 미점검으로 보입니다. 잠시 뒤 다시 불러와 주세요.`), 0);
     return out;
   }
@@ -983,7 +1006,7 @@ function siteCard(c, opts={}){
   const s = siteOf(c.siteId);
   let badge;
   if (c.manual) badge = `<span class="badge d">직접 완료 ${fmtDate(c.manualDate)}</span>`;
-  else if (c.done) badge = `<span class="badge d">점검완료${c.date ? " "+fmtDate(c.date) : ""}</span>`;
+  else if (c.done) badge = `<span class="badge d">점검완료${c.date ? " "+fmtDate(c.date) : ""}${timeRange(c) ? " "+timeRange(c) : ""}</span>`;
   else if (!c.date) badge = `<span class="badge t">미점검</span>`;
   else if (isThisMonth() && c.date < TODAY) badge = `<span class="badge r">예정일 지남</span>`;
   else badge = `<span class="badge t">예정 ${fmtDate(c.date)}</span>`;
@@ -1031,7 +1054,7 @@ function renderMonth(){
     cells += `<button class="day${wd===0?" sun":""}${isToday?" today":""}" data-day="${d}" aria-pressed="${d===state.day}" aria-label="${state.m+1}월 ${d}일 완료 ${dn} 미점검 ${td}">
       <span class="n">${d}</span><span class="chips">${dn?`<span class="chip d">✓${dn}</span>`:""}${td?`<span class="chip t">${td}</span>`:""}</span></button>`;
   }
-  const sel = V.checks.filter(c=>c.date && c.date.getDate()===state.day);
+  const sel = V.checks.filter(c=>c.date && c.date.getDate()===state.day).sort(byTime);
   $("view").innerHTML = `
     <div class="cal">
       <div class="dow">${WD.map(w=>`<span>${w}</span>`).join("")}</div>
@@ -1053,7 +1076,7 @@ function renderDay(){
   }
   const groups = [];
   for (let d=1; d<=dim; d++){
-    const list = V.checks.filter(c=>c.date && c.date.getDate()===d);
+    const list = V.checks.filter(c=>c.date && c.date.getDate()===d).sort(byTime);
     if (list.length) groups.push(foldHead("day", fmtDate(new Date(state.y,state.m,d)), `완료 ${list.filter(c=>c.done).length} / ${list.length}`, ` id="d${d}"`)
       + foldList("day", list.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c), ""));
   }
@@ -1345,13 +1368,13 @@ function applyManual(c, entry){
   const dayStr = entry && entry.date;
   const d = dayStr ? new Date(dayStr+"T00:00:00") : new Date(TODAY);
   c.manualBy = (entry && entry.name) || "";
-  c.orig = {date:c.date, result:c.result, inspector:c.inspector};
+  c.orig = {date:c.date, result:c.result, inspector:c.inspector, st:c.st, en:c.en};
   c.done = true; c.manual = true; c.manualDate = d;
   c.date = (d.getFullYear()===state.y && d.getMonth()===state.m) ? d : null;  // 그 달 날짜일 때만 달력에 표시
-  c.result = null; c.inspector = "";
+  c.result = null; c.inspector = ""; c.st = c.en = "";
 }
 function undoManual(c){
-  Object.assign(c, c.orig || {date:null, result:null, inspector:""});
+  Object.assign(c, c.orig || {date:null, result:null, inspector:"", st:"", en:""});
   c.done = false; c.manual = false; delete c.orig;
 }
 function saveManual(o){ try{ localStorage.setItem(LS_KEY, JSON.stringify(o)); }catch(e){} }
@@ -1377,7 +1400,7 @@ function localView(y, m){
   const have = nos.filter(no=>sc[no]?.site?.addr);
   if (!nos.length || have.length < nos.length*0.9) return null;
   return { sites: have.map(no=>sc[no].site),
-           checks: have.map(no=>{ const c = ck[no]; return { siteId:no, done: !!c?.done, date: c?.date ? new Date(c.date) : null, inspector: c?.inspector||"", result: c?.result||null }; }) };
+           checks: have.map(no=>{ const c = ck[no]; return { siteId:no, done: !!c?.done, date: c?.date ? new Date(c.date) : null, inspector: c?.inspector||"", result: c?.result||null, st: c?.st||"", en: c?.en||"" }; }) };
 }
 async function load(){
   const seq = ++loadSeq; loadRunning = true; prog.done = prog.total = 0;   // 이 불러오기만 화면에 쓴다
