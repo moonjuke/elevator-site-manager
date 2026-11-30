@@ -130,6 +130,9 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .memo-form label{display:flex;flex-direction:column;gap:3px;font-size:calc(12.5px * var(--fs,1));color:var(--muted)}
 .memo-form input,.memo-form textarea{font:inherit;font-size:calc(15px * var(--fs,1));color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px 10px;width:100%;box-sizing:border-box}
 .memo-form textarea{min-height:70px;resize:vertical}
+.memo-by{margin:-4px 0 0;font-size:calc(12px * var(--fs,1));color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.memo-by .pend{color:var(--risk)}
+.memo-by .linkish{border:0;background:none;padding:0;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer}
 .sheet-actions button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
 .team-to{display:grid;gap:8px}
 .team-to button{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:14px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font:inherit;font-weight:700;text-align:left}
@@ -411,13 +414,15 @@ html[data-layout="iphone"] .kmap{height:50vh}
   <div class="sheet-bg" id="memoSheet" hidden>
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="memoTitle">
       <h2 id="memoTitle">현장 메모</h2>
-      <p class="sheet-addr" id="memoSub">이 기기에만 저장됩니다. 정보를 새로 불러와도 지워지지 않습니다.</p>
+      <p class="sheet-addr" id="memoSub"></p>
       <div class="memo-form">
         <h3 id="memoBuldH">건물 공통</h3>
+        <p class="memo-by" id="memoBuldBy" hidden></p>
         <label>기계실·옥상 출입 비밀번호<input id="mPw" autocomplete="off" maxlength="100"></label>
         <label>관리소장 연락처<input id="mContact" type="tel" autocomplete="off" maxlength="100"></label>
         <label>주차 위치<input id="mPark" autocomplete="off" maxlength="200"></label>
         <h3 id="memoUnitH">이 호기</h3>
+        <p class="memo-by" id="memoUnitBy" hidden></p>
         <label>제어반 기종<input id="mCtrl" autocomplete="off" maxlength="100"></label>
         <label>특이사항<textarea id="mNote" maxlength="2000"></textarea></label>
       </div>
@@ -934,12 +939,95 @@ function expireBadge(s){
   const exp = parseYmd(s.expire), diff = Math.round((exp - TODAY)/864e5);
   return diff <= 30 && diff >= 0 ? `<span class="tag" style="color:var(--risk);border-color:var(--risk)">검사만료 D-${diff}</span>` : "";
 }
-/* 현장 메모: 이 기기에만 저장 (승강기 정보·점검 기록 보관함과 따로 두어 새로 불러와도 남는다)
-   출입 비밀번호·관리소장·주차는 건물 단위(같은 건물 호기 모두), 제어반·특이사항은 호기 단위 */
+/* 현장 메모: 출입 비밀번호·관리소장·주차는 건물 단위(같은 건물 호기 모두), 제어반·특이사항은 호기 단위
+   - 혼자 쓰면 이 기기에만 저장 (승강기 정보·점검 기록 보관함과 따로 두어 새로 불러와도 남는다)
+   - 팀 로그인하면 승인된 팀원이 함께 본다 (Firestore memos/all). 이 기기에도 사본을 두어 지하 기계실처럼 안 터지는 곳에서도 보인다.
+     고친 내용은 먼저 이 기기에 '올릴 것'으로 적어 두고, 서버가 받아 주면 지운다. 예전에 이 기기에만 적어 둔 메모도 처음 로그인 때 함께 올린다.
+   항목: {pw, contact, park | ctrl, note, at, by(고친 사람), uid, prev(바로 전 내용)} + 아직 안 올라간 것은 {dirty, base(고칠 때 보던 팀 메모 시각)}, 지운 것은 {del} */
 const MEMO_KEY = "elv-memo";
+const MEMO_F = {b:["pw","contact","park"], u:["ctrl","note"]};
 const memoAll = ()=>{ const m = jget(MEMO_KEY); m.b ||= {}; m.u ||= {}; return m; };
 const buldKey = s=>`${String(s.addr||"").trim()}|${String(s.name||"").replace(/\s*\d+호기$/,"").trim()}`;
-function memoOf(s){ const m = memoAll(); return {...(m.b[buldKey(s)]||{}), ...(m.u[s.elevNo]||{})}; }
+const memoPick = (k,o)=>Object.fromEntries(MEMO_F[k].map(f=>[f, String(o?.[f]||"")]));
+const memoSame = (k,a,b)=>MEMO_F[k].every(f=>String(a?.[f]||"")===String(b?.[f]||""));
+const memoFilled = o=>Object.values(o).some(Boolean);
+const memoLive = e=>e && !e.del ? e : null;
+const memoPending = e=>!!e && (!!e.dirty || !e.uid);          // 아직 팀에 안 올라감 (예전 이 기기 메모 포함)
+function memoOf(s){ const m = memoAll(); return {...(memoLive(m.b[buldKey(s)])||{}), ...(memoLive(m.u[s.elevNo])||{})}; }
+const memoTeam = ()=>!!(window.Team?.user && Team.memoStore);
+function memoWrite(all){
+  try { localStorage.setItem(MEMO_KEY, JSON.stringify(all)); }
+  catch(e){ return false; }
+  try { navigator.storage?.persist?.(); } catch(e){}                 // 브라우저가 저장소를 임의로 비우지 않도록 요청
+  return true;
+}
+/* 팀 메모 맞추기 */
+let memoSrv = null, memoReadErr = "", memoPutErr = "";    // 읽기 오류는 다음 소식에 풀리고, 올리기 오류는 앱을 다시 열 때까지 다시 올리지 않는다
+const memoErr = ()=>memoReadErr || memoPutErr;
+const memoBusy = new Set();
+function memoMerge(k, s, l){                                  // 두 사람이 같은 칸을 따로 고쳤으면 둘 다 남긴다
+  const o = {};
+  MEMO_F[k].forEach(f=>{ const a = String(s?.[f]||""), b = String(l?.[f]||"");
+    o[f] = !a ? b : (!b || a===b) ? a : f==="note" ? `${a}\n${b}` : `${a} / ${b}`; });
+  return o;
+}
+function memoSync(){
+  if (!memoSrv || !memoTeam()) return;
+  const loc = memoAll(), out = {b:{}, u:{}}, ups = [];
+  for (const k of ["b","u"]){
+    const S = memoSrv[k] || {}, L = loc[k];
+    for (const key of new Set([...Object.keys(S), ...Object.keys(L)])){
+      const s = S[key], l = L[key];
+      if (!memoPending(l)){ if (s) out[k][key] = s; continue; }      // 팀 메모가 기준 (다른 사람이 지웠으면 이 기기에서도 지움)
+      if (memoPutErr || memoBusy.has(k+"|"+key)){ out[k][key] = l; continue; }
+      if (l.del){
+        if (s && s.at === l.base){ out[k][key] = l; ups.push([k, key, null]); }
+        else if (s) out[k][key] = s;                              // 그사이 다른 사람이 고쳤으면 지우지 않는다
+        continue;
+      }
+      if (s && memoSame(k, s, l)){ out[k][key] = s; continue; }   // 이미 올라감
+      const fresh = !s || (l.base != null && s.at === l.base);
+      const v = fresh ? memoPick(k, l) : memoMerge(k, s, l);
+      if (s && memoSame(k, s, v)){ out[k][key] = s; continue; }   // 새로 보탤 것이 없음
+      const e = {...v, at: fresh && l.at ? l.at : Date.now(), by: Team.me?.name || "", uid: Team.user.uid};
+      if (s) e.prev = {...memoPick(k, s), at: s.at || 0, by: s.by || ""};
+      out[k][key] = {...l, ...v, base: s?.at}; ups.push([k, key, e]);
+    }
+  }
+  memoApply(out);
+  ups.forEach(([k, key, e])=>{
+    const id = k+"|"+key; memoBusy.add(id);
+    Team.memoStore.put(k, key, e).then(()=>{
+      memoBusy.delete(id);
+      const all = memoAll();                                       // 올라간 것으로 표시 (팀 메모 사본)
+      if (e) all[k][key] = e; else delete all[k][key];
+      memoApply(all);
+    }).catch(err=>{
+      memoBusy.delete(id); memoPutErr = err.code || err.message || "error";
+      toast("메모를 팀에 올리지 못했습니다. 이 기기에는 남아 있고, 다음에 열 때 다시 올립니다.");
+    });
+  });
+}
+function memoApply(all){                                       // 바뀐 게 있으면 저장하고 화면에 반영
+  if (JSON.stringify(all) === localStorage.getItem(MEMO_KEY)) return;
+  memoWrite(all);
+  if (!loadRunning && state.sites.length) render();
+  if (memoSite && !$("memoSheet").hidden) paintMemoBy();
+}
+function memoListen(){
+  if (!memoTeam()) return;
+  try {                                                        // 처음 한 번: 예전에 이 기기에만 적은 메모를 따로 보관해 둔다
+    const raw = localStorage.getItem(MEMO_KEY), m = raw && JSON.parse(raw);
+    if (m && !localStorage.getItem(MEMO_KEY+"-backup") && Object.values({...m.b, ...m.u}).some(e=>!e.uid)) localStorage.setItem(MEMO_KEY+"-backup", raw);
+  } catch(e){}
+  Team.memoStore.listen(srv=>{ memoSrv = srv; memoReadErr = ""; memoSync(); },
+    err=>{ memoReadErr = err.code || "error"; if (memoSite && !$("memoSheet").hidden) paintMemoBy(); });
+}
+window.memoForget = ()=>{                                      // 로그아웃·내보내기: 팀 메모 사본은 지우고, 아직 안 올라간 것만 남긴다
+  const all = memoAll(), out = {b:{}, u:{}};
+  for (const k of ["b","u"]) for (const [key, e] of Object.entries(all[k])) if (memoPending(e)) out[k][key] = e;
+  memoWrite(out);
+};
 function memoLine(s){
   const m = memoOf(s), bits = [];
   if (m.contact) bits.push(`<span>관리소장 <a href="tel:${esc(m.contact.replace(/[^0-9+]/g,""))}">${esc(m.contact)}</a></span>`);
@@ -949,16 +1037,40 @@ function memoLine(s){
   if (m.note) bits.push(`<span>${esc(m.note.length>40 ? m.note.slice(0,40)+"…" : m.note)}</span>`);
   return `<div class="memo-line">${bits.join("")}<button class="memo-btn" data-act="memo" data-id="${s.id}">${bits.length?"메모 보기":"메모 쓰기"}</button><button class="memo-btn" data-act="brief" data-id="${s.id}">브리핑 복사</button>${canMoveTeam() ? `<button class="memo-btn" data-act="team" data-id="${s.id}">팀 옮기기</button>` : ""}</div>`;
 }
-let memoSite = null;
+let memoSite = null, memoOpen = null;
+const memoKeyOf = (k, s)=>k==="b" ? buldKey(s) : String(s.elevNo);
+const memoWhen = t=>{ const d = new Date(t); return `${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2,"0")}`; };
 function openMemo(s){
-  memoSite = s; const m = memoOf(s);
+  memoSite = s; const m = memoOf(s), all = memoAll();
   const same = state.sites.filter(x=>buldKey(x)===buldKey(s)).length;
+  memoOpen = {};                                               // 열 때 보던 내용: 안 고친 칸은 다시 올리지 않고, 그사이 다른 사람이 고쳤는지 가린다
+  for (const k of ["b","u"]){ const e = all[k][memoKeyOf(k, s)]; memoOpen[k] = {v: memoPick(k, memoLive(e)), base: !e ? undefined : memoPending(e) ? e.base : e.at}; }
   $("memoTitle").textContent = s.name;
   $("memoBuldH").textContent = same > 1 ? `건물 공통 · 같은 건물 ${same}대에 함께 보임` : "건물 공통";
   $("memoUnitH").textContent = `이 호기 · ${s.elevNo}`;
   $("mPw").value = m.pw||""; $("mContact").value = m.contact||""; $("mPark").value = m.park||"";
   $("mCtrl").value = m.ctrl||""; $("mNote").value = m.note||"";
+  paintMemoBy();
   $("memoSheet").hidden = false;
+}
+/* 누가 언제 고쳤는지, 아직 안 올라갔는지, 바로 전 내용으로 되돌리기 */
+function paintMemoBy(){
+  const s = memoSite; if (!s) return;
+  const team = memoTeam(), all = memoAll();
+  $("memoSub").textContent = !team ? "이 기기에만 저장됩니다. 정보를 새로 불러와도 지워지지 않습니다."
+    : memoErr() ? "팀 공유가 아직 열리지 않았습니다. 지금은 이 기기에 저장되고, 열리면 팀에 자동으로 올라갑니다."
+    : "팀원 모두 함께 보고 고칩니다. 이 기기에도 저장되어 인터넷이 안 될 때도 보입니다.";
+  for (const [k, id] of [["b","memoBuldBy"],["u","memoUnitBy"]]){
+    const e = all[k][memoKeyOf(k, s)], bits = [];
+    if (team && memoLive(e)){
+      if (memoPending(e)) bits.push(`<span class="pend">아직 팀에 안 올라감 · ${memoWhen(e.at||Date.now())} 이 기기</span>`);
+      else bits.push(`마지막 수정 ${esc(e.by || "팀원")} · ${memoWhen(e.at)}`);
+    } else if (team && e?.del) bits.push(`<span class="pend">지움 · 아직 팀에 안 올라감</span>`);
+    const p = team && !memoPending(e) && e?.prev;
+    if (p && memoFilled(memoPick(k, p))) bits.push(`<button type="button" class="linkish" data-prev="${k}">이전 내용 넣기 (${esc(p.by || "팀원")} ${memoWhen(p.at)})</button>`);
+    $(id).innerHTML = bits.join(" ");
+    $(id).hidden = !bits.length;
+  }
 }
 /* 당직·대타용 현장 브리핑: 현장명 / 주소 / 기계실 비번 / 제어반 / 특이사항 + 지도 링크를 텍스트로 */
 function briefText(s, m = memoOf(s)){
@@ -991,16 +1103,19 @@ async function copyBrief(s, m){
 }
 const memoInputs = ()=>({pw:$("mPw").value.trim(), contact:$("mContact").value.trim(), park:$("mPark").value.trim(), ctrl:$("mCtrl").value.trim(), note:$("mNote").value.trim()});
 function saveMemo(){
-  const s = memoSite; if (!s) return;
-  const all = memoAll(), v = id=>$(id).value.trim(), now = Date.now();
-  const b = {pw:v("mPw"), contact:v("mContact"), park:v("mPark")}, u = {ctrl:v("mCtrl"), note:v("mNote")};
-  const has = o=>Object.values(o).some(Boolean);
-  if (has(b)) all.b[buldKey(s)] = {...b, at:now}; else delete all.b[buldKey(s)];
-  if (has(u)) all.u[s.elevNo] = {...u, at:now}; else delete all.u[s.elevNo];
-  try { localStorage.setItem(MEMO_KEY, JSON.stringify(all)); }
-  catch(e){ toast("메모를 저장하지 못했습니다: 기기 저장 공간을 확인해 주세요."); return; }
-  try { navigator.storage?.persist?.(); } catch(e){}                 // 브라우저가 저장소를 임의로 비우지 않도록 요청
-  $("memoSheet").hidden = true; memoSite = null; render(); toast("메모를 저장했습니다.");
+  const s = memoSite; if (!s || !memoOpen) return;
+  const all = memoAll(), now = Date.now(), team = memoTeam(), inp = memoInputs();
+  for (const k of ["b","u"]){
+    const key = memoKeyOf(k, s), v = memoPick(k, inp), o = memoOpen[k];
+    if (memoSame(k, o.v, v)) continue;                         // 이 칸은 안 고침
+    if (!team){ if (memoFilled(v)) all[k][key] = {...v, at:now}; else delete all[k][key]; continue; }
+    if (!memoFilled(v)) all[k][key] = {del:1, dirty:1, base:o.base, at:now};
+    else all[k][key] = {...v, at:now, by: Team.me?.name || "", dirty:1, base:o.base};
+  }
+  if (!memoWrite(all)){ toast("메모를 저장하지 못했습니다: 기기 저장 공간을 확인해 주세요."); return; }
+  $("memoSheet").hidden = true; memoSite = memoOpen = null; render();
+  if (team){ memoSync(); toast(memoErr() || !memoSrv || navigator.onLine === false ? "이 기기에 저장했습니다. 연결되면 팀에 올라갑니다." : "메모를 저장했습니다. 팀원에게도 보입니다."); }
+  else toast("메모를 저장했습니다.");
 }
 function siteCard(c, opts={}){
   const s = siteOf(c.siteId);
@@ -1591,7 +1706,15 @@ $("memoSave").onclick = saveMemo;
 $("memoBrief").onclick = ()=>{ if (memoSite) copyBrief(memoSite, memoInputs()); };      // 저장 전 입력값 그대로
 $("memoShare").hidden = !navigator.share;
 $("memoShare").onclick = ()=>{ if (memoSite) navigator.share({text: briefText(memoSite, memoInputs())}).catch(()=>{}); };
-$("memoSheet").addEventListener("click", e=>{ if (e.target.id==="memoSheet" || e.target.id==="memoClose"){ $("memoSheet").hidden = true; memoSite = null; } });
+$("memoSheet").addEventListener("click", e=>{
+  const pv = e.target.closest("[data-prev]");
+  if (pv && memoSite){                                          // 바로 전 내용을 입력칸에 넣기만 한다 (저장을 눌러야 바뀜)
+    const k = pv.dataset.prev, p = memoAll()[k][memoKeyOf(k, memoSite)]?.prev || {};
+    (k==="b" ? [["mPw","pw"],["mContact","contact"],["mPark","park"]] : [["mCtrl","ctrl"],["mNote","note"]]).forEach(([id,f])=>$(id).value = p[f]||"");
+    toast("이전 내용을 넣었습니다. 저장을 눌러야 바뀝니다."); return;
+  }
+  if (e.target.id==="memoSheet" || e.target.id==="memoClose"){ $("memoSheet").hidden = true; memoSite = memoOpen = null; }
+});
 $("mapSheet").addEventListener("click", e=>{
   if (e.target.closest("[data-sheet-navi]") && sheetSite){ const g = geoOf(sheetSite); if (g) startKakaoNavi(buldName(sheetSite), g); $("mapSheet").hidden = true; return; }
   if (e.target.id==="mapSheet" || e.target.id==="mapClose" || e.target.closest(".map-app")) { $("mapSheet").hidden = true; $("mapCopy").textContent = "주소 복사"; }
@@ -1777,7 +1900,7 @@ if (!isThisMonth()) state.day = 1;
 const openInsp = ()=>{ if (new URLSearchParams(location.search).get("tab")==="insp") $("tab-insp")?.click(); };   // 알림을 눌러 열었을 때
 /* 팀 공용 검사이력으로 보완 필요 현장의 최종 결과를 확인 (보완검사 합격이면 목록에서 빠짐) */
 const afterLoad = ()=>{ openInsp(); if (window.Team?.user && Data===ApiSource) loadInspections().then(()=>{ if (state.tab!=="insp") render(); }); };
-if (window.Team) Team.boot().then(()=>{ Manual = Team.manualStore; load().then(afterLoad); });
+if (window.Team) Team.boot().then(()=>{ Manual = Team.manualStore; memoListen(); load().then(afterLoad); });
 else load().then(openInsp);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>

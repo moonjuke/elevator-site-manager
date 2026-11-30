@@ -39,6 +39,12 @@ service cloud.firestore {
       allow read, write: if isActive() && request.auth.uid == uid;
     }
 
+    // 현장 메모(출입 비밀번호·관리소장 연락처 등): 승인된 팀원만 읽고 고침. 문서는 memos/all 하나
+    match /memos/{doc} {
+      allow read: if isActive();
+      allow create, update: if isActive() && doc == 'all' && request.resource.data.keys().hasOnly(['b', 'u']);
+    }
+
     // 직접 완료 기록: 승인된 팀원이 자기 이름으로 기록, 지우기는 기록한 사람 또는 관리자
     match /manual/{id} {
       allow read: if isActive();
