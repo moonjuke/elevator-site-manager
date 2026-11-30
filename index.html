@@ -439,13 +439,21 @@ async function getMngr(cfg, no){
 }
 /* 조건부합격·불합격: 보완 기한 = 검사일 + FIX_MONTHS개월 */
 const FIX_MONTHS = 3;
+/* 가장 최근 검사 결과: 승강기 정보의 최종 결과와 검사이력 중 날짜가 늦은 것 (보완검사 합격이 뒤에 있으면 그걸로) */
+function latestResult(s){
+  let best = {date: parseYmd(s.lastInsp), res: String(s.lastResult||""), kind: s.lastKind||""};
+  let items = state.insp?.[s.id];
+  if (!items){ const c = readInspCache()[s.id]; items = (c?.items||[]).map(r=>({date:parseYmd(r.d), res:r.res, kind:r.kind})); }
+  items.forEach(it=>{ if (it.res && it.date && (!best.date || it.date >= best.date)) best = {date: it.date, res: String(it.res), kind: it.kind||""}; });
+  return best;
+}
 function riskOf(s){
-  const r = String(s.lastResult||"");
-  if (!/조건부|불합격/.test(r)) return null;
-  const d = parseYmd(s.lastInsp);
-  if (/불합격/.test(r)) return {fail:true, date:d, left:null};
+  const L = latestResult(s), r = L.res;
+  if (!/조건부|불합격/.test(r)) return null;                // 최종 결과가 합격이면 표시하지 않음
+  const d = L.date;
+  if (/불합격/.test(r)) return {fail:true, date:d, left:null, res:r, kind:L.kind};
   const due = d ? new Date(d.getFullYear(), d.getMonth()+FIX_MONTHS, d.getDate()) : null;
-  return {fail:false, date:d, due, left: due ? dday(due) : null};
+  return {fail:false, date:d, due, left: due ? dday(due) : null, res:r, kind:L.kind};
 }
 function riskBadge(s){
   const k = riskOf(s); if (!k) return "";
@@ -468,7 +476,7 @@ function riskBox(){
   const row = ({s,k})=>`<div class="risk-row">
       <span class="rn">${esc(s.name)}</span>
       <span class="rd">${k.fail ? "불합격" : k.left===null ? "조건부" : k.left>=0 ? `D-${k.left}` : `${-k.left}일 지남`}</span>
-      <span class="rs">${s.elevNo} · ${esc(s.lastKind||"")} ${s.lastInsp||""} ${esc(s.lastResult||"")}${k.due?` · 보완 기한 ${isoDay(k.due)}`:""}</span></div>`;
+      <span class="rs">${s.elevNo} · ${esc(k.kind||"")} ${k.date?isoDay(k.date):""} ${esc(k.res)}${k.due?` · 보완 기한 ${isoDay(k.due)}`:""}</span></div>`;
   return `<section class="risk-box"><div class="section-h"><h2>보완 필요 현장</h2><span>${list.length}곳</span></div>${list.map(row).join("")}</section>`;
 }
 function mngrInfo(s){
@@ -982,7 +990,9 @@ $("saveSettings").onclick = async ()=>{
 
 if (!isThisMonth()) state.day = 1;
 const openInsp = ()=>{ if (new URLSearchParams(location.search).get("tab")==="insp") $("tab-insp")?.click(); };   // 알림을 눌러 열었을 때
-if (window.Team) Team.boot().then(()=>{ Manual = Team.manualStore; load().then(openInsp); });
+/* 팀 공용 검사이력으로 보완 필요 현장의 최종 결과를 확인 (보완검사 합격이면 목록에서 빠짐) */
+const afterLoad = ()=>{ openInsp(); if (window.Team?.user && Data===ApiSource) loadInspections().then(()=>{ if (state.tab!=="insp") render(); }); };
+if (window.Team) Team.boot().then(()=>{ Manual = Team.manualStore; load().then(afterLoad); });
 else load().then(openInsp);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
