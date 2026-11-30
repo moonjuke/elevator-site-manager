@@ -1,5 +1,5 @@
 // 앱 화면을 캐시해 두어 오프라인에서도 열리게 한다. API 응답은 캐시하지 않는다.
-const CACHE = "elv-app-v4";
+const CACHE = "elv-app-v5";
 const ASSETS = ["./", "index.html", "manifest.webmanifest", "icon.svg", "team.js", "firebase-config.js"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))));
 self.addEventListener("activate", e => e.waitUntil(
@@ -7,7 +7,8 @@ self.addEventListener("activate", e => e.waitUntil(
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;            // API 호출은 그대로 통과
-  e.respondWith(fetch(e.request).then(r => {
+  // 새 버전이 바로 보이게: 브라우저 HTTP 캐시(깃허브 페이지 10분)를 건너뛰고 서버에 확인한다. 오프라인이면 저장본.
+  e.respondWith(fetch(e.request, { cache: "no-cache" }).then(r => {
     const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r;
   }).catch(() => caches.match(e.request)));
 });
