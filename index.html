@@ -133,6 +133,22 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .settings-actions button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
 .status{font-size:12.5px;margin:4px 0 0;white-space:pre-line}
 .status.err{color:var(--risk)} .status.ok{color:var(--done)}
+.gated{display:none!important}
+.gate{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 18px;display:flex;flex-direction:column;gap:12px;text-align:center}
+.gate h2{margin:0;font-size:17px}
+.gate p{margin:0;color:var(--muted);font-size:13.5px}
+.gate button{border:1px solid var(--accent);background:var(--accent);color:var(--surface);border-radius:10px;padding:12px;font-weight:700;font-size:15px}
+.gate button.ghost{background:var(--bg);color:var(--fg);border-color:var(--line)}
+.who{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.who button{border:0;background:none;color:var(--accent);font-size:12px;font-weight:600;padding:0}
+#members{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+#members h3{font-size:14px;margin:8px 0 2px}
+.member{display:flex;align-items:center;gap:8px;font-size:13px;border-top:1px solid var(--line);padding-top:8px}
+.member .nm{flex:1;min-width:0}
+.member small{display:block;color:var(--muted);overflow-wrap:anywhere}
+.member button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 10px;font-size:12.5px;font-weight:600}
+.member button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:calc(100% - 32px);background:var(--fg);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:13px;z-index:20}
 .foot{font-size:12px;color:var(--muted);line-height:1.6;border-top:1px solid var(--line);padding-top:12px}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
@@ -152,7 +168,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     <h2>승강기정보센터 연결</h2>
     <label for="svcKey">공공데이터포털 인증키 (일반 인증키)</label>
     <input id="svcKey" type="password" autocomplete="off" spellcheck="false" placeholder="data.go.kr 마이페이지의 인증키">
-    <p class="hint">인증키는 이 기기 브라우저에만 저장되고, 페이지 코드나 다른 사람에게는 전달되지 않습니다.</p>
+    <p class="hint" id="keyHint">인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다.</p>
     <label for="elevNos">내 현장 승강기고유번호 (한 줄에 하나)</label>
     <textarea id="elevNos" rows="5" spellcheck="false" placeholder="1805075&#10;1805076"></textarea>
     <label for="proxyUrl">중계 서버 주소 (선택)</label>
@@ -163,6 +179,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       <button id="closeSettings">닫기</button>
     </div>
     <p class="status" id="connStatus" role="status"></p>
+    <div id="members"></div>
   </section>
 
   <section class="summary" aria-label="이번 달 요약">
@@ -190,6 +207,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   </nav>
 
   <main id="view"></main>
+  <div class="toast" id="toast" role="status" hidden></div>
 
   <p class="foot">
     점검 결과 표기: A 양호 · B 주의관찰 · C 긴급수리. 승강기 자체점검은 월 1회 이상 해야 하므로, 이달 말일까지 점검 기록이 없는 현장을 "남은 현장"으로 봅니다.
@@ -197,6 +215,12 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   </p>
 </div>
 
+<script src="firebase-config.js"></script>
+<script>
+  if (window.FIREBASE_CONFIG) ["app","auth","firestore"].forEach(m=>
+    document.write(`<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-${m}-compat.js"><\/script>`));
+</script>
+<script src="team.js"></script>
 <script>
 /* ================================================================
    데이터 소스 (API 연동 지점)
@@ -264,7 +288,12 @@ const SampleSource = {
 };
 /* ---------- 실제 API (설정 화면에서 인증키·승강기번호를 넣으면 사용) ---------- */
 const CFG_KEY = "elv-settings";
-function loadCfg(){ try{ return JSON.parse(localStorage.getItem(CFG_KEY)||"{}"); }catch(e){ return {}; } }
+function loadCfg(){
+  let c = {}; try{ c = JSON.parse(localStorage.getItem(CFG_KEY)||"{}"); }catch(e){}
+  // 팀 로그인 중이면 관리자가 저장한 공용 설정(인증키·현장 목록)을 쓴다
+  if (window.TEAM_CFG) c = {...c, key: TEAM_CFG.key||"", nos: TEAM_CFG.nos||[], proxy: TEAM_CFG.proxy || c.proxy || "", sample:false};
+  return c;
+}
 function saveCfg(c){ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); return true; }catch(e){ return false; } }
 
 function parseDate(s){
@@ -369,7 +398,7 @@ function siteCard(c, opts={}){
   else if (isThisMonth() && c.date < TODAY) badge = `<span class="badge r">예정일 지남</span>`;
   else badge = `<span class="badge t">예정 ${fmtDate(c.date)}</span>`;
   const rc = /C|긴급/.test(c.result||"") ? "c" : /B|주의/.test(c.result||"") ? "b" : "a";
-  const res = c.manual ? `<span>정보센터 기록 없음</span>` : c.done ? `<span>결과 <b class="result-${rc}">${c.result||"-"}</b></span>${c.inspector?`<span>점검자 ${c.inspector}</span>`:""}` : "";
+  const res = c.manual ? `<span>정보센터 기록 없음</span>${c.manualBy?`<span>표시한 사람 ${c.manualBy}</span>`:""}` : c.done ? `<span>결과 <b class="result-${rc}">${c.result||"-"}</b></span>${c.inspector?`<span>점검자 ${c.inspector}</span>`:""}` : "";
   return `<article class="site">
     <div class="name">${s.name}</div>${badge}
     <div class="meta"><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${expireBadge(s)}</div>
@@ -466,8 +495,10 @@ function loadManual(){
 }
 const isoDay = d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 /* 직접 완료 표시를 점검 기록 위에 덮어쓴다. 원래 값은 보관해 두고 취소하면 되돌린다. */
-function applyManual(c, dayStr){
+function applyManual(c, entry){
+  const dayStr = entry && entry.date;
   const d = dayStr ? new Date(dayStr+"T00:00:00") : new Date(TODAY);
+  c.manualBy = (entry && entry.name) || "";
   c.orig = {date:c.date, result:c.result, inspector:c.inspector};
   c.done = true; c.manual = true; c.manualDate = d;
   c.date = (d.getFullYear()===state.y && d.getMonth()===state.m) ? d : null;  // 그 달 날짜일 때만 달력에 표시
@@ -478,6 +509,13 @@ function undoManual(c){
   c.done = false; c.manual = false; delete c.orig;
 }
 function saveManual(o){ try{ localStorage.setItem(LS_KEY, JSON.stringify(o)); }catch(e){} }
+/* 직접 완료 저장소: 로그인 안 하면 이 기기, 팀 로그인하면 Firebase (team.js) */
+const LocalManual = {
+  async list(k){ return Object.fromEntries(Object.entries(loadManual()[k]||{}).map(([id,d])=>[id,{date:d}])); },
+  async set(k,id,date){ const all = loadManual(); all[k] = {...(all[k]||{}), [id]:date}; saveManual(all); return {date}; },
+  async remove(k,id){ const all = loadManual(); if (all[k]) { delete all[k][id]; saveManual(all); } }
+};
+let Manual = LocalManual;
 
 function explain(e){
   const m = String(e.message||e);
@@ -509,8 +547,10 @@ async function load(){
     st.className = "status err";
     fillSettings(); $("settings").hidden = false;
   }
-  const manual = loadManual()[ym(state.y,state.m)] || {};
-  state.checks.forEach(c=>{ if(!c.done && c.siteId in manual) applyManual(c, manual[c.siteId]); });
+  let manual = {};
+  try { manual = await Manual.list(ym(state.y,state.m)); }
+  catch(e){ toast("직접 완료 기록을 불러오지 못했습니다: "+(e.message||e)); }
+  state.checks.forEach(c=>{ if(!c.done && String(c.siteId) in manual) applyManual(c, manual[String(c.siteId)]); });
   if (state.day > daysIn(state.y,state.m)) state.day = 1;
   render();
 }
@@ -521,7 +561,7 @@ document.querySelector(".tabs").addEventListener("click", e=>{
   const b = e.target.closest("button[data-tab]"); if(!b) return;
   state.tab = b.dataset.tab; render();
 });
-$("view").addEventListener("click", e=>{
+$("view").addEventListener("click", async e=>{
   const dayBtn = e.target.closest("[data-day]");
   if (dayBtn){
     state.day = +dayBtn.dataset.day;
@@ -545,14 +585,14 @@ $("view").addEventListener("click", e=>{
     const v = document.getElementById("pick-"+s.id).value;
     const d = v && new Date(v+"T00:00:00");
     if (!d || d.getFullYear()!==state.y || d.getMonth()!==state.m){ document.getElementById("pick-"+s.id).focus(); return; }
-    const all = loadManual(), k = ym(state.y,state.m);
-    all[k] = {...(all[k]||{}), [s.id]: v}; saveManual(all);
-    applyManual(state.checks.find(c=>c.siteId===s.id), v);
+    act.disabled = true;
+    try { const entry = await Manual.set(ym(state.y,state.m), s.id, v); applyManual(state.checks.find(c=>c.siteId===s.id), entry); }
+    catch(e){ toast("저장하지 못했습니다: "+(e.message||e)); }
     render();
   } else if (act.dataset.act==="undo"){
-    const all = loadManual(), k = ym(state.y,state.m);
-    if (all[k]) { delete all[k][s.id]; saveManual(all); }
-    undoManual(state.checks.find(c=>c.siteId===s.id));
+    act.disabled = true;
+    try { await Manual.remove(ym(state.y,state.m), s.id); undoManual(state.checks.find(c=>c.siteId===s.id)); }
+    catch(e){ toast("취소하지 못했습니다. 표시한 사람이나 관리자만 취소할 수 있습니다."); }
     render();
   } else if (act.dataset.act==="nav"){
     act.textContent = s.addr; act.disabled = true;
@@ -562,7 +602,14 @@ $("view").addEventListener("click", e=>{
 function fillSettings(){
   const c = loadCfg();
   $("svcKey").value = c.key || ""; $("elevNos").value = (c.nos||[]).join("\n"); $("proxyUrl").value = c.proxy || "";
+  const team = !!window.Team?.user, ro = team && !Team.isAdmin;
+  ["svcKey","elevNos","proxyUrl","saveSettings","useSample"].forEach(id=>$(id).disabled = ro);
+  $("keyHint").textContent = !team ? "인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다."
+    : ro ? "팀 공용 설정입니다. 관리자만 바꿀 수 있습니다."
+    : "팀 공용 설정입니다. 저장하면 승인된 팀원 모두가 이 인증키와 현장 목록을 씁니다.";
+  if (team && Team.isAdmin) Team.renderMembers($("members")); else $("members").innerHTML = "";
 }
+function toast(msg){ const el = $("toast"); el.textContent = msg; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(()=>el.hidden=true, 4000); }
 $("openSettings").onclick = ()=>{ fillSettings(); $("settings").hidden = !$("settings").hidden; };
 $("closeSettings").onclick = ()=>{ $("settings").hidden = true; };
 $("useSample").onclick = ()=>{ const c = loadCfg(); c.sample = true; saveCfg(c); $("connStatus").textContent = "샘플 데이터로 보고 있습니다."; $("connStatus").className="status"; load(); };
@@ -571,7 +618,11 @@ $("saveSettings").onclick = async ()=>{
   const nos = [...new Set($("elevNos").value.split(/[\s,]+/).map(s=>s.replace(/[^0-9]/g,"")).filter(Boolean))];
   const st = $("connStatus");
   if ((!key && !$("proxyUrl").value.trim()) || !nos.length){ st.textContent = "인증키(또는 중계 서버 주소)와 승강기고유번호를 하나 이상 넣어 주세요."; st.className="status err"; return; }
-  const ok = saveCfg({key, nos, proxy: $("proxyUrl").value.trim(), sample:false});
+  let ok = saveCfg({key, nos, proxy: $("proxyUrl").value.trim(), sample:false});
+  if (window.Team?.user && Team.isAdmin){
+    try { await Team.saveSettings({key, nos, proxy: $("proxyUrl").value.trim()}); ok = true; }
+    catch(e){ st.textContent = "팀 설정을 저장하지 못했습니다: "+(e.message||e); st.className="status err"; return; }
+  }
   st.textContent = ok ? `승강기 ${nos.length}대 조회 중…` : "이 브라우저는 설정을 저장할 수 없습니다(사생활 보호 모드 등).";
   st.className = "status";
   if (!ok) return;
@@ -580,7 +631,8 @@ $("saveSettings").onclick = async ()=>{
 };
 
 if (!isThisMonth()) state.day = 1;
-load();
+if (window.Team) Team.boot().then(()=>{ Manual = Team.manualStore; load(); });
+else load();
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>

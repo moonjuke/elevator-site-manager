@@ -14,7 +14,17 @@
 ## 구성
 - `index.html` — 앱 전체(화면, 샘플 데이터, API 연동). 설정 화면에서 승강기고유번호와 인증키 또는 중계 서버 주소를 넣습니다. 설정은 그 기기의 브라우저에만 저장됩니다.
 - `manifest.webmanifest`, `sw.js`, `icon.svg` — 휴대폰 홈 화면에 앱처럼 추가하기 위한 파일
+- `team.js`, `firebase-config.js`, `firestore.rules` — 팀 로그인(선택)
 - `worker/` — Cloudflare Worker 중계 서버. 인증키를 서버에 보관하고, 브라우저 CORS 제한을 피합니다.
+
+## 팀 로그인 (구글 로그인, Firebase)
+`firebase-config.js`가 `null`이면 로그인 없이 기기별로 저장합니다. Firebase 웹앱 설정값을 넣으면:
+- 구글 계정으로 로그인, **처음 로그인한 사람이 관리자**
+- 다른 사람은 로그인하면 승인 대기 → 관리자가 설정 화면의 "팀원 관리"에서 승인
+- 관리자가 저장한 인증키·현장 목록을 팀원이 함께 씀 (Firestore `settings/app`)
+- 직접 완료 표시는 누가 했는지 함께 기록되고 팀원 모두에게 보임 (Firestore `manual`)
+
+Firebase 콘솔에서 할 일: Authentication에서 Google 로그인 사용, 승인된 도메인에 `moonjuke.github.io` 추가, Firestore 생성 후 `firestore.rules` 내용을 규칙 탭에 게시.
 
 ## 중계 서버 올리기 (Cloudflare Workers, 무료)
 ```sh

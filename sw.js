@@ -1,6 +1,6 @@
 // 앱 화면을 캐시해 두어 오프라인에서도 열리게 한다. API 응답은 캐시하지 않는다.
-const CACHE = "elv-app-v1";
-const ASSETS = ["./", "index.html", "manifest.webmanifest", "icon.svg"];
+const CACHE = "elv-app-v2";
+const ASSETS = ["./", "index.html", "manifest.webmanifest", "icon.svg", "team.js", "firebase-config.js"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))));
 self.addEventListener("activate", e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))));
