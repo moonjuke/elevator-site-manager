@@ -847,7 +847,7 @@ function applyTeams(){
     .map(t=>`<button class="rchip" data-team="${esc(t.name)}" aria-pressed="${t.name===state.team}">${esc(t.label)} <span class="num">${t.n}</span></button>`).join("");
   tp.innerHTML = TEAM_CHIPS;
 }
-let TEAM_CHIPS = "";                                      // 정기검사 탭 지역 줄 위에도 같은 팀 버튼을 한 번 더 보여 준다
+let TEAM_CHIPS = "";                                      // 정기검사 탭에도 같은 팀 버튼을 보여 준다 (지역 버튼 대신)
 const isThisMonth = ()=>state.y===TODAY.getFullYear() && state.m===TODAY.getMonth();
 
 function expireBadge(s){
@@ -1005,7 +1005,6 @@ function renderDay(){
 }
 
 /* ---------- 정기검사: 검사 유효기간 만료일 + 공단 검사 접수(검사예정일) ---------- */
-const REGION_PIN = ["영종구","서해구","검단구","김포시"];          // 자주 보는 지역 (사용자 요청)
 function regionOf(addr){
   const tk = String(addr||"").split(/\s+/);
   return tk.slice(1).find(w=>/(구|시|군)$/.test(w)) || tk[0] || "기타";
@@ -1064,10 +1063,8 @@ function inspEvents(sites){
   return ev;
 }
 function renderInsp(){
-  // 팀을 골랐으면 그 팀에 있는 지역만
-  const regions = [...new Set([...REGION_PIN.filter(r=>!state.team || V.sites.some(s=>regionOf(s.addr)===r)), ...V.sites.map(s=>regionOf(s.addr))])];
-  const f = regions.includes(state.region) ? state.region : "전체";
-  const sites = V.sites.filter(s=>f==="전체" || regionOf(s.addr)===f);
+  // 지역 버튼 대신 팀 버튼으로 거른다 (사용자 요청). 맨 위 팀 버튼과 같은 상태를 쓴다
+  const sites = V.sites;
   const ev = inspEvents(sites);
   const first = new Date(state.y,state.m,1).getDay(), dim = daysIn(state.y,state.m);
   let cells = "", mInsp = 0, mExp = 0;
@@ -1097,7 +1094,6 @@ function renderInsp(){
     .sort((a,b)=>a.exp-b.exp);
   $("view").innerHTML = `
     ${TEAM_CHIPS ? `<div class="chips-row" role="group" aria-label="팀">${TEAM_CHIPS}</div>` : ""}
-    <div class="chips-row" role="group" aria-label="지역">${["전체",...regions].map(r=>`<button class="rchip" data-region="${r}" aria-pressed="${r===f}">${r} <span class="num">${r==="전체"?V.sites.length:V.sites.filter(s=>regionOf(s.addr)===r).length}</span></button>`).join("")}</div>
     ${state.inspNote?`<p class="note">${state.inspNote}</p>`:""}
     <div class="cal">
       <div class="insp-sum">검사일정관리 · ${state.y}년 ${state.m+1}월 <span>검사 ${mInsp} · 만료 ${mExp}</span></div>
@@ -1386,8 +1382,6 @@ $("view").addEventListener("click", async e=>{
   if (kn){ const g = todoGroups().find(x=>x.key===kn.dataset.knavi); if (g?.geo) startKakaoNavi(g.name, g.geo); return; }
   const tc = e.target.closest("[data-team]");               // 정기검사 탭의 팀 버튼 (맨 위 팀 버튼과 같음)
   if (tc){ pickTeam(tc.dataset.team); return; }
-  const rc = e.target.closest("[data-region]");
-  if (rc){ state.region = rc.dataset.region; render(); return; }
   const dayBtn = e.target.closest("[data-day]");
   if (dayBtn){
     state.day = +dayBtn.dataset.day;
