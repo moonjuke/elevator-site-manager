@@ -83,6 +83,13 @@
     window.TEAM_CFG = data;
   };
 
+  // 매일 새벽·낮에 GitHub Actions가 미리 조회해 둔 기록 (cache/{yyyymm}, cache/sites)
+  T.readShared = async ym => {
+    const [c, s] = await Promise.all([db.doc("cache/" + ym).get(), db.doc("cache/sites").get()]);
+    const cd = c.exists ? c.data() : {}, sd = s.exists ? s.data() : {};
+    return { at: cd.at?.toMillis?.() || 0, checks: cd.checks || {}, siteAt: sd.at?.toMillis?.() || 0, sites: sd.sites || {} };
+  };
+
   T.manualStore = {
     async list(k){
       const q = await db.collection("manual").where("ym", "==", k).get();
