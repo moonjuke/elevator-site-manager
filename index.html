@@ -843,9 +843,11 @@ function applyTeams(){
   // 한 팀에만 현장이 있어도 팀 버튼은 보인다 (빈 팀은 0)
   const tp = $("teamPick");
   tp.hidden = !show;
-  tp.innerHTML = !show ? "" : [{name:"", label:"전체", n: state.sites.length}, ...gs.map(g=>({name:g.name, label:g.name, n:g.nos.length}))]
+  TEAM_CHIPS = !show ? "" : [{name:"", label:"전체", n: state.sites.length}, ...gs.map(g=>({name:g.name, label:g.name, n:g.nos.length}))]
     .map(t=>`<button class="rchip" data-team="${esc(t.name)}" aria-pressed="${t.name===state.team}">${esc(t.label)} <span class="num">${t.n}</span></button>`).join("");
+  tp.innerHTML = TEAM_CHIPS;
 }
+let TEAM_CHIPS = "";                                      // 정기검사 탭 지역 줄 위에도 같은 팀 버튼을 한 번 더 보여 준다
 const isThisMonth = ()=>state.y===TODAY.getFullYear() && state.m===TODAY.getMonth();
 
 function expireBadge(s){
@@ -1094,6 +1096,7 @@ function renderInsp(){
   const soon = sites.map(s=>({s, exp:parseYmd(s.expire)})).filter(x=>x.exp && dday(x.exp)>=0 && dday(x.exp)<=60 && !(state.insp?.[x.s.id]||[]).some(it=>it.date>=TODAY))
     .sort((a,b)=>a.exp-b.exp);
   $("view").innerHTML = `
+    ${TEAM_CHIPS ? `<div class="chips-row" role="group" aria-label="팀">${TEAM_CHIPS}</div>` : ""}
     <div class="chips-row" role="group" aria-label="지역">${["전체",...regions].map(r=>`<button class="rchip" data-region="${r}" aria-pressed="${r===f}">${r} <span class="num">${r==="전체"?V.sites.length:V.sites.filter(s=>regionOf(s.addr)===r).length}</span></button>`).join("")}</div>
     ${state.inspNote?`<p class="note">${state.inspNote}</p>`:""}
     <div class="cal">
@@ -1381,6 +1384,8 @@ $("view").addEventListener("click", async e=>{
   if (rd){ state.radius = +rd.dataset.radius; render(); return; }
   const kn = e.target.closest("[data-knavi]");
   if (kn){ const g = todoGroups().find(x=>x.key===kn.dataset.knavi); if (g?.geo) startKakaoNavi(g.name, g.geo); return; }
+  const tc = e.target.closest("[data-team]");               // 정기검사 탭의 팀 버튼 (맨 위 팀 버튼과 같음)
+  if (tc){ pickTeam(tc.dataset.team); return; }
   const rc = e.target.closest("[data-region]");
   if (rc){ state.region = rc.dataset.region; render(); return; }
   const dayBtn = e.target.closest("[data-day]");
@@ -1517,10 +1522,12 @@ $("screenPick").addEventListener("click", e=>{
   const b = e.target.closest("[data-screen-pick]"); if (!b || !window.screenMode) return;
   screenMode.set(b.dataset.screenPick); paintScreenPick(); render();
 });
-$("teamPick").addEventListener("click", e=>{
-  const b = e.target.closest("[data-team]"); if (!b) return;
-  state.team = b.dataset.team; try { localStorage.setItem(TEAM_VIEW_KEY, state.team); } catch(_){}
+function pickTeam(name){
+  state.team = name; try { localStorage.setItem(TEAM_VIEW_KEY, state.team); } catch(_){}
   render();
+}
+$("teamPick").addEventListener("click", e=>{
+  const b = e.target.closest("[data-team]"); if (b) pickTeam(b.dataset.team);
 });
 window.onLayoutChange = ()=>{ if (state.sites.length) render(); };      // 폴드를 펴고 접을 때 다시 그림
 paintScreenPick();
