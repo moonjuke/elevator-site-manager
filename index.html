@@ -296,7 +296,8 @@ html[data-layout="iphone"] .kmap{height:50vh}
     <input id="svcKey" type="password" autocomplete="off" spellcheck="false" placeholder="data.go.kr 마이페이지의 인증키">
     <p class="hint" id="keyHint">인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다.</p>
     <label for="elevNos">내 현장 승강기고유번호 (한 줄에 하나)</label>
-    <textarea id="elevNos" rows="5" spellcheck="false" placeholder="1805075&#10;1805076"></textarea>
+    <textarea id="elevNos" rows="8" spellcheck="false" placeholder="1805075&#10;1805076"></textarea>
+    <p class="hint">줄 맨 앞의 번호만 읽습니다. 번호 뒤의 현장명·호기는 불러온 뒤 자동으로 붙는 표시라 지우거나 고쳐도 됩니다.</p>
     <div class="finder">
       <label for="findNo">번호로 건물 승강기 찾기</label>
       <div class="finder-row"><input id="findNo" inputmode="numeric" placeholder="승강기고유번호 하나 (예: 2028966)"><button id="findBtn">찾기</button></div>
@@ -1282,7 +1283,7 @@ paintScreenPick();
 /* 설정 화면 */
 function fillSettings(){
   const c = loadCfg();
-  $("svcKey").value = c.key || ""; $("elevNos").value = (c.nos||[]).join("\n"); $("proxyUrl").value = c.proxy || "";
+  $("svcKey").value = c.key || ""; $("elevNos").value = nosText(c.nos||[]); $("proxyUrl").value = c.proxy || "";
   const team = !!window.Team?.user, ro = team && !Team.isAdmin;
   ["svcKey","elevNos","findNo","findBtn","proxyUrl","saveSettings","useSample"].forEach(id=>$(id).disabled = ro);
   $("keyHint").textContent = !team ? "인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다."
@@ -1315,7 +1316,23 @@ async function findBuilding(no){
   all = [...new Map(all.map(x=>[String(x.elevatorNo), x])).values()].sort((a,b)=>(+a.elvtrAsignNo||0)-(+b.elvtrAsignNo||0));
   return {bld: it, list: all};
 }
-function currentNos(){ return $("elevNos").value.split(/[\s,]+/).map(s=>s.replace(/[^0-9]/g,"")).filter(Boolean); }
+/* 번호 목록 칸: 줄마다 맨 앞의 번호만 읽는다 (뒤에 붙은 현장명·호기는 보기용). 앞에 번호가 없으면 그 줄의 첫 긴 번호 */
+function parseNos(text){
+  const out = [];
+  String(text||"").split(/\n/).forEach(line=>{
+    const head = (line.match(/^[\s\d,]*/)||[""])[0];
+    const found = head.match(/\d{5,}/g) || (line.match(/\d{6,}/)||[]).slice(0,1);
+    found.forEach(n=>out.push(n));
+  });
+  return [...new Set(out)];
+}
+const nameHint = {};                                       // 건물 찾기에서 본 이름 (아직 불러오기 전)
+function siteLabel(no){
+  const s = state.sites.find(x=>String(x.elevNo)===no) || jget(SITE_KEY)[no]?.site;
+  return s?.name && !/^승강기 \d+$/.test(s.name) ? s.name : (nameHint[no] || "");
+}
+const nosText = nos => nos.map(n=>{ n = String(n); const l = siteLabel(n); return l ? `${n}  ${l}` : n; }).join("\n");
+function currentNos(){ return parseNos($("elevNos").value); }
 $("findBtn").onclick = async ()=>{
   const no = $("findNo").value.replace(/[^0-9]/g,""), out = $("findOut");
   if (!no){ out.innerHTML = `<p class="hint">승강기고유번호를 넣어 주세요.</p>`; return; }
@@ -1325,14 +1342,14 @@ $("findBtn").onclick = async ()=>{
     out.innerHTML = `<div class="found">
       <div class="bld">${esc(bld.buldNm)} · ${list.length}대<small>${esc([bld.address1, bld.address2].filter(Boolean).join(" "))}</small></div>
       <label class="check all"><input type="checkbox" id="findAll"> 전체 선택</label>
-      ${list.map(x=>{ const n = String(x.elevatorNo), on = have.has(n);
+      ${list.map(x=>{ const n = String(x.elevatorNo), on = have.has(n); nameHint[n] = `${x.buldNm||bld.buldNm||""}${x.elvtrAsignNo?` ${x.elvtrAsignNo}호기`:""}`.trim();
         return `<label class="check"><input type="checkbox" class="fpick" value="${n}" ${on?"checked disabled":""}> ${esc(x.elvtrAsignNo||"?")}호기 <small>${n} · ${esc(x.elvtrKindNm||"")}${on?" · 등록됨":""}</small></label>`; }).join("")}
       <button id="findAdd" class="primary">선택한 호기 넣기</button></div>`;
     $("findAll").onchange = e=>document.querySelectorAll(".fpick:not(:disabled)").forEach(c=>c.checked = e.target.checked);
     $("findAdd").onclick = ()=>{
       const pick = [...document.querySelectorAll(".fpick:checked:not(:disabled)")].map(c=>c.value);
       if (!pick.length){ toast("넣을 호기를 골라 주세요."); return; }
-      $("elevNos").value = [...new Set([...currentNos(), ...pick])].join("\n");
+      $("elevNos").value = nosText([...new Set([...currentNos(), ...pick])]);
       out.innerHTML = `<p class="hint">${pick.length}대를 목록에 넣었습니다. 아래 '저장하고 불러오기'를 누르면 반영됩니다.</p>`;
       $("findNo").value = "";
     };
@@ -1345,7 +1362,7 @@ $("closeSettings").onclick = ()=>{ $("settings").hidden = true; };
 $("useSample").onclick = ()=>{ const c = loadCfg(); c.sample = true; saveCfg(c); $("connStatus").textContent = "샘플 데이터로 보고 있습니다."; $("connStatus").className="status"; load(); };
 $("saveSettings").onclick = async ()=>{
   const key = $("svcKey").value.trim();
-  const nos = [...new Set($("elevNos").value.split(/[\s,]+/).map(s=>s.replace(/[^0-9]/g,"")).filter(Boolean))];
+  const nos = currentNos();
   const st = $("connStatus");
   if ((!key && !$("proxyUrl").value.trim()) || !nos.length){ st.textContent = "인증키(또는 중계 서버 주소)와 승강기고유번호를 하나 이상 넣어 주세요."; st.className="status err"; return; }
   let ok = saveCfg({key, nos, proxy: $("proxyUrl").value.trim(), sample:false});
@@ -1358,7 +1375,7 @@ $("saveSettings").onclick = async ()=>{
   st.className = "status";
   if (!ok) return;
   await load();
-  if (Data===ApiSource){ st.textContent = `승강기 ${state.sites.length}대를 불러왔습니다.`; st.className = "status ok"; }
+  if (Data===ApiSource){ st.textContent = `승강기 ${state.sites.length}대를 불러왔습니다.`; st.className = "status ok"; $("elevNos").value = nosText(nos); }
 };
 
 if (!isThisMonth()) state.day = 1;
