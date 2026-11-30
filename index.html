@@ -153,6 +153,20 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .risk-box:not(.folded) .rtop{display:none}
 .risk-box.folded .risk-rows{display:none}
 .risk-rows{margin-top:6px}
+/* 목록 접기: 펼치면 지금 카드, 접으면 건물별 한 줄에 호기만 */
+.chev{flex:none;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin:0 4px 4px 1px;transition:transform .15s}
+.fold-h{width:100%;margin-inline:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;justify-content:flex-start;align-items:center;gap:8px;padding:4px 2px}
+.fold-h .chev{color:var(--muted)}
+.fold-h[aria-expanded="false"] .chev{transform:rotate(-45deg);margin-bottom:0}
+.fold-h .sub{margin-left:auto}
+.list.cmp,html[data-layout] .list.cmp{display:flex;flex-direction:column;align-items:stretch;gap:0;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:2px 12px}
+.cmp-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:9px 0;border-top:1px solid var(--line)}
+.cmp-row:first-child{border-top:0}
+.cmp-n{font-weight:600;min-width:0;flex:1 1 auto}
+.cmp-u{display:flex;flex-wrap:wrap;gap:5px}
+.cmp-u .chip{border:0;font-size:calc(12.5px * var(--fs,1));padding:3px 9px;border-radius:7px;cursor:pointer}
+.chip.n{background:var(--bg);color:var(--fg);box-shadow:inset 0 0 0 1px var(--line)}
+.site.flash{outline:2px solid var(--accent);outline-offset:1px}
 .risk-row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;border-top:1px solid color-mix(in srgb,var(--risk) 25%,transparent);padding:8px 0}
 .risk-row:first-of-type{border-top:0}
 .risk-row .rn{font-weight:600}
@@ -241,23 +255,23 @@ html[data-layout="pc"] body{-webkit-font-smoothing:auto;text-rendering:optimizeL
 html[data-layout="pc"] .app{max-width:1280px;padding-inline:24px}
 html[data-layout="pc"] .list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
 html[data-layout="pc"] .list > .empty,html[data-layout="pc"] .list > .section-h,html[data-layout="pc"] .list > .list{grid-column:1/-1}
-html[data-layout="pc"] #view.month,html[data-layout="pc"] #view.left.map{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:10px 20px;align-items:start}
-html[data-layout="pc"] #view.month > *,html[data-layout="pc"] #view.left.map > *{grid-column:1/-1}
-html[data-layout="pc"] #view.month > .cal{grid-column:1}
-html[data-layout="pc"] #view.month > .pane,html[data-layout="pc"] #view.left.map > .pane{grid-column:2}
-html[data-layout="pc"] #view.month .list,html[data-layout="pc"] #view.left.map .list{grid-template-columns:minmax(0,1fr)}
-html[data-layout="pc"] #view.left.map > .kmap{grid-column:1;height:calc(100vh - 140px);position:sticky;top:12px;margin:0}
+html[data-layout="pc"] #view.tab-month,html[data-layout="pc"] #view.tab-left.map{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:10px 20px;align-items:start}
+html[data-layout="pc"] #view.tab-month > *,html[data-layout="pc"] #view.tab-left.map > *{grid-column:1/-1}
+html[data-layout="pc"] #view.tab-month > .cal{grid-column:1}
+html[data-layout="pc"] #view.tab-month > .pane,html[data-layout="pc"] #view.tab-left.map > .pane{grid-column:2}
+html[data-layout="pc"] #view.tab-month .list,html[data-layout="pc"] #view.tab-left.map .list{grid-template-columns:minmax(0,1fr)}
+html[data-layout="pc"] #view.tab-left.map > .kmap{grid-column:1;height:calc(100vh - 140px);position:sticky;top:12px;margin:0}
 html[data-layout="pc"] .day{min-height:84px}
 html[data-layout="pc"] .sheet{max-width:640px;border-radius:16px;margin-bottom:5vh}
 html[data-layout="pc"] .settings{max-width:760px;width:100%;align-self:center}
 html[data-layout="wide"] .app{max-width:1100px}
 html[data-layout="wide"] .list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 html[data-layout="wide"] .list > .empty,html[data-layout="wide"] .list > .section-h,html[data-layout="wide"] .list > .list{grid-column:1/-1}
-html[data-layout="wide"] #view.month{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:10px 16px;align-items:start}
-html[data-layout="wide"] #view.month > *{grid-column:1/-1}
-html[data-layout="wide"] #view.month > .cal{grid-column:1}
-html[data-layout="wide"] #view.month > .pane{grid-column:2}
-html[data-layout="wide"] #view.month .list{grid-template-columns:minmax(0,1fr)}
+html[data-layout="wide"] #view.tab-month{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:10px 16px;align-items:start}
+html[data-layout="wide"] #view.tab-month > *{grid-column:1/-1}
+html[data-layout="wide"] #view.tab-month > .cal{grid-column:1}
+html[data-layout="wide"] #view.tab-month > .pane{grid-column:2}
+html[data-layout="wide"] #view.tab-month .list{grid-template-columns:minmax(0,1fr)}
 html[data-layout="wide"] .day{min-height:72px}
 html[data-layout="wide"] .kmap{height:62vh}
 html[data-layout="wide"] .sheet{max-width:640px}
@@ -618,6 +632,37 @@ function riskBox(){
 /* 보완 필요 현장 접기: 이 기기에만 기억 */
 const RISK_FOLD_KEY = "elv-riskfold";
 function riskFolded(){ try { return localStorage.getItem(RISK_FOLD_KEY)==="1"; } catch(_){ return false; } }
+/* 탭마다 현장 목록 접기(구역별, 이 기기에만 기억). 접으면 건물별 한 줄에 호기만, 호기를 누르면 펼쳐서 그 현장 카드로 */
+const FOLD_KEY = "elv-fold";
+let folds = (()=>{ try { return JSON.parse(localStorage.getItem(FOLD_KEY)||"{}") || {}; } catch(_){ return {}; } })();
+const isFold = k => !!folds[k];
+function setFold(k, v){ if (v) folds[k] = 1; else delete folds[k]; try { localStorage.setItem(FOLD_KEY, JSON.stringify(folds)); } catch(_){} }
+function foldHead(key, title, sub, attrs="", subId=""){
+  return `<button type="button" class="section-h fold-h" data-fold="${key}" aria-expanded="${!isFold(key)}"${attrs}><span class="chev" aria-hidden="true"></span><h2>${title}</h2><span class="sub"${subId?` id="${subId}"`:""}>${sub}</span></button>`;
+}
+const unitOf = s => (String(s.name||"").match(/(\d+)호기$/)||[])[1];
+/* items: [{s, cls(d 완료·t 미점검·x 지남/만료·i 검사·n 보통), b(건물 카드 키, 지도 목록용)}] */
+function compactRows(key, items){
+  const g = new Map();
+  items.forEach(x=>{ const k = buldKey(x.s); if (!g.has(k)) g.set(k, {name: buldName(x.s) || x.s.name, units: []}); g.get(k).units.push(x); });
+  return [...g.values()].map(r=>`<div class="cmp-row"><span class="cmp-n">${esc(r.name)}</span><span class="cmp-u">${r.units.map(({s,cls,b})=>{
+    const u = unitOf(s);
+    return `<button type="button" class="chip ${cls||"n"}" data-jump="${key}" ${b ? `data-b="${esc(b)}"` : `data-id="${s.id}"`} aria-label="${esc(s.name)} 카드 보기">${u ? u+"호기" : s.elevNo}</button>`;
+  }).join("")}</span></div>`).join("");
+}
+function foldList(key, items, full, empty){
+  if (!items.length) return `<div class="list" data-sec="${key}">${empty}</div>`;
+  return isFold(key) ? `<div class="list cmp" data-sec="${key}">${compactRows(key, items)}</div>`
+                     : `<div class="list" data-sec="${key}">${items.map(full).join("")}</div>`;
+}
+function foldTo(key, v){
+  setFold(key, v);
+  if (key === "near" && renderNear.last){
+    document.querySelectorAll('#view [data-fold="near"]').forEach(b=>b.setAttribute("aria-expanded", String(!v)));
+    renderNear(...renderNear.last);
+  } else render();
+}
+const checkCls = c => c.done || c.manual ? "d" : (c.date && isThisMonth() && c.date < TODAY) ? "x" : "t";
 function toggleRiskFold(btn){
   const box = btn.closest(".risk-box");
   const folded = box.classList.toggle("folded");
@@ -775,7 +820,7 @@ function siteCard(c, opts={}){
   else badge = `<span class="badge t">예정 ${fmtDate(c.date)}</span>`;
   const rc = /C|긴급/.test(c.result||"") ? "c" : /B|주의/.test(c.result||"") ? "b" : "a";
   const res = c.manual ? `<span>정보센터 기록 없음</span>${c.manualBy?`<span>표시한 사람 ${c.manualBy}</span>`:""}` : c.done ? `<span>결과 <b class="result-${rc}">${c.result||"-"}</b></span>${c.inspector?`<span>점검자 ${c.inspector}</span>`:""}` : "";
-  return `<article class="site">
+  return `<article class="site" data-site="${s.id}">
     <div class="name">${s.name}</div>${badge}
     <div class="meta"><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${expireBadge(s)}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
     ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}" aria-label="${s.addr} 지도에서 보기">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
@@ -824,8 +869,8 @@ function renderMonth(){
       <div class="grid">${cells}</div>
       <div class="legend"><span><i style="background:var(--done)"></i>점검완료</span><span><i style="background:var(--todo)"></i>예정·미점검</span></div>
     </div>
-    <div class="pane"><div class="section-h"><h2>${state.m+1}월 ${state.day}일</h2><span>${sel.length}곳</span></div>
-    <div class="list">${sel.length ? sel.map(c=>siteCard(c)).join("") : `<div class="empty">이 날짜에는 점검 기록이나 예정이 없습니다.</div>`}</div></div>`;
+    <div class="pane">${foldHead("month", `${state.m+1}월 ${state.day}일`, `${sel.length}곳`)}
+    ${foldList("month", sel.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c), `<div class="empty">이 날짜에는 점검 기록이나 예정이 없습니다.</div>`)}</div>`;
 }
 
 function renderDay(){
@@ -840,7 +885,8 @@ function renderDay(){
   const groups = [];
   for (let d=1; d<=dim; d++){
     const list = state.checks.filter(c=>c.date && c.date.getDate()===d);
-    if (list.length) groups.push(`<div class="section-h" id="d${d}"><h2>${fmtDate(new Date(state.y,state.m,d))}</h2><span>완료 ${list.filter(c=>c.done).length} / ${list.length}</span></div><div class="list">${list.map(c=>siteCard(c)).join("")}</div>`);
+    if (list.length) groups.push(foldHead("day", fmtDate(new Date(state.y,state.m,d)), `완료 ${list.filter(c=>c.done).length} / ${list.length}`, ` id="d${d}"`)
+      + foldList("day", list.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c), ""));
   }
   $("view").innerHTML = `<div class="daylist-h" id="strip">${strip}</div><div class="list" style="gap:12px">${groups.join("")}</div>`;
 }
@@ -920,7 +966,7 @@ function renderInsp(){
       <span class="n">${d}</span><span class="chips">${e.insp.length?`<span class="chip i">검${e.insp.length}</span>`:""}${e.exp.length?`<span class="chip x">만${e.exp.length}</span>`:""}</span></button>`;
   }
   const sel = ev[state.day] || {insp:[], exp:[]};
-  const card = (s, top, sub)=>`<article class="site">
+  const card = (s, top, sub)=>`<article class="site" data-site="${s.id}">
       <div class="name">${s.name}</div>${top}
       <div class="meta"><span class="tag">${regionOf(s.addr)}</span><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${sub||""}
         ${s.lastInsp?`<span>최종 ${s.lastKind} ${s.lastInsp} ${s.lastResult}</span>`:""}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
@@ -928,9 +974,9 @@ function renderInsp(){
       ${memoLine(s)}
     </article>`;
   const dayList = [
-    ...sel.insp.map(({s,it})=>card(s, it.res ? `<span class="badge ${/조건|불/.test(it.res)?"t":"d"}">${kindOf(it.kind)||""}검사 ${it.res}</span>` : `<span class="badge i">${kindOf(it.kind)||""}검사${it.date>=TODAY?" 예정":""}</span>`,
-      `${it.office?`<span>${it.office}</span>`:""}${it.recptn?`<span>접수 ${fmtDate(it.recptn)}</span>`:""}`)),
-    ...sel.exp.map(({s})=>{ const d = dday(parseYmd(s.expire)); return card(s, `<span class="badge r">유효기간 만료${d>=0?` D-${d}`:""}</span>`, ""); })
+    ...sel.insp.map(({s,it})=>({s, cls:"i", html:card(s, it.res ? `<span class="badge ${/조건|불/.test(it.res)?"t":"d"}">${kindOf(it.kind)||""}검사 ${it.res}</span>` : `<span class="badge i">${kindOf(it.kind)||""}검사${it.date>=TODAY?" 예정":""}</span>`,
+      `${it.office?`<span>${it.office}</span>`:""}${it.recptn?`<span>접수 ${fmtDate(it.recptn)}</span>`:""}`)})),
+    ...sel.exp.map(({s})=>{ const d = dday(parseYmd(s.expire)); return {s, cls:"x", html:card(s, `<span class="badge r">유효기간 만료${d>=0?` D-${d}`:""}</span>`, "")}; })
   ];
   // 만료가 가까운데 아직 검사 접수가 안 된 현장
   const soon = sites.map(s=>({s, exp:parseYmd(s.expire)})).filter(x=>x.exp && dday(x.exp)>=0 && dday(x.exp)<=60 && !(state.insp?.[x.s.id]||[]).some(it=>it.date>=TODAY))
@@ -944,10 +990,10 @@ function renderInsp(){
       <div class="grid">${cells}</div>
       <div class="legend"><span><i style="background:var(--accent)"></i>검사(지난 검사·잡힌 검사)</span><span><i style="background:var(--risk)"></i>유효기간 만료</span></div>
     </div>
-    <div class="section-h"><h2>${state.m+1}월 ${state.day}일</h2><span>검사 ${sel.insp.length} · 만료 ${sel.exp.length}</span></div>
-    <div class="list">${dayList.length ? dayList.join("") : `<div class="empty">${state.inspLoading ? "검사 일정을 불러오는 중입니다." : "이 날짜에는 검사나 만료가 없습니다."}</div>`}</div>
-    <div class="section-h"><h2>만료 60일 이내 · 검사 미접수</h2><span>${soon.length}대</span></div>
-    <div class="list">${soon.length ? soon.map(({s,exp})=>card(s, `<span class="badge ${dday(exp)<=30?"r":"t"}">만료 D-${dday(exp)}</span>`, `<span>유효기간 ~${ymdStr(s.expire)}</span>`)).join("") : `<div class="empty">해당 현장이 없습니다.</div>`}</div>`;
+    ${foldHead("insp", `${state.m+1}월 ${state.day}일`, `검사 ${sel.insp.length} · 만료 ${sel.exp.length}`)}
+    ${foldList("insp", dayList, x=>x.html, `<div class="empty">${state.inspLoading ? "검사 일정을 불러오는 중입니다." : "이 날짜에는 검사나 만료가 없습니다."}</div>`)}
+    ${foldHead("soon", "만료 60일 이내 · 검사 미접수", `${soon.length}대`)}
+    ${foldList("soon", soon.map(({s,exp})=>({s, exp, cls: dday(exp)<=30 ? "x" : "t"})), ({s,exp})=>card(s, `<span class="badge ${dday(exp)<=30?"r":"t"}">만료 D-${dday(exp)}</span>`, `<span>유효기간 ~${ymdStr(s.expire)}</span>`), `<div class="empty">해당 현장이 없습니다.</div>`)}`;
 }
 
 /* ---------- 남은 현장 지도: 미점검 현장을 건물별 핀으로, 내 위치에서 가까운 순, 길안내 원터치 ----------
@@ -1040,9 +1086,12 @@ function renderNear(groups, R, me){
   const inR = g => g.geo && (!me || !R || g.dist <= R);
   const arr = groups.filter(inR).sort((a,b)=>(b.key===state.selB)-(a.key===state.selB) || (a.dist??9e9)-(b.dist??9e9));
   const miss = (!me || !R) ? groups.filter(g=>!g.geo) : [];
+  renderNear.last = [groups, R, me];
   $("nearSub").textContent = me ? (R ? `내 위치 ${R}km 안 ${arr.length}곳` : `가까운 순 ${arr.length}곳`) : "내 위치를 몰라 주소 순";
-  list.innerHTML = arr.length || miss.length ? [...arr, ...miss].map(nearCard).join("")
-    : `<div class="empty">${R}km 안에 미점검 현장이 없습니다. 거리를 넓혀 보세요.</div>`;
+  const all = [...arr, ...miss], cmp = isFold("near") && all.length > 0;
+  list.classList.toggle("cmp", cmp);
+  list.innerHTML = !all.length ? `<div class="empty">${R}km 안에 미점검 현장이 없습니다. 거리를 넓혀 보세요.</div>`
+    : cmp ? compactRows("near", all.flatMap(g=>g.sites.map(s=>({s, cls:"t", b:g.key})))) : all.map(nearCard).join("");
 }
 async function drawMap(){
   const token = drawMap.n = (drawMap.n||0) + 1;
@@ -1091,21 +1140,21 @@ function renderLeft(){
     $("view").innerHTML = `${toggle}
       <div class="chips-row" role="group" aria-label="거리" style="margin-top:8px">${[5,10,20,0].map(r=>`<button class="rchip" data-radius="${r}" aria-pressed="${r===R}">${r?`${r}km 안`:"전체"}</button>`).join("")}</div>
       <div class="kmap" id="kmap"><div class="empty" id="kmapMsg">지도를 불러오는 중입니다…</div></div>
-      <div class="pane"><div class="section-h"><h2>${state.m+1}월 미점검 현장</h2><span id="nearSub"></span></div>
-      <div class="list" id="nearList"></div></div>`;
+      <div class="pane">${foldHead("near", `${state.m+1}월 미점검 현장`, "", "", "nearSub")}
+      <div class="list" id="nearList" data-sec="near"></div></div>`;
     $("view").classList.add("map");
     drawMap();
     return;
   }
   $("view").innerHTML = `${toggle}
-    <div class="section-h"><h2>${state.m+1}월 남은 현장</h2><span>예정일 빠른 순</span></div>
-    <div class="list">${left.length ? left.map(c=>siteCard(c,{actions:true})).join("") : `<div class="empty">남은 현장이 없습니다. 이번 달 점검을 모두 마쳤습니다.</div>`}</div>
-    ${mine.length ? `<div class="section-h"><h2>직접 완료 표시한 현장</h2><span>${mine.length}곳 · 취소 가능</span></div>
-    <div class="list">${mine.map(c=>siteCard(c)).join("")}</div>` : ""}`;
+    ${foldHead("left", `${state.m+1}월 남은 현장`, "예정일 빠른 순")}
+    ${foldList("left", left.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c,{actions:true}), `<div class="empty">남은 현장이 없습니다. 이번 달 점검을 모두 마쳤습니다.</div>`)}
+    ${mine.length ? foldHead("mine", "직접 완료 표시한 현장", `${mine.length}곳 · 취소 가능`)
+      + foldList("mine", mine.map(c=>({c, s:siteOf(c.siteId), cls:"d"})), x=>siteCard(x.c), "") : ""}`;
 }
 
 function render(){
-  $("view").className = state.tab;
+  $("view").className = "tab-"+state.tab;     // "day"를 그대로 쓰면 달력 칸(.day) 스타일이 붙는다
   renderSummary();
   document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===state.tab));
   ({month:renderMonth, day:renderDay, left:renderLeft, insp:renderInsp})[state.tab]();
@@ -1200,6 +1249,17 @@ document.querySelector(".tabs").addEventListener("click", async e=>{
 $("view").addEventListener("click", async e=>{
   const rf = e.target.closest("[data-riskfold]");
   if (rf){ toggleRiskFold(rf); return; }
+  const fh = e.target.closest("[data-fold]");
+  if (fh){ foldTo(fh.dataset.fold, !isFold(fh.dataset.fold)); return; }
+  const jp = e.target.closest("[data-jump]");
+  if (jp){
+    const key = jp.dataset.jump; foldTo(key, false);
+    const sec = document.querySelector(`#view [data-sec="${key}"]`);
+    const card = jp.dataset.b ? sec?.querySelector(`[data-bcard="${CSS.escape(jp.dataset.b)}"]`) : sec?.querySelector(`.site[data-site="${CSS.escape(jp.dataset.id)}"]`)
+      || document.querySelector(`#view .site[data-site="${CSS.escape(jp.dataset.id||"")}"]`);
+    if (card){ card.scrollIntoView({behavior:"smooth", block:"center"}); card.classList.add("flash"); setTimeout(()=>card.classList.remove("flash"), 1600); }
+    return;
+  }
   const lv = e.target.closest("[data-lview]");
   if (lv){ state.leftView = lv.dataset.lview; try { localStorage.setItem("elv-leftview", state.leftView); } catch(_){} render(); return; }
   const rd = e.target.closest("[data-radius]");
