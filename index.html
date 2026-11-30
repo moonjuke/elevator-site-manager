@@ -437,23 +437,35 @@ async function getMngr(cfg, no){
     return m ? {name: m.shuttleMngrNm||"", appoint: ymdStr(m.appointDt), edu: ymdStr(m.smEduDt), validEnd: ymdStr(m.valdEndDt)} : null;
   } catch(e){ return undefined; }
 }
-/* 조건부합격·불합격: 보완 기한 = 검사일 + FIX_MONTHS개월 */
-const FIX_MONTHS = 3;
-/* 가장 최근 검사 결과: 승강기 정보의 최종 결과와 검사이력 중 날짜가 늦은 것 (보완검사 합격이 뒤에 있으면 그걸로) */
-function latestResult(s){
-  let best = {date: parseYmd(s.lastInsp), res: String(s.lastResult||""), kind: s.lastKind||""};
-  let items = state.insp?.[s.id];
-  if (!items){ const c = readInspCache()[s.id]; items = (c?.items||[]).map(r=>({date:parseYmd(r.d), res:r.res, kind:r.kind})); }
-  items.forEach(it=>{ if (it.res && it.date && (!best.date || it.date >= best.date)) best = {date: it.date, res: String(it.res), kind: it.kind||""}; });
-  return best;
+/* 조건부합격·불합격 판단은 검사이력의 가장 최근 결과로 한다.
+   승강기 정보의 '최종 결과'는 보완 후 합격 처리돼도 조건부합격으로 남아 있어서 쓰지 않는다.
+   보완 기한 = 조건부합격 행의 운행 종료일(보통 검사일 + 2개월), 없으면 검사일 + FIX_MONTHS개월 */
+const FIX_MONTHS = 2;
+const isRisk = r => /조건부|불합격/.test(String(r||""));
+function histRisk(rows){
+  const h = (rows||[]).filter(r=>r.psexamYn && ymdStr(r.inspctDt))
+    .sort((a,b)=> ymdStr(b.inspctDt).localeCompare(ymdStr(a.inspctDt)) || (isRisk(a.psexamYn) - isRisk(b.psexamYn)));
+  const top = h[0];
+  if (!top || !isRisk(top.psexamYn)) return null;
+  return {res: top.psexamYn, kind: kindOf(top.inspctKind), d: ymdStr(top.inspctDt), due: /조건부/.test(top.psexamYn) ? ymdStr(top.applcEnDt) : ""};
 }
 function riskOf(s){
-  const L = latestResult(s), r = L.res;
-  if (!/조건부|불합격/.test(r)) return null;                // 최종 결과가 합격이면 표시하지 않음
-  const d = L.date;
-  if (/불합격/.test(r)) return {fail:true, date:d, left:null, res:r, kind:L.kind};
-  const due = d ? new Date(d.getFullYear(), d.getMonth()+FIX_MONTHS, d.getDate()) : null;
-  return {fail:false, date:d, due, left: due ? dday(due) : null, res:r, kind:L.kind};
+  // 기준: 승강기 정보를 불러올 때 함께 본 검사이력 (없으면 승강기 정보의 최종 결과)
+  let best = s.risk !== undefined
+    ? (s.risk ? {date: parseYmd(s.risk.d), res: s.risk.res, kind: s.risk.kind, due: parseYmd(s.risk.due)} : {date: null, res: ""})
+    : {date: parseYmd(s.lastInsp), res: String(s.lastResult||""), kind: s.lastKind||""};
+  // 그 뒤에 들어온 검사 결과가 있으면 그걸로 (정기검사 탭·팀 공용 기록)
+  let items = state.insp?.[s.id];
+  if (!items){ const c = readInspCache()[s.id]; items = (c?.items||[]).map(r=>({date:parseYmd(r.d), res:r.res, kind:r.kind})); }
+  items.forEach(it=>{
+    if (!it.res || !it.date) return;
+    if (!best.date || it.date > best.date || (+it.date === +best.date && !isRisk(it.res))) best = {date: it.date, res: String(it.res), kind: it.kind||""};
+  });
+  const r = best.res, d = best.date;
+  if (!isRisk(r)) return null;                                  // 최종 결과가 합격이면 표시하지 않음
+  if (/불합격/.test(r)) return {fail:true, date:d, left:null, res:r, kind:best.kind};
+  const due = best.due || (d ? new Date(d.getFullYear(), d.getMonth()+FIX_MONTHS, d.getDate()) : null);
+  return {fail:false, date:d, due, left: due ? dday(due) : null, res:r, kind:best.kind};
 }
 function riskBadge(s){
   const k = riskOf(s); if (!k) return "";
@@ -491,11 +503,12 @@ const ApiSource = {
     const cfg = loadCfg(), cache = jget(SITE_KEY);
     const out = await mapLimit(allNos(cfg), 4, async no=>{
       const c = cache[no];
-      if (c && Date.now() - c.at < 7*864e5 && c.site.mngr !== undefined && "installed" in c.site) return c.site;
+      if (c && Date.now() - c.at < 7*864e5 && c.site.mngr !== undefined && "installed" in c.site && "risk" in c.site) return c.site;
       let it; try { [it] = await callApi(cfg, "ElevatorInformationService/getElevatorViewM", {elevator_no:no}); }
       catch(e){ if (String(e.message).startsWith("NOT_REGISTERED") || (cfg.nos||[]).length < 3) throw e; }
       const mngr = it ? await getMngr(cfg, no) : undefined;
-      return { id:no, mngr, elevNo:no,
+      const hist = it ? await callApi(cfg, "ElevatorInformationService/getElvtrInspctInqireM", {pageNo:1, numOfRows:10, elevator_no:no}).catch(()=>null) : null;
+      return { id:no, mngr, ...(hist ? {risk: histRisk(hist)} : {}), elevNo:no,
         name: it ? `${it.buldNm}${it.elvtrAsignNo ? " "+it.elvtrAsignNo+"호기" : ""}` : `승강기 ${no}`,
         addr: it ? [it.address1, it.address2].filter(Boolean).join(" ") : "",
         kind: it?.elvtrKindNm || "", team: "", expire: ymdStr(it?.applcEnDt),
