@@ -139,6 +139,17 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .settings .hint{font-size:12px;color:var(--muted);margin:0}
 .settings label.check{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--fg);margin-top:10px}
 .settings label.check input{width:20px;height:20px;padding:0;flex:none;accent-color:var(--accent,#2563eb)}
+.finder{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.finder-row{display:flex;gap:8px}
+.finder-row button,.found button{flex:none;padding:0 16px;border:1px solid var(--line);background:var(--surface);border-radius:9px;font-weight:600}
+.found button{padding:10px;margin-top:4px}
+.found button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.found{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;background:var(--bg)}
+.found .bld{font-weight:700;font-size:14px}
+.found .bld small{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px}
+.found label.check{margin-top:0;border-top:1px solid var(--line);padding-top:7px}
+.found label.check small{color:var(--muted);font-size:12px;margin-left:auto}
+.found label.all{border-top:0;padding-top:0;font-weight:700}
 .settings-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .settings-actions button{flex:1 1 auto;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:9px 12px;font-size:13px;font-weight:600}
 .settings-actions button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
@@ -186,6 +197,11 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     <p class="hint" id="keyHint">인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다.</p>
     <label for="elevNos">내 현장 승강기고유번호 (한 줄에 하나)</label>
     <textarea id="elevNos" rows="5" spellcheck="false" placeholder="1805075&#10;1805076"></textarea>
+    <div class="finder">
+      <label for="findNo">번호로 건물 승강기 찾기</label>
+      <div class="finder-row"><input id="findNo" inputmode="numeric" placeholder="승강기고유번호 하나 (예: 2028966)"><button id="findBtn">찾기</button></div>
+      <div id="findOut"></div>
+    </div>
     <label class="check"><input type="checkbox" id="autoCompany"> 오티스이앤엠코리아 현장 자동 등록</label>
     <p class="hint" id="companyHint">영종구·서해구·검단구·김포시에서 승강기정보센터에 오티스이앤엠코리아가 유지관리업체로 올라 있는 승강기를 자동으로 넣습니다. 위 번호 목록과 함께 보입니다.</p>
     <label for="proxyUrl">중계 서버 주소 (선택)</label>
@@ -637,7 +653,10 @@ async function load(){
   pickSource(); state.insp = null;
   // 현장이 많으면 다 불러오는 데 몇 분 걸리므로, 지난번 기록을 먼저 보여 주고 뒤에서 새로 고친다
   const early = Data===ApiSource && readCache(ym(state.y,state.m));
-  if (early){ state.sites = early.sites; state.checks = early.checks; if (state.day > daysIn(state.y,state.m)) state.day = 1; render(); $("modeBadge").textContent = "새로 불러오는 중"; }
+  const want = Data===ApiSource ? allNos(loadCfg()).length : 0;
+  if (want > 20 && (!early || early.sites.length !== want)){              // 현장 목록이 바뀌었으면 지난 기록은 헷갈리므로 안내만
+    $("view").innerHTML = `<div class="empty">현장 ${want}대를 불러오는 중입니다. 처음에는 3~4분쯤 걸립니다. 앱을 켜 둔 채로 기다려 주세요.</div>`;
+  } else if (early){ state.sites = early.sites; state.checks = early.checks; if (state.day > daysIn(state.y,state.m)) state.day = 1; render(); $("modeBadge").textContent = "새로 불러오는 중"; }
   try {
     state.sites = await Data.getMySites();
     state.checks = await Data.getSelfChecks(state.y, state.m);
@@ -749,12 +768,53 @@ function fillSettings(){
   $("autoCompany").checked = !!c.autoCompany;
   loadCompany().then(d=>{ if (d) $("companyHint").textContent = `영종구·서해구·검단구·김포시에서 승강기정보센터에 오티스이앤엠코리아가 유지관리업체로 올라 있는 승강기 ${d.sites.length}대를 자동으로 넣습니다(${d.updated} 기준). 위 번호 목록과 함께 보입니다.`; });
   const team = !!window.Team?.user, ro = team && !Team.isAdmin;
-  ["svcKey","elevNos","autoCompany","proxyUrl","saveSettings","useSample"].forEach(id=>$(id).disabled = ro);
+  ["svcKey","elevNos","findNo","findBtn","autoCompany","proxyUrl","saveSettings","useSample"].forEach(id=>$(id).disabled = ro);
   $("keyHint").textContent = !team ? "인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다."
     : ro ? "팀 공용 설정입니다. 관리자만 바꿀 수 있습니다."
     : "팀 공용 설정입니다. 저장하면 승인된 팀원 모두가 이 인증키와 현장 목록을 씁니다.";
   if (team && Team.isAdmin) Team.renderMembers($("members")); else $("members").innerHTML = "";
 }
+const esc = v=>String(v??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+/* 번호 하나로 같은 건물의 승강기를 모두 찾아 호기를 골라 넣는다 */
+async function findBuilding(no){
+  const cfg = {...loadCfg(), key: $("svcKey").value.trim() || loadCfg().key, proxy: $("proxyUrl").value.trim()};
+  const [it] = await callApi(cfg, "ElevatorInformationService/getElevatorViewM", {elevator_no:no});
+  if (!it) throw new Error("그 번호의 승강기를 찾지 못했습니다.");
+  const sido = (it.address1||"").split(" ")[0], same = x=>x.buldMgtNo1==it.buldMgtNo1 && x.buldMgtNo2==it.buldMgtNo2 && x.address1===it.address1;
+  let all = [];
+  for (let page=1; page<=6; page++){
+    const rows = await callApi(cfg, "ElevatorInformationService/getElevatorListM", {sido, buld_nm:it.buldNm, numOfRows:500, pageNo:page});
+    all = all.concat(rows.filter(same));
+    if (rows.length < 500) break;
+  }
+  if (!all.some(x=>String(x.elevatorNo)===String(no))) all.push(it);
+  all = [...new Map(all.map(x=>[String(x.elevatorNo), x])).values()].sort((a,b)=>(+a.elvtrAsignNo||0)-(+b.elvtrAsignNo||0));
+  return {bld: it, list: all};
+}
+function currentNos(){ return $("elevNos").value.split(/[\s,]+/).map(s=>s.replace(/[^0-9]/g,"")).filter(Boolean); }
+$("findBtn").onclick = async ()=>{
+  const no = $("findNo").value.replace(/[^0-9]/g,""), out = $("findOut");
+  if (!no){ out.innerHTML = `<p class="hint">승강기고유번호를 넣어 주세요.</p>`; return; }
+  out.innerHTML = `<p class="hint">찾는 중…</p>`;
+  try {
+    const {bld, list} = await findBuilding(no), have = new Set(currentNos());
+    out.innerHTML = `<div class="found">
+      <div class="bld">${esc(bld.buldNm)} · ${list.length}대<small>${esc([bld.address1, bld.address2].filter(Boolean).join(" "))}</small></div>
+      <label class="check all"><input type="checkbox" id="findAll"> 전체 선택</label>
+      ${list.map(x=>{ const n = String(x.elevatorNo), on = have.has(n);
+        return `<label class="check"><input type="checkbox" class="fpick" value="${n}" ${on?"checked disabled":""}> ${esc(x.elvtrAsignNo||"?")}호기 <small>${n} · ${esc(x.elvtrKindNm||"")}${on?" · 등록됨":""}</small></label>`; }).join("")}
+      <button id="findAdd" class="primary">선택한 호기 넣기</button></div>`;
+    $("findAll").onchange = e=>document.querySelectorAll(".fpick:not(:disabled)").forEach(c=>c.checked = e.target.checked);
+    $("findAdd").onclick = ()=>{
+      const pick = [...document.querySelectorAll(".fpick:checked:not(:disabled)")].map(c=>c.value);
+      if (!pick.length){ toast("넣을 호기를 골라 주세요."); return; }
+      $("elevNos").value = [...new Set([...currentNos(), ...pick])].join("\n");
+      out.innerHTML = `<p class="hint">${pick.length}대를 목록에 넣었습니다. 아래 '저장하고 불러오기'를 누르면 반영됩니다.</p>`;
+      $("findNo").value = "";
+    };
+  } catch(e){ out.innerHTML = `<p class="hint" style="color:var(--risk)">${esc(explain(e))}</p>`; }
+};
+$("findNo").addEventListener("keydown", e=>{ if (e.key==="Enter") $("findBtn").click(); });
 function toast(msg){ const el = $("toast"); el.textContent = msg; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(()=>el.hidden=true, 4000); }
 $("openSettings").onclick = ()=>{ fillSettings(); $("settings").hidden = !$("settings").hidden; };
 $("closeSettings").onclick = ()=>{ $("settings").hidden = true; };
