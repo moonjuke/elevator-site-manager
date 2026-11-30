@@ -38,8 +38,3 @@ npx wrangler deploy                    # 출력되는 https://elevator-proxy.<�
 저장소 Settings → Pages → Branch `main` / `/ (root)` 선택 → 저장.
 잠시 뒤 `https://<계정>.github.io/elevator-site-manager/` 에서 열립니다.
 
-## 회사 현장 자동 등록
-
-설정에서 "오티스이앤엠코리아 현장 자동 등록"을 켜면 `data/otis-sites.json` 의 승강기(영종구·서해구·검단구·김포시)가 현장 목록에 더해집니다.
-이 파일은 `scripts/update_company_sites.py` 가 승강기정보센터 시·도 전체 목록에서 유지관리업체명으로 골라 만듭니다.
-GitHub Actions(`회사 현장 목록 갱신`)가 매주 월요일 새벽에 새로 만들며, 저장소 Secrets 에 `DATA_GO_KR_KEY` 가 있어야 합니다.

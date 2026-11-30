@@ -78,7 +78,7 @@
   });
 
   T.saveSettings = async c => {
-    const data = { key:c.key || "", nos:c.nos || [], autoCompany:!!c.autoCompany, proxy:c.proxy || "", by:T.user.uid, at:ts() };
+    const data = { key:c.key || "", nos:c.nos || [], proxy:c.proxy || "", by:T.user.uid, at:ts() };
     await db.doc("settings/app").set(data);
     window.TEAM_CFG = data;
   };
