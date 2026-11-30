@@ -58,9 +58,9 @@ async function mapLimit(list, n, fn) {
 }
 const ymd = v => { const d = String(v ?? "").replace(/\D/g, ""); return d.length >= 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : ""; };
 
-// 승강기 정보 (하루 한 번이면 충분: 새벽 실행 때만)
+// 승강기 정보 (하루 한 번이면 충분: 새벽 4시 실행 때만. 매달 1일 0시 실행은 새 달 점검 기록만)
 const kstHour = (new Date().getUTCHours() + 9) % 24;
-if (kstHour < 6 || process.env.FORCE_SITES) {
+if ((kstHour >= 3 && kstHour < 6) || process.env.FORCE_SITES) {
   const sites = {};
   await mapLimit(NOS, CONC, async no => {
     const [it] = (await call("ElevatorInformationService/getElevatorViewM", { elevator_no: no })) || [];

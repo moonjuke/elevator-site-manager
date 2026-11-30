@@ -556,7 +556,9 @@ async function mapLimit(list, n, fn){
 const CACHE_KEY = "elv-cache";
 function saveCache(k, sites, checks){
   try{ const all = JSON.parse(localStorage.getItem(CACHE_KEY)||"{}");
-       all[k] = {at: Date.now(), sites, checks}; localStorage.setItem(CACHE_KEY, JSON.stringify(all)); }catch(e){}
+       all[k] = {at: Date.now(), sites, checks};
+       Object.keys(all).sort().slice(0, -3).forEach(x=>delete all[x]);    // 최근 3달만: 달마다 쌓이면 폰 저장 공간이 차서 다른 기록까지 못 남긴다
+       localStorage.setItem(CACHE_KEY, JSON.stringify(all)); }catch(e){}
 }
 function readCache(k){
   try{ const c = JSON.parse(localStorage.getItem(CACHE_KEY)||"{}")[k]; if(!c) return null;
@@ -628,11 +630,27 @@ async function callApi(cfg, path, params){
 const SITE_KEY = "elv-site", CHK_KEY = "elv-chk";
 const jget = k=>{ try{ return JSON.parse(localStorage.getItem(k)||"{}"); }catch(e){ return {}; } };
 const jset = (k,v)=>{ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
+/* 팀 미리 조회(GitHub Actions) 일정, 한국 시각: 매일 4시, 8~20시 2시간마다, 매달 1일 0시 5분 (.github/workflows/prefetch.yml)
+   t 뒤에 처음 돌 미리 조회 시각 */
+const TEAM_RUN_H = [4, 8, 10, 12, 14, 16, 18, 20], TEAM_RUN_LATE = 40*60e3;   // 예약 실행이 늦게 시작하거나 오래 걸릴 여유
+function nextTeamRun(t){
+  const KST = 9*3600e3, k = new Date(t + KST);
+  for (let d = 0; d < 3; d++){
+    const mid = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate() + d) - KST;   // 그날 한국 자정
+    const hs = (new Date(mid + KST).getUTCDate() === 1 ? [5/60] : []).concat(TEAM_RUN_H);
+    for (const h of hs){ const at = mid + h*3600e3; if (at > t) return at; }
+  }
+  return t + 2*3600e3;
+}
 function chkFresh(c, y, m){
   if (!c) return false;
   if (c.done) return true;                                // 한 번 완료된 기록은 바뀌지 않음
   const nowKey = TODAY.getFullYear()*12+TODAY.getMonth(), key = y*12+m;
-  return Date.now() - c.at < (key < nowKey ? 864e5 : 2*3600e3);    // 미점검은 이번 달 2시간, 지난 달 하루 (팀 공용 기록이 2시간마다 갱신됨)
+  if (key < nowKey) return Date.now() - c.at < 864e5;     // 지난 달 미점검: 하루
+  // 이번 달 미점검: 다음 팀 미리 조회가 돌 때까지는 기기에 있는 기록을 그대로 쓴다.
+  // 낮에는 2시간마다 새로 받고, 밤(20시~4시)과 새 달 첫날 새벽에는 현장마다 포털에 다시 묻지 않는다.
+  // 예약 실행이 늦어지거나 빠지면 그때는 이 기기가 직접 묻는다.
+  return Date.now() < nextTeamRun(c.at||0) + TEAM_RUN_LATE;
 }
 /* 팀 공용 미리 조회 기록을 기기 보관함에 합친다 → 포털에는 빠진 것만 묻는다 */
 async function mergeShared(y, m){
@@ -1048,12 +1066,13 @@ async function loadInspections(){
   if (Data !== ApiSource || state.inspLoading) return;
   const cfg = loadCfg(), cache = readInspCache(), now = Date.now();
   const toItems = arr => (arr||[]).map(r=>({...r, date:parseYmd(r.d), recptn:parseYmd(r.r)})).filter(r=>r.date);
-  if (window.Team?.user && Team.readRecptn){            // 팀 공용 미리 조회 기록 (2시간마다 갱신)
-    try { const sh = await Team.readRecptn(); if (now - sh.at < 3*3600e3) Object.entries(sh.items).forEach(([no, items])=>{ cache[no] = {at: sh.at, items}; }); } catch(e){}
+  let merged = 0;
+  if (window.Team?.user && Team.readRecptn){            // 팀 공용 미리 조회 기록: 기기에 있는 것보다 새것이면 그것을 쓴다 (밤에도 최대 8시간 전 것)
+    try { const sh = await Team.readRecptn(); Object.entries(sh.items).forEach(([no, items])=>{ if (!cache[no] || (cache[no].at||0) < sh.at){ cache[no] = {at: sh.at, items}; merged++; } }); } catch(e){}
   }
   const need = [];
   state.sites.forEach(s=>{ const c = cache[s.id]; if (c && now - c.at < INSP_TTL) state.insp[s.id] = toItems(c.items); else need.push(s); });
-  if (!need.length) return;
+  if (!need.length){ if (merged) writeInspCache(cache); return; }
   state.inspLoading = true; let n = 0;
   await mapLimit(need, API_CONC, async s=>{
     if (state.inspNote) return;                           // 활용신청 전이면 더 부르지 않음
