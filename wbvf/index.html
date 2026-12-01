@@ -88,7 +88,9 @@ header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px
 .key { border-radius: 16px; background: var(--key); border: 1px solid var(--border); font-size: 30px; font-weight: 700; color: #fff;
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; min-height: 56px; }
 .key.down { background: var(--key-down); }
-.key:disabled { color: var(--idle); cursor: default; }
+.key.sent { border-color: var(--good); box-shadow: 0 0 0 3px var(--good), 0 0 18px rgba(61, 220, 132, .45); }
+.key.fail { border-color: var(--bad); background: #4a1f1f; box-shadow: 0 0 0 3px var(--bad); }
+.key.off { color: var(--idle); cursor: default; }
 .k-esc { grid-area: esc; } .k-up { grid-area: up; } .k-down { grid-area: down; } .k-ent { grid-area: ent; }
 
 /* 창 */
@@ -128,7 +130,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
       <div id="area">
         <div class="hint" id="hint">
           <b>WBVF 키패드</b>
-          <span id="hintText">케이블을 꽂으면 자동으로 접속합니다<br>처음 한 번은 '접속'을 눌러 케이블을 고르세요<br>LCD를 길게 눌렀다 떼면 화면이 복사됩니다<br>'저장'을 누르면 본 화면들이 텍스트 파일로 저장됩니다</span>
+          <span id="hintText">케이블을 꽂으면 자동으로 접속합니다<br>처음 한 번은 '접속'을 눌러 케이블을 고르세요<br>키가 케이블로 나가면 키 둘레가 초록으로 번쩍입니다<br>LCD를 길게 눌렀다 떼면 화면이 복사됩니다<br>'저장'을 누르면 본 화면들이 텍스트 파일로 저장됩니다</span>
           <br><button class="ghost" id="btnDemo">체험: 현장 기록 재생</button>
         </div>
         <div class="log" id="logBox" hidden>
@@ -139,10 +141,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
       <div id="lcdWrap" role="img" aria-label="LCD 화면"><div id="lcd"></div></div>
     </div>
     <div id="keys">
-      <button class="key k-esc" data-code="1" disabled>ESC</button>
-      <button class="key k-up" data-code="2" disabled aria-label="위">▲</button>
-      <button class="key k-ent" data-code="8" disabled>ENT</button>
-      <button class="key k-down" data-code="4" disabled aria-label="아래">▼</button>
+      <button class="key k-esc off" data-code="1" aria-disabled="true">ESC</button>
+      <button class="key k-up off" data-code="2" aria-disabled="true" aria-label="위">▲</button>
+      <button class="key k-ent off" data-code="8" aria-disabled="true">ENT</button>
+      <button class="key k-down off" data-code="4" aria-disabled="true" aria-label="아래">▼</button>
     </div>
   </div>
 </main>
@@ -155,6 +157,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
     </div>
     <label class="row"><span>접속 신호 보내기 (1초마다 00 31)</span><input type="checkbox" id="setPoll"></label>
     <label class="row"><span>한 번 누르면 한 칸 (권장)</span><input type="checkbox" id="setPulse"></label>
+    <label class="row"><span>누를 때 진동</span><input type="checkbox" id="setVibe"></label>
     <div class="field"><span id="pulseLabel">키 누름 시간</span>
       <input type="range" id="setPulseMs" min="100" max="300" step="10">
       <span class="note">키가 가끔 안 먹으면 늘리고, 한 번에 두 칸 가면 줄이세요.</span>

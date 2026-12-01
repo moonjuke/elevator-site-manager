@@ -18,7 +18,16 @@ const app = $("app");
 const usbOk = "usb" in navigator && window.isSecureContext;
 
 // ---------------------------------------------------------------- 설정 (이 폰에만 저장)
-const DEFAULTS = { baud: 115200, pollEnabled: true, pulseMode: true, pulseMs: 200, oneRow: false, layout: "auto", showLog: false, lcdScale: 1 };
+const DEFAULTS = { baud: 115200, pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, layout: "auto", showLog: false, lcdScale: 1 };
+
+// 키 누름 확인: 누르는 순간 진동·초록 바탕(짧게 눌러도 이만큼은 보이게), 케이블로 나가면 둘레가 번쩍
+const VIBE_PRESS = 40;
+const VIBE_HOLD = 20; // 길게 눌러 계속 누름이 시작될 때
+const VIBE_NOT_READY = [30, 60, 30];
+const VIBE_FAIL = [60, 40, 60];
+const MIN_DOWN_MS = 150;
+const SENT_FLASH_MS = 250;
+const FAIL_FLASH_MS = 600;
 function load(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; } catch (e) { return fallback; }
 }
@@ -47,10 +56,36 @@ let saveLogDropped = 0;
 const sender = new KeySender((bytes, log, note) => {
   const p = port;
   if (!p) return;
+  const keyCode = bytes[0] === 0x20 ? bytes[1] : 0; // 키 값이면 그 키, 뗌·접속 신호면 0
+  if (note === "길게") buzz(VIBE_HOLD);
   p.write(bytes)
-    .then(() => { if (log) addLog("TX " + toHex(bytes) + (note ? ` (${note})` : "")); })
-    .catch((e) => addLog("TX 실패: " + (e.message || e.name)));
+    .then(() => {
+      if (keyCode) flashKey(keyCode, "sent", SENT_FLASH_MS);
+      if (log) addLog("TX " + toHex(bytes) + (note ? ` (${note})` : ""));
+    })
+    .catch((e) => {
+      addLog("TX 실패: " + (e.message || e.name));
+      if (!keyCode) return;
+      flashKey(keyCode, "fail", FAIL_FLASH_MS);
+      buzz(VIBE_FAIL);
+      toast("키를 보내지 못했습니다. 케이블을 확인하세요");
+    });
 }, settings);
+
+function buzz(pattern) {
+  if (settings.vibrate && navigator.vibrate) navigator.vibrate(pattern);
+}
+
+const keyEls = {};
+for (const k of document.querySelectorAll(".key")) keyEls[k.dataset.code] = k;
+const flashTimers = {};
+function flashKey(code, cls, ms) {
+  const el = keyEls[code];
+  if (!el) return;
+  el.classList.add(cls);
+  clearTimeout(flashTimers[code + cls]);
+  flashTimers[code + cls] = setTimeout(() => el.classList.remove(cls), ms);
+}
 
 // ---------------------------------------------------------------- 로그
 function stamp() {
@@ -179,7 +214,11 @@ function renderStatus() {
     : connected && !message ? `${chip} · ${settings.baud} bps` : message;
   $("btnConnect").textContent = connected || state === "CONNECTING" ? "해제" : state === "DEMO" ? "체험 끝" : "접속";
   lcdEl.classList.toggle("on", connected || state === "DEMO");
-  for (const k of document.querySelectorAll(".key")) k.disabled = !connected;
+  for (const k of document.querySelectorAll(".key")) {
+    // disabled 대신 흐리게만: 접속 전에 눌러도 왜 안 되는지 알려 주려고
+    k.classList.toggle("off", !connected);
+    k.setAttribute("aria-disabled", String(!connected));
+  }
   $("btnDemo").hidden = connected || state === "CONNECTING";
 }
 function setState(s, msg = "") {
@@ -297,22 +336,35 @@ document.addEventListener("visibilitychange", () => {
 
 // ---------------------------------------------------------------- 키
 function releaseKeys() {
-  for (const k of document.querySelectorAll(".key.down")) k.classList.remove("down");
+  for (const k of document.querySelectorAll(".key")) k.classList.remove("down", "sent", "fail");
 }
 for (const key of document.querySelectorAll(".key")) {
   const code = Number(key.dataset.code);
+  let pressed = false;
+  let downAt = 0;
+  let offTimer = 0;
   const up = () => {
-    if (!key.classList.contains("down")) return;
-    key.classList.remove("down");
+    if (!pressed) return;
+    pressed = false;
     sender.keyUp(code);
+    // 짧게 톡 눌러도 초록 바탕이 눈에 보이게 MIN_DOWN_MS 는 남김
+    const left = MIN_DOWN_MS - (performance.now() - downAt);
+    offTimer = setTimeout(() => key.classList.remove("down"), Math.max(0, left));
   };
   key.addEventListener("pointerdown", (e) => {
-    if (key.disabled || !port) return;
     e.preventDefault();
+    if (!port) {
+      buzz(VIBE_NOT_READY);
+      toast(state === "DEMO" ? "체험 중에는 키가 동작하지 않습니다" : "케이블을 접속한 뒤 누르세요");
+      return;
+    }
     try { key.setPointerCapture(e.pointerId); } catch (e2) { /* 무시 */ }
+    pressed = true;
+    downAt = performance.now();
+    clearTimeout(offTimer);
     key.classList.add("down");
-    navigator.vibrate?.(15);
-    sender.keyDown(code, performance.now());
+    buzz(VIBE_PRESS);
+    sender.keyDown(code, downAt);
   });
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) key.addEventListener(ev, up);
   key.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -342,6 +394,7 @@ function fillSettings() {
   $("setPulse").checked = settings.pulseMode;
   $("setPulseMs").value = String(settings.pulseMs);
   $("setPulseMs").disabled = !settings.pulseMode;
+  $("setVibe").checked = settings.vibrate;
   $("pulseLabel").textContent = `키 누름 시간 ${settings.pulseMs} ms (기본 ${DEFAULTS.pulseMs})`;
   $("setOneRow").checked = settings.oneRow;
   for (const r of document.querySelectorAll('input[name="layout"]')) r.checked = r.value === settings.layout;
@@ -362,6 +415,7 @@ $("formSettings").addEventListener("input", (e) => {
   if (t.id === "setPoll") settings.pollEnabled = t.checked;
   if (t.id === "setPulse") settings.pulseMode = t.checked;
   if (t.id === "setPulseMs") settings.pulseMs = Number(t.value);
+  if (t.id === "setVibe") settings.vibrate = t.checked;
   if (t.id === "setOneRow") settings.oneRow = t.checked;
   if (t.name === "layout") settings.layout = t.value;
   if (t.id === "setLog") settings.showLog = t.checked;
