@@ -23,8 +23,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--good); outline-offset: 2px; }
 
 #app {
-  height: 100dvh; display: flex; flex-direction: column; gap: 12px;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  height: 100vh; height: 100dvh; height: var(--app-h, 100dvh); display: flex; flex-direction: column; gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
 
 /* 상태 표시줄 */
@@ -50,10 +50,11 @@ header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px
 #app[data-layout="tall"] #keys { height: clamp(200px, 34dvh, 300px); }
 #app[data-layout="tall"][data-keys="row"] #keys { height: clamp(96px, 17dvh, 150px); }
 
-#app[data-layout="square"] #left { flex: none; }
-#app[data-layout="square"][data-log="on"] #left { flex: .8; }
-#app[data-layout="square"][data-log="on"] #area { display: flex; flex: 1; order: 2; }
-#app[data-layout="square"] #keys { flex: 1; }
+/* 폴드 펼친 세로 화면: 키 높이를 정해 두고, 남는 공간은 LCD 위(안내·로그)로 */
+#app[data-layout="square"] #left { flex: 1; }
+#app[data-layout="square"] #area { display: flex; flex: 1; }
+#app[data-layout="square"] #keys { height: clamp(180px, 26dvh, 280px); }
+#app[data-layout="square"][data-keys="row"] #keys { height: clamp(96px, 13dvh, 140px); }
 
 #app[data-layout="wide"] #body { flex-direction: row; }
 #app[data-layout="wide"] #left { flex: 1.6; }

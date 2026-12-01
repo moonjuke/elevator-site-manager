@@ -374,6 +374,9 @@ for (const key of document.querySelectorAll(".key")) {
 function applyLayout() {
   const w = innerWidth;
   const h = innerHeight;
+  // 실제로 보이는 높이에 맞춤(브라우저 아래 도구줄·내비게이션 바에 키가 가려지지 않게)
+  const vv = window.visualViewport;
+  app.style.setProperty("--app-h", Math.round(vv && vv.scale === 1 ? Math.min(vv.height, h) : h) + "px");
   const wide = w > h;
   const tall = !wide && (settings.layout === "tall" || (settings.layout === "auto" && h > w * 1.5));
   app.dataset.layout = tall ? "tall" : wide && !settings.oneRow ? "wide" : "square";
@@ -385,6 +388,7 @@ function applyLayout() {
   sizeLcd();
 }
 addEventListener("resize", applyLayout);
+if (window.visualViewport) visualViewport.addEventListener("resize", applyLayout);
 
 // ---------------------------------------------------------------- 설정 창
 const dlgSettings = $("dlgSettings");
