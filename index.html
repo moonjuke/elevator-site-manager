@@ -187,12 +187,55 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .result-a{color:var(--done)} .result-b{color:var(--todo)} .result-c{color:var(--risk)}
 .actions{grid-column:1/-1;display:flex;gap:8px;margin-top:6px}
 .actions a{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:8px 0;font-size:calc(13px * var(--fs,1));font-weight:600;text-align:center;text-decoration:none;color:var(--fg)}
-.kmap{height:52vh;min-height:280px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--surface);display:flex;align-items:center;justify-content:center;margin:8px 0 4px}
+.kmap-wrap{position:relative;margin:8px 0 4px;min-width:0}
+.kmap{height:52vh;min-height:280px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--surface);display:flex;align-items:center;justify-content:center;isolation:isolate}
 .kmap .empty{border:0;background:none}
-.kpin{min-width:30px;height:30px;padding:0 8px;border-radius:999px;border:2px solid #fff;background:var(--todo);color:#fff;font-weight:800;font-size:calc(13px * var(--fs,1));box-shadow:0 1px 5px rgba(0,0,0,.45);transform:translateY(-6px);cursor:pointer}
-.kpin.sel{background:var(--risk);transform:translateY(-6px) scale(1.15)}
+.kpin{min-width:30px;height:30px;padding:0 8px;border-radius:999px;border:2px solid #fff;background:var(--pc,var(--todo));color:var(--pi,#fff);font-weight:800;font-size:calc(13px * var(--fs,1));box-shadow:0 1px 5px rgba(0,0,0,.45);transform:translateY(-6px);cursor:pointer;position:relative}
+.kpin.sel{transform:translateY(-6px) scale(1.25);box-shadow:0 0 0 3px #17212b,0 2px 8px rgba(0,0,0,.5)}
+.kpin.pulse::after{content:"";position:absolute;inset:-4px;border-radius:999px;border:3px solid #17212b;opacity:0;animation:kpulse 1s ease-out 2;pointer-events:none}
+@keyframes kpulse{from{transform:scale(1);opacity:.9}to{transform:scale(2.2);opacity:0}}
+@media (prefers-reduced-motion: reduce){.kpin.pulse::after{animation:none}}
+/* 고른 현장 이름표: 핀 바로 위 (지도 그림은 늘 밝아 색을 고정) */
+.ktag{transform:translateY(-30px);background:#17212b;color:#fff;border-radius:8px;padding:5px 9px;font-weight:700;font-size:calc(12.5px * var(--fs,1));white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.35);pointer-events:none;position:relative}
+.ktag small{font-weight:500;opacity:.8;margin-left:6px}
+.ktag::after{content:"";position:absolute;left:50%;bottom:-5px;margin-left:-5px;border:5px solid transparent;border-bottom:0;border-top-color:#17212b}
+/* 지도 위 단추: 크게 보기(보통) / 닫기·거리·개수(크게 볼 때) / 팀 색 설명(둘 다) */
+.kmap-top{position:absolute;top:0;left:0;right:0;z-index:3;display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 8px;padding:10px;pointer-events:none}
+.kmap-top > *{pointer-events:auto}
+.kmap-wrap:not(.ready):not(.full) .kmap-top{display:none}
+.kmap-x,.kmap-r,.kmap-n{display:none}
+.kmap-big,.kmap-x{align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:10px;padding:8px 12px;font-weight:700;font-size:calc(13.5px * var(--fs,1));box-shadow:0 1px 6px rgba(0,0,0,.25);cursor:pointer;line-height:1.2}
+.kmap-big{display:inline-flex;margin-left:auto}
+.kmap-big svg,.kmap-x svg{width:16px;height:16px;flex:none}
+.kmap-leg{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:calc(12px * var(--fs,1));font-weight:600;box-shadow:0 1px 6px rgba(0,0,0,.2);max-width:calc(100% - 130px)}
+.kmap-leg:empty{display:none}
+.tdot{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.tdot::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--tc,var(--muted));box-shadow:0 0 0 1.5px var(--surface);flex:none}
+.kmap-wrap.full{position:fixed!important;inset:0!important;z-index:25;margin:0!important;background:var(--bg)}
+.kmap-wrap.full .kmap{height:100%!important;min-height:0;border:0;border-radius:0}
+.kmap-wrap.full .kmap-top{padding:max(10px,env(safe-area-inset-top,0px)) max(10px,env(safe-area-inset-right,0px)) 10px max(10px,env(safe-area-inset-left,0px))}
+.kmap-wrap.full .kmap-big{display:none}
+.kmap-wrap.full .kmap-x{display:inline-flex}
+.kmap-wrap.full .kmap-r{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.kmap-wrap.full .kmap-r .rchip{box-shadow:0 1px 5px rgba(0,0,0,.22)}
+.kmap-wrap.full .kmap-n{display:inline-block;align-self:center;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:calc(12.5px * var(--fs,1));font-weight:700;box-shadow:0 1px 5px rgba(0,0,0,.22)}
+.kmap-wrap.full .kmap-leg{flex-basis:auto;max-width:100%}
+.kmap-card{display:none}
+.kmap-wrap.full .kmap-card:not([hidden]){display:block;position:absolute;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom,0px));width:min(520px,calc(100% - 20px));max-height:55%;overflow:auto;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.kmap-card .site{border:0;box-shadow:none;padding-right:44px}
+.kmap-cx{position:absolute;top:6px;right:6px;z-index:1;width:34px;height:34px;border:0;border-radius:50%;background:var(--bg);color:var(--fg);font-size:calc(16px * var(--fs,1));line-height:1;cursor:pointer}
+html.map-full,html.map-full body{overflow:hidden}
+#nearList .site[data-bcard]{cursor:pointer}
+.fold-h[data-fold="near"]{flex-wrap:wrap;row-gap:2px}
+.fold-h[data-fold="near"] h2{white-space:nowrap}
 .me-dot{width:16px;height:16px;border-radius:50%;background:#2f7cf6;border:3px solid #fff;box-shadow:0 0 0 7px rgba(47,124,246,.25)}
 .site.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+/* 지도 옆 목록: 누른 현장 카드는 눌린 칸처럼 (배경·두꺼운 테두리), 누르는 순간 살짝 들어감 */
+#nearList .site[data-bcard]{transition:transform .08s ease,background-color .15s ease,box-shadow .15s ease}
+#nearList .site[data-bcard]:active{transform:scale(.985)}
+#nearList .site.sel,.kmap-card .site.sel{background:var(--accent-soft);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),inset 0 2px 6px rgba(0,0,0,.08)}
+#nearList .site.sel .name{color:var(--accent)}
+.kmap-card .site.sel{background:var(--surface);box-shadow:none}
 .actions button{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:8px 0;font-size:calc(13px * var(--fs,1));font-weight:600}
 .actions{flex-wrap:wrap}
 .pick{flex:1 1 100%;display:flex;align-items:center;gap:10px;font-size:calc(13px * var(--fs,1));font-weight:600;color:var(--muted)}
@@ -263,7 +306,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .member small{display:block;color:var(--muted);overflow-wrap:anywhere}
 .member button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 10px;font-size:calc(12.5px * var(--fs,1));font-weight:600}
 .member button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:calc(100% - 32px);background:var(--fg);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:calc(13px * var(--fs,1));z-index:20}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:calc(100% - 32px);background:var(--fg);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:calc(13px * var(--fs,1));z-index:40}
 .chips-row{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
 #screenPick{flex-wrap:wrap}
 .rchip{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:calc(13px * var(--fs,1));font-weight:600;color:var(--muted)}
@@ -282,7 +325,8 @@ html[data-layout="pc"] #view.tab-month > *,html[data-layout="pc"] #view.tab-left
 html[data-layout="pc"] #view.tab-month > .cal{grid-column:1}
 html[data-layout="pc"] #view.tab-month > .pane,html[data-layout="pc"] #view.tab-left.map > .pane{grid-column:2}
 html[data-layout="pc"] #view.tab-month .list,html[data-layout="pc"] #view.tab-left.map .list{grid-template-columns:minmax(0,1fr)}
-html[data-layout="pc"] #view.tab-left.map > .kmap{grid-column:1;height:calc(100vh - 140px);position:sticky;top:12px;margin:0}
+html[data-layout="pc"] #view.tab-left.map > .kmap-wrap{grid-column:1;position:sticky;top:12px;margin:0}
+html[data-layout="pc"] #view.tab-left.map > .kmap-wrap .kmap{height:calc(100vh - 140px)}
 html[data-layout="pc"] .day{min-height:84px}
 html[data-layout="pc"] .sheet{max-width:640px;border-radius:16px;margin-bottom:5vh}
 html[data-layout="pc"] .settings{max-width:760px;width:100%;align-self:center}
@@ -1453,15 +1497,33 @@ function locate(){
   return new Promise(res=>navigator.geolocation.getCurrentPosition(
     p=>res({lat:p.coords.latitude, lng:p.coords.longitude}), ()=>res(null), {timeout:8000, maximumAge:120000}));
 }
-/* 이번 달 미점검 현장을 건물별로 묶는다 */
+/* 팀 색: 팀이 둘 이상일 때만. 팀 목록 순서로 색을 정해 두어 팀을 골라 봐도 색이 바뀌지 않는다.
+   지도 그림은 늘 밝아서 핀 색도 하나로 고정하고, 목록의 팀 표시도 같은 색을 써서 핀과 바로 맞춰 볼 수 있게 한다.
+   [바탕, 숫자 글자] — 밝은 바탕(주황·청록·노랑·분홍·빨강)은 어두운 글자 */
+const TEAM_PIN = [["#257de0","#fff"],["#f47230","#17212b"],["#00b894","#17212b"],["#f2a600","#17212b"],["#ee7fac","#17212b"],["#008a17","#fff"],["#6a4ce2","#fff"],["#ec4647","#17212b"]];
+const TEAM_ETC = ["#5f6b76","#fff"];                    // 9번째 팀부터는 회색 하나로 (색을 돌려 쓰지 않는다)
+const teamPin = i => i == null ? null : (TEAM_PIN[i] || TEAM_ETC);
+function teamIndex(){
+  if (Data !== ApiSource || !state.sites.length) return null;
+  const gs = teamGroups(loadCfg()); if (gs.length < 2) return null;
+  const by = new Map(); gs.forEach((g, i)=>g.nos.forEach(n=>by.set(n, i)));
+  return {names: gs.map(g=>g.name), of: s=>by.get(String(s.id))};
+}
+const teamDots = teams => (teams||[]).map(t=>`<span class="tdot" style="--tc:${teamPin(t.i)[0]}">${esc(t.name)}</span>`).join("");
+/* 이번 달 미점검 현장을 건물별로 묶는다. teams: 그 건물 미점검 호기의 팀 (많은 팀부터, 핀 색은 첫 팀) */
 function todoGroups(){
-  const g = new Map();
+  const g = new Map(), T = teamIndex();
   V.checks.filter(c=>!c.done).forEach(c=>{
     const s = siteOf(c.siteId); if (!s) return;
     const k = buldKey(s), o = g.get(k) || {key:k, name:buldName(s), addr:s.addr, sites:[]};
     o.sites.push(s); g.set(k, o);
   });
-  return [...g.values()].map(o=>({...o, geo: geoOf(o.sites[0])}));
+  return [...g.values()].map(o=>{
+    const n = new Map();
+    if (T) o.sites.forEach(s=>{ const i = T.of(s); if (i != null) n.set(i, (n.get(i)||0) + 1); });
+    const teams = [...n].sort((a,b)=>b[1]-a[1] || a[0]-b[0]).map(([i])=>({i, name: T.names[i]}));
+    return {...o, geo: geoOf(o.sites[0]), teams};
+  });
 }
 /* 길안내: 좌표로 바로 경로 안내 (카카오내비는 카카오 SDK, 없으면 카카오맵 경로) */
 function routeLinks(name, g){
@@ -1491,7 +1553,7 @@ function nearCard(g){
   const units = g.sites.map(s=>(String(s.name).match(/(\d+)호기$/)||[])[1]).filter(Boolean);
   return `<article class="site${g.key===state.selB?" sel":""}" data-bcard="${esc(g.key)}">
     <div class="name">${esc(g.name)}</div><span class="badge t">미점검 ${g.sites.length}대</span>
-    <div class="meta">${g.dist!=null?`<span><b>${fmtKm(g.dist)}</b></span>`:g.geo?"":`<span>위치를 찾지 못함</span>`}${units.length?`<span>${units.join(", ")}호기</span>`:`<span>${g.sites.map(s=>s.elevNo).join(", ")}</span>`}</div>
+    <div class="meta">${teamDots(g.teams)}${g.dist!=null?`<span><b>${fmtKm(g.dist)}</b></span>`:g.geo?"":`<span>위치를 찾지 못함</span>`}${units.length?`<span>${units.join(", ")}호기</span>`:`<span>${g.sites.map(s=>s.elevNo).join(", ")}</span>`}</div>
     ${g.addr ? `<button class="addr" data-act="nav" data-id="${g.sites[0].id}">${esc(g.addr)} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
     ${memoLine(g.sites[0])}
     <div class="actions">${goButtons(g)}</div>
@@ -1503,7 +1565,8 @@ function renderNear(groups, R, me){
   const arr = groups.filter(inR).sort((a,b)=>(b.key===state.selB)-(a.key===state.selB) || (a.dist??9e9)-(b.dist??9e9));
   const miss = (!me || !R) ? groups.filter(g=>!g.geo) : [];
   renderNear.last = [groups, R, me];
-  $("nearSub").textContent = me ? (R ? `내 위치 ${R}km 안 ${arr.length}곳` : `가까운 순 ${arr.length}곳`) : "내 위치를 몰라 주소 순";
+  $("nearSub").textContent = (me ? (R ? `내 위치 ${R}km 안 ${arr.length}곳` : `가까운 순 ${arr.length}곳`) : "내 위치를 몰라 주소 순")
+    + (arr.length && $("kmapWrap")?.classList.contains("ready") ? " · 누르면 지도에 표시" : "");
   const all = [...arr, ...miss], cmp = isFold("near") && all.length > 0;
   list.classList.toggle("cmp", cmp);
   list.innerHTML = !all.length ? `<div class="empty">${R}km 안에 미점검 현장이 없습니다. 거리를 넓혀 보세요.</div>`
@@ -1511,6 +1574,7 @@ function renderNear(groups, R, me){
 }
 async function drawMap(){
   const token = drawMap.n = (drawMap.n||0) + 1;
+  drawMap.cur = null;
   const msg = t=>{ const m = $("kmapMsg"); if (m) m.textContent = t; };
   const R = state.radius ?? 10;
   if (!window.KAKAO_JS_KEY){ msg("카카오 지도 키가 아직 없어 지도를 보여 줄 수 없습니다."); renderNear(todoGroups(), 0, null); return; }
@@ -1530,21 +1594,83 @@ async function drawMap(){
     const p = new kakao.maps.LatLng(here.lat, here.lng); bounds.extend(p);
     new kakao.maps.CustomOverlay({map, position:p, content:'<div class="me-dot" aria-label="내 위치"></div>', zIndex:3});
   }
-  const pins = [];
+  const pins = new Map();                                            // 건물 → {pin, ov, g, pos}
+  let tag = null;
+  // 고른 건물: 핀을 크게·테두리, 이름표를 붙이고 한 번 깜빡인다. 목록에서 골랐으면 지도를 그 자리로 옮긴다
+  const select = (key, how)=>{
+    state.selB = key;
+    pins.forEach((p, k)=>{ const on = k===key; p.pin.classList.toggle("sel", on); p.pin.classList.remove("pulse"); p.ov.setZIndex(on ? 5 : 2); });
+    if (tag){ tag.setMap(null); tag = null; }
+    const p = pins.get(key); if (!p) return;
+    const t = document.createElement("div"); t.className = "ktag";
+    t.innerHTML = `${esc(p.g.name)}<small>미점검 ${p.g.sites.length}대</small>`;
+    tag = new kakao.maps.CustomOverlay({map, position:p.pos, content:t, yAnchor:1, zIndex:6});
+    if (!how) return;
+    p.pin.classList.remove("pulse"); void p.pin.offsetWidth; p.pin.classList.add("pulse");
+    clearTimeout(select.t); select.t = setTimeout(()=>p.pin.classList.remove("pulse"), 2200);
+    if (how === "list"){ if (map.getLevel() > 5) map.setLevel(5); map.panTo(p.pos); }
+  };
   shown.forEach(g=>{
     const pos = new kakao.maps.LatLng(g.geo.lat, g.geo.lng); bounds.extend(pos);
-    const pin = document.createElement("button");
-    pin.className = "kpin" + (g.key===state.selB ? " sel" : ""); pin.textContent = g.sites.length; pin.setAttribute("aria-label", `${g.name} 미점검 ${g.sites.length}대`);
+    const pin = document.createElement("button"), tp = teamPin(g.teams[0]?.i);
+    pin.className = "kpin"; pin.textContent = g.sites.length;
+    if (tp){ pin.style.setProperty("--pc", tp[0]); pin.style.setProperty("--pi", tp[1]); }
+    pin.setAttribute("aria-label", `${g.name}${g.teams.length ? " · "+g.teams.map(t=>t.name).join(", ") : ""} 미점검 ${g.sites.length}대`);
     pin.onclick = ()=>{
-      state.selB = g.key; pins.forEach(x=>x.classList.toggle("sel", x===pin));
+      select(g.key, "pin");
+      if (state.mapFull){ showMapCard(g.key); return; }
       renderNear(groups, R, here); $("nearList")?.firstElementChild?.scrollIntoView({behavior:"smooth", block:"nearest"});
     };
-    pins.push(pin);
-    new kakao.maps.CustomOverlay({map, position:pos, content:pin, clickable:true, zIndex:2});
+    pins.set(g.key, {pin, g, pos, ov: new kakao.maps.CustomOverlay({map, position:pos, content:pin, clickable:true, zIndex:2})});
   });
   if (shown.length) map.setBounds(bounds, 40, 30, 40, 30);
+  kakao.maps.event.addListener(map, "click", ()=>{ if (state.mapFull) showMapCard(null); });   // 크게 볼 때 빈 곳을 누르면 현장 정보 닫기
+  drawMap.cur = {map, groups, select, has: k=>pins.has(k)};
+  const w = $("kmapWrap"); w?.classList.add("ready");
+  const legT = new Map(); shown.forEach(g=>g.teams.forEach(t=>legT.set(t.i, t)));
+  if ($("kmapLeg")) $("kmapLeg").innerHTML = teamDots([...legT.values()].sort((a,b)=>a.i-b.i));
+  if ($("kmapN")) $("kmapN").textContent = `미점검 ${shown.length}곳 · ${shown.reduce((n,g)=>n+g.sites.length, 0)}대`;
+  if (pins.has(state.selB)){ select(state.selB); if (state.mapFull) showMapCard(state.selB); }
   renderNear(groups, R, here);
 }
+/* 지도 크게 보기: 남은 현장 지도를 화면 전체로. 닫기 단추, 폰의 뒤로 가기, PC의 Esc로 닫힌다 */
+function setMapFull(on, fromHistory){
+  const w = $("kmapWrap");
+  on = !!on && !!w;
+  if (!!state.mapFull === on) return;
+  state.mapFull = on;
+  document.documentElement.classList.toggle("map-full", on);
+  if (w){ w.classList.toggle("full", on); if (!on) showMapCard(null); }
+  if (on){ if (!history.state?.mapfull) try { history.pushState({mapfull: 1}, ""); } catch(_){} }
+  else if (!fromHistory && history.state?.mapfull) history.back();
+  const m = drawMap.cur?.map;
+  if (m){ const c = m.getCenter(); requestAnimationFrame(()=>{ m.relayout(); m.setCenter(c); }); }
+  if (on && drawMap.cur?.has(state.selB)) showMapCard(state.selB);
+  w?.querySelector(on ? ".kmap-x" : ".kmap-big")?.focus({preventScroll: true});
+}
+/* 크게 볼 때 핀을 누르면 아래에 그 건물 카드 (길안내·메모 단추 그대로) */
+function showMapCard(key){
+  const box = $("kmapCard"); if (!box) return;
+  const g = key && drawMap.cur?.groups.find(x=>x.key===key);
+  box.hidden = !g;
+  box.innerHTML = g ? `<button class="kmap-cx" data-mapcard="0" aria-label="현장 정보 닫기">✕</button>${nearCard(g)}` : "";
+}
+/* 목록에서 현장 카드를 누르면: 카드는 눌린 칸처럼, 지도는 그 현장으로 옮겨 핀을 강조 */
+function focusOnMap(key){
+  const d = drawMap.cur; if (!d) return;
+  state.selB = key;
+  document.querySelectorAll("#view [data-bcard]").forEach(el=>el.classList.toggle("sel", el.dataset.bcard===key));
+  if (!d.has(key)){ const g = d.groups.find(x=>x.key===key); toast(g && !g.geo ? "이 현장은 지도에서 위치를 찾지 못했습니다." : "지도에 없는 현장입니다. 거리를 넓혀 보세요."); return; }
+  d.select(key, "list");
+  const w = $("kmapWrap");
+  if (w && !state.mapFull){ const r = w.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) w.scrollIntoView({behavior:"smooth", block:"start"}); }
+}
+window.addEventListener("popstate", ()=>{ if (state.mapFull && !history.state?.mapfull) setMapFull(false, true); });
+if (history.state?.mapfull) try { history.replaceState(null, ""); } catch(_){}   // 크게 본 채 새로고침했으면 보통 화면으로 시작
+document.addEventListener("keydown", e=>{
+  if (e.key === "Escape" && state.mapFull && !document.querySelector(".sheet-bg:not([hidden])")) setMapFull(false);
+});
+window.addEventListener("resize", ()=>{ const m = drawMap.cur?.map; if (state.mapFull && m) m.relayout(); });
 function renderLeft(){
   const left = V.checks.filter(c=>!c.done).sort((a,b)=>(a.date||Infinity)-(b.date||Infinity));
   const mine = V.checks.filter(c=>c.manual);
@@ -1553,9 +1679,21 @@ function renderLeft(){
       <button class="rchip" data-lview="list" aria-pressed="${mode==="list"}">목록</button><button class="rchip" data-lview="map" aria-pressed="${mode==="map"}">지도</button></div>` : "";
   if (mode === "map"){
     const R = state.radius ?? 10;
+    const radius = [5,10,20,0].map(r=>`<button class="rchip" data-radius="${r}" aria-pressed="${r===R}">${r?`${r}km 안`:"전체"}</button>`).join("");
+    const ic = d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
     $("view").innerHTML = `${toggle}
-      <div class="chips-row" role="group" aria-label="거리" style="margin-top:8px">${[5,10,20,0].map(r=>`<button class="rchip" data-radius="${r}" aria-pressed="${r===R}">${r?`${r}km 안`:"전체"}</button>`).join("")}</div>
-      <div class="kmap" id="kmap"><div class="empty" id="kmapMsg">지도를 불러오는 중입니다…</div></div>
+      <div class="chips-row" role="group" aria-label="거리" style="margin-top:8px">${radius}</div>
+      <div class="kmap-wrap${state.mapFull ? " full" : ""}" id="kmapWrap">
+        <div class="kmap" id="kmap"><div class="empty" id="kmapMsg">지도를 불러오는 중입니다…</div></div>
+        <div class="kmap-top">
+          <button class="kmap-x" data-mapfull="0">${ic("M6 6l12 12M18 6L6 18")}닫기</button>
+          <div class="kmap-r" role="group" aria-label="거리">${radius}</div>
+          <span class="kmap-n" id="kmapN"></span>
+          <div class="kmap-leg" id="kmapLeg" aria-label="팀 색"></div>
+          <button class="kmap-big" data-mapfull="1">${ic("M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7")}크게 보기</button>
+        </div>
+        <div class="kmap-card" id="kmapCard" hidden></div>
+      </div>
       <div class="pane">${foldHead("near", `${state.m+1}월 미점검 현장`, "", "", "nearSub")}
       <div class="list" id="nearList" data-sec="near"></div></div>`;
     $("view").classList.add("map");
@@ -1576,6 +1714,8 @@ function render(){
   document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===state.tab));
   ({month:renderMonth, day:renderDay, left:renderLeft, insp:renderInsp})[state.tab]();
   $("view").insertAdjacentHTML("afterbegin", riskBox());
+  if (!$("kmap")) drawMap.cur = null;
+  if (state.mapFull && !$("kmapWrap")) setMapFull(false);      // 지도가 없는 화면으로 바뀌면 크게 보기도 끝
   if (rep.open) renderReport();
 }
 
@@ -1700,6 +1840,11 @@ $("view").addEventListener("click", async e=>{
     if (card){ card.scrollIntoView({behavior:"smooth", block:"center"}); card.classList.add("flash"); setTimeout(()=>card.classList.remove("flash"), 1600); }
     return;
   }
+  const mf = e.target.closest("[data-mapfull]");
+  if (mf){ setMapFull(mf.dataset.mapfull === "1"); return; }
+  if (e.target.closest("[data-mapcard]")){ showMapCard(null); return; }
+  const bc = e.target.closest("[data-bcard]");
+  if (bc && drawMap.cur && !e.target.closest("button, a, input, label, select, textarea")){ focusOnMap(bc.dataset.bcard); return; }
   const lv = e.target.closest("[data-lview]");
   if (lv){ state.leftView = lv.dataset.lview; try { localStorage.setItem("elv-leftview", state.leftView); } catch(_){} render(); return; }
   const rd = e.target.closest("[data-radius]");
