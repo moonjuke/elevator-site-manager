@@ -424,6 +424,7 @@
       catch(err){ toast("저장하지 못했습니다: " + (err.message || err)); }
       render(); if (cur?.site === s) paintMine();
     } else if (k === "undo" && c){
+      if (!confirmUndo(s, c)) return;
       act.disabled = true;
       try { await Manual.remove(ym(state.y, state.m), s.id); undoManual(c); }
       catch(err){ toast("취소하지 못했습니다. 표시한 사람이나 관리자만 취소할 수 있습니다."); }

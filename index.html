@@ -1900,6 +1900,11 @@ function undoManual(c){
   Object.assign(c, c.orig || {date:null, result:null, inspector:"", st:"", en:""});
   c.done = false; c.manual = false; delete c.orig;
 }
+/* 완료 취소는 잘못 눌러도 바로 지워지지 않게 한 번 더 묻는다 (현장 카드·QR 카드 공용) */
+function confirmUndo(s, c){
+  const when = c && c.manualDate ? `${fmtDate(c.manualDate)}에 ` : "", who = c && c.manualBy ? `${c.manualBy}님이 ` : "";
+  return confirm(`${s.name}(${s.elevNo}) 직접 완료를 취소할까요?\n${who}${when}표시한 점검 완료가 지워집니다.${window.Team?.user ? " 팀원 모두의 화면에서 지워집니다." : ""}`);
+}
 function saveManual(o){ try{ localStorage.setItem(LS_KEY, JSON.stringify(o)); }catch(e){} }
 /* 직접 완료 저장소: 로그인 안 하면 이 기기, 팀 로그인하면 Firebase (team.js) */
 const LocalManual = {
@@ -2048,6 +2053,7 @@ $("view").addEventListener("click", async e=>{
     catch(e){ toast("저장하지 못했습니다: "+(e.message||e)); }
     render();
   } else if (act.dataset.act==="undo"){
+    if (!confirmUndo(s, state.checks.find(c=>c.siteId===s.id))) return;
     act.disabled = true;
     try { await Manual.remove(ym(state.y,state.m), s.id); undoManual(state.checks.find(c=>c.siteId===s.id)); }
     catch(e){ toast("취소하지 못했습니다. 표시한 사람이나 관리자만 취소할 수 있습니다."); }
