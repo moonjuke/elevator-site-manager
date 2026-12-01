@@ -230,12 +230,14 @@ html.map-full,html.map-full body{overflow:hidden}
 .fold-h[data-fold="near"] h2{white-space:nowrap}
 .me-dot{width:16px;height:16px;border-radius:50%;background:#2f7cf6;border:3px solid #fff;box-shadow:0 0 0 7px rgba(47,124,246,.25)}
 .site.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-/* 지도 옆 목록: 누른 현장 카드는 눌린 칸처럼 (배경·두꺼운 테두리), 누르는 순간 살짝 들어감 */
-#nearList .site[data-bcard]{transition:transform .08s ease,background-color .15s ease,box-shadow .15s ease}
-#nearList .site[data-bcard]:active{transform:scale(.985)}
-#nearList .site.sel,.kmap-card .site.sel{background:var(--accent-soft);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),inset 0 2px 6px rgba(0,0,0,.08)}
-#nearList .site.sel .name{color:var(--accent)}
-.kmap-card .site.sel{background:var(--surface);box-shadow:none}
+/* 현장 카드(모든 탭·지도 옆 목록): 누른 카드는 눌린 칸처럼 (배경·두꺼운 테두리), 누르는 순간 살짝 들어감.
+   두 번 누르면(PC 더블 클릭) 정보 전체 — 폰에서 두 번 탭해도 화면이 확대되지 않게 touch-action */
+#view .site[data-site],#view .site[data-bcard]{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .08s ease,background-color .15s ease,box-shadow .15s ease}
+#view .site[data-site]:active:not(:has(button:active,a:active)),#view .site[data-bcard]:active:not(:has(button:active,a:active)){transform:scale(.985)}
+#view .site.sel{background:var(--accent-soft);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),inset 0 2px 6px rgba(0,0,0,.08)}
+#view .site.sel .name{color:var(--accent)}
+#view .kmap-card .site.sel{background:var(--surface);box-shadow:none}
+@media (prefers-reduced-motion: reduce){#view .site[data-site],#view .site[data-bcard]{transition:none}#view .site:active{transform:none!important}}
 .actions button{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:8px 0;font-size:calc(13px * var(--fs,1));font-weight:600}
 .actions{flex-wrap:wrap}
 .pick{flex:1 1 100%;display:flex;align-items:center;gap:10px;font-size:calc(13px * var(--fs,1));font-weight:600;color:var(--muted)}
@@ -1271,6 +1273,35 @@ function saveMemo(){
   if (team){ memoSync(); toast(memoErr() || !memoSrv || navigator.onLine === false ? "이 기기에 저장했습니다. 연결되면 팀에 올라갑니다." : "메모를 저장했습니다. 팀원에게도 보입니다."); }
   else toast("메모를 저장했습니다.");
 }
+/* 현장 카드 누르기: 한 번 누르면 그 카드를 눌린 칸으로 표시(다시 그려도 유지),
+   두 번 누르면(PC 더블 클릭, 폰 두 번 탭) 그 승강기의 정보센터 정보 전체(detail.js).
+   카드 안의 단추·링크(메모·브리핑·팀 옮기기·지도·완료 표시)는 그대로 그 단추 일만 한다.
+   폰 브라우저는 두 번 탭을 dblclick으로 주지 않는 경우가 있어 누른 간격으로 직접 가린다 */
+const selCls = s => state.selSite != null && String(s.id) === String(state.selSite) ? " sel" : "";
+const TAP2_MS = 400, TAP2_PX = 32, TAP_HINT_KEY = "elv-tap2-hint";
+let lastTap = null;
+function selectSite(id){
+  state.selSite = String(id);
+  document.querySelectorAll("#view .site[data-site]").forEach(el=>el.classList.toggle("sel", el.dataset.site === state.selSite));
+}
+function cardTap(e){
+  if (e.target.closest("button, a, input, label, select, textarea, summary, [contenteditable]")) return false;
+  const card = e.target.closest(".site[data-site], .site[data-bcard]"); if (!card || !$("view").contains(card)) return false;
+  const key = card.dataset.site != null ? "s|" + card.dataset.site : "b|" + card.dataset.bcard, now = Date.now();
+  // 간격: 손가락은 0.4초, 마우스는 운영체제 더블 클릭 설정(브라우저가 detail로 알려 줌)을 따라 0.8초까지
+  const dbl = !!lastTap && lastTap.key === key && now - lastTap.t < (e.detail >= 2 ? 800 : TAP2_MS) && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < TAP2_PX;
+  lastTap = dbl ? null : {key, t: now, x: e.clientX, y: e.clientY};
+  const site = card.dataset.site != null ? siteOf(card.dataset.site) || state.sites.find(x=>String(x.id)===card.dataset.site)
+    : todoGroups().find(g=>g.key===card.dataset.bcard)?.sites[0];
+  if (dbl){ if (site && window.SiteDetail) SiteDetail.open(site); return true; }
+  if (card.dataset.bcard != null){
+    if (drawMap.cur) focusOnMap(card.dataset.bcard);
+    else { state.selB = card.dataset.bcard; document.querySelectorAll("#view [data-bcard]").forEach(el=>el.classList.toggle("sel", el.dataset.bcard === state.selB)); }
+  }
+  else selectSite(card.dataset.site);
+  try { if (!localStorage.getItem(TAP_HINT_KEY) && window.SiteDetail){ localStorage.setItem(TAP_HINT_KEY, "1"); toast("현장 카드를 두 번 누르면 정보센터 정보를 모두 볼 수 있습니다."); } } catch(_){}
+  return true;
+}
 function siteCard(c, opts={}){
   const s = siteOf(c.siteId);
   let badge;
@@ -1281,7 +1312,7 @@ function siteCard(c, opts={}){
   else badge = `<span class="badge t">예정 ${fmtDate(c.date)}</span>`;
   const rc = /C|긴급/.test(c.result||"") ? "c" : /B|주의/.test(c.result||"") ? "b" : "a";
   const res = c.manual ? `<span>정보센터 기록 없음</span>${c.manualBy?`<span>표시한 사람 ${c.manualBy}</span>`:""}` : c.done ? `<span>결과 <b class="result-${rc}">${c.result||"-"}</b></span>${c.inspector?`<span>점검자 ${c.inspector}</span>`:""}` : "";
-  return `<article class="site" data-site="${s.id}">
+  return `<article class="site${selCls(s)}" data-site="${s.id}">
     <div class="name">${s.name}</div>${badge}
     <div class="meta"><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${expireBadge(s)}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
     ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}" aria-label="${s.addr} 지도에서 보기">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
@@ -1426,7 +1457,7 @@ function renderInsp(){
       <span class="n">${d}</span><span class="chips">${e.insp.length?`<span class="chip i">검${e.insp.length}</span>`:""}${e.exp.length?`<span class="chip x">만${e.exp.length}</span>`:""}</span></button>`;
   }
   const sel = ev[state.day] || {insp:[], exp:[]};
-  const card = (s, top, sub)=>`<article class="site" data-site="${s.id}">
+  const card = (s, top, sub)=>`<article class="site${selCls(s)}" data-site="${s.id}">
       <div class="name">${s.name}</div>${top}
       <div class="meta"><span class="tag">${regionOf(s.addr)}</span><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${sub||""}
         ${s.lastInsp?`<span>최종 ${s.lastKind} ${s.lastInsp} ${s.lastResult}</span>`:""}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
@@ -1843,8 +1874,7 @@ $("view").addEventListener("click", async e=>{
   const mf = e.target.closest("[data-mapfull]");
   if (mf){ setMapFull(mf.dataset.mapfull === "1"); return; }
   if (e.target.closest("[data-mapcard]")){ showMapCard(null); return; }
-  const bc = e.target.closest("[data-bcard]");
-  if (bc && drawMap.cur && !e.target.closest("button, a, input, label, select, textarea")){ focusOnMap(bc.dataset.bcard); return; }
+  if (cardTap(e)) return;                                   // 현장 카드 빈 곳: 한 번 = 눌린 칸(지도 목록이면 지도로), 두 번 = 정보 전체
   const lv = e.target.closest("[data-lview]");
   if (lv){ state.leftView = lv.dataset.lview; try { localStorage.setItem("elv-leftview", state.leftView); } catch(_){} render(); return; }
   const rd = e.target.closest("[data-radius]");
@@ -1894,6 +1924,10 @@ $("view").addEventListener("click", async e=>{
   } else if (act.dataset.act==="team"){
     openTeamSheet(s);
   }
+});
+/* PC에서 카드를 더블 클릭할 때 글자가 파랗게 선택되지 않게 */
+$("view").addEventListener("mousedown", e=>{
+  if (e.detail > 1 && e.target.closest(".site[data-site], .site[data-bcard]") && !e.target.closest("input, textarea, select")) e.preventDefault();
 });
 /* 팀 옮기기: 카드에서 바로 다른 팀으로 (팀 공용 설정이라 관리자만, 혼자 쓰면 이 기기 설정) */
 function canMoveTeam(){ return Data === ApiSource && (!window.Team?.user || Team.isAdmin); }
@@ -2337,5 +2371,6 @@ else load().then(openInsp);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 <script src="qr.js"></script>
+<script src="detail.js"></script>
 </body>
 </html>
