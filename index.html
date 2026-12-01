@@ -902,32 +902,15 @@ function riskBadge(s){
   if (k.fail) return `<span class="tag" style="color:var(--risk);border-color:var(--risk)">불합격 · 재검사 필요</span>`;
   return `<span class="tag" style="color:var(--risk);border-color:var(--risk)">조건부합격 보완 ${k.left===null?"기한 확인":k.left>=0?`D-${k.left}`:`기한 ${-k.left}일 지남`}</span>`;
 }
-/* 노후: 설치 15년 이상 정밀안전검사 대상, 21년 이상 노후.
-   중간에 리모델링하고 수시검사(합격)를 받았으면 그 검사일부터 센다 (사용자 요청).
-   검사이력 API는 수시검사 사유를 주지 않으므로 합격한 수시검사는 모두 리모델링으로 본다 */
-const passed = r => /합격/.test(String(r||"")) && !/불합격/.test(String(r||""));
-function remodelOf(rows){                                 // 검사이력 원본 행 → 가장 최근 합격 수시검사일 (없으면 "")
-  return (rows||[]).filter(r=>/수시/.test(String(r.inspctKind||"")) && passed(r.psexamYn)).map(r=>ymdStr(r.inspctDt)).filter(Boolean).sort().pop() || "";
-}
-function ageBase(s){
-  let base = parseYmd(s.installed), remodel = null;
-  const take = d => { if (d && (!base || d > base)){ base = d; remodel = d; } };
-  if (s.remodel) take(parseYmd(s.remodel));
-  // 정기검사 탭·팀 공용 기록의 검사이력에도 수시검사가 있으면
-  let items = state.insp?.[s.id];
-  if (!items){ const c = readInspCache()[s.id]; items = (c?.items||[]).map(r=>({date:parseYmd(r.d), res:r.res, kind:r.kind})); }
-  items.forEach(it=>{ if (/수시/.test(String(it.kind||"")) && passed(it.res)) take(it.date); });
-  return {base, remodel};
-}
-function ageOf(s){ const d = ageBase(s).base; return d ? Math.floor((TODAY - d)/(365.25*864e5)) : null; }
+/* 노후: 최초 설치일부터 센다. 15년 이상 정밀안전검사 대상, 21년 이상 노후.
+   수시검사(리모델링 등)는 연수 계산에 쓰지 않는다 (사용자 요청) */
+function ageOf(s){ const d = parseYmd(s.installed); return d ? Math.floor((TODAY - d)/(365.25*864e5)) : null; }
 function ageBadge(s){
-  const {base, remodel} = ageBase(s); if (!base) return "";
-  const y = Math.floor((TODAY - base)/(365.25*864e5));
-  const pre = remodel ? "리모델링 후 " : "";
-  const tip = remodel ? ` title="수시검사 ${fmtYmd(remodel)} 기준${s.installed ? ` · 최초 설치 ${s.installed}` : ""}"` : "";
-  if (y >= 21) return `<span class="tag"${tip} style="color:var(--risk);border-color:var(--risk)">${remodel ? pre : "노후 "}${y}년 · 21년 이상</span>`;
-  if (y >= 15) return `<span class="tag"${tip} style="color:var(--todo);border-color:var(--todo)">${pre}${y}년 · 정밀안전검사 대상</span>`;
-  return `<span${tip}>${remodel ? `리모델링 ${remodel.getFullYear()}년 · ${y}년` : `설치 ${y}년`}</span>`;
+  const y = ageOf(s); if (y === null) return "";
+  const tip = ` title="최초 설치 ${esc(s.installed)}"`;
+  if (y >= 21) return `<span class="tag"${tip} style="color:var(--risk);border-color:var(--risk)">노후 ${y}년 · 21년 이상</span>`;
+  if (y >= 15) return `<span class="tag"${tip} style="color:var(--todo);border-color:var(--todo)">${y}년 · 정밀안전검사 대상</span>`;
+  return `<span${tip}>설치 ${y}년</span>`;
 }
 const fmtYmd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 /* 모든 탭 맨 위에 고정: 조건부합격·불합격 현장 */
@@ -1002,9 +985,9 @@ async function siteInfo(cfg, no){
   let it; try { [it] = await callApi(cfg, "ElevatorInformationService/getElevatorViewM", {elevator_no:no}); }
   catch(e){ if (String(e.message).startsWith("NOT_REGISTERED") || (cfg.nos||[]).length < 3) throw e; }
   const mngr = it ? await getMngr(cfg, no) : undefined;
-  // 검사이력: 최근 결과(조건부·불합격)와 리모델링 수시검사를 함께 본다. 수시검사가 오래전일 수 있어 30건까지
+  // 검사이력: 가장 최근 결과가 조건부·불합격인지 본다
   const hist = it ? await callApi(cfg, "ElevatorInformationService/getElvtrInspctInqireM", {pageNo:1, numOfRows:30, elevator_no:no}).catch(()=>null) : null;
-  return { id:no, mngr, ...(hist ? {risk: histRisk(hist), remodel: remodelOf(hist)} : {}), elevNo:no,
+  return { id:no, mngr, ...(hist ? {risk: histRisk(hist)} : {}), elevNo:no,
     name: it ? `${it.buldNm}${it.elvtrAsignNo ? " "+it.elvtrAsignNo+"호기" : ""}` : `승강기 ${no}`,
     addr: it ? [it.address1, it.address2].filter(Boolean).join(" ") : "",
     kind: it?.elvtrKindNm || "", team: "", expire: ymdStr(it?.applcEnDt),
