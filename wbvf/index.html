@@ -47,14 +47,14 @@ header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px
 
 #app[data-layout="tall"] #left { flex: 1; }
 #app[data-layout="tall"] #area { display: flex; flex: 1; }
-#app[data-layout="tall"] #keys { height: clamp(200px, 34dvh, 300px); }
-#app[data-layout="tall"][data-keys="row"] #keys { height: clamp(96px, 17dvh, 150px); }
+#app[data-layout="tall"] #keys { height: min(calc(clamp(200px, 34dvh, 300px) * var(--key-scale, 1)), 58dvh); }
+#app[data-layout="tall"][data-keys="row"] #keys { height: min(calc(clamp(96px, 17dvh, 150px) * var(--key-scale, 1)), 40dvh); }
 
 /* 폴드 펼친 세로 화면: 키 높이를 정해 두고, 남는 공간은 LCD 위(안내·로그)로 */
 #app[data-layout="square"] #left { flex: 1; }
 #app[data-layout="square"] #area { display: flex; flex: 1; }
-#app[data-layout="square"] #keys { height: clamp(180px, 26dvh, 280px); }
-#app[data-layout="square"][data-keys="row"] #keys { height: clamp(96px, 13dvh, 140px); }
+#app[data-layout="square"] #keys { height: min(calc(clamp(180px, 26dvh, 280px) * var(--key-scale, 1)), 55dvh); }
+#app[data-layout="square"][data-keys="row"] #keys { height: min(calc(clamp(96px, 13dvh, 140px) * var(--key-scale, 1)), 35dvh); }
 
 #app[data-layout="wide"] #body { flex-direction: row; }
 #app[data-layout="wide"] #left { flex: 1.6; }
@@ -170,6 +170,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
     <label class="row"><span>일반 폰용 (S25 Ultra 등)</span><input type="radio" name="layout" value="tall"></label>
     <label class="row"><span>통신 로그 보기</span><input type="checkbox" id="setLog"></label>
     <div class="field"><span id="scaleLabel">LCD 글자 크기</span><input type="range" id="setScale" min="70" max="100" step="5"></div>
+    <div class="field"><span id="keyScaleLabel">키 높이</span><input type="range" id="setKeyScale" min="60" max="160" step="10">
+      <span class="note">세로 화면에서 키 높이를 바꿉니다. 가로 화면은 자동입니다.</span>
+    </div>
     <hr>
     <button type="button" class="ghost" id="btnClearLcd">LCD 화면 지우기</button>
     <button type="button" class="ghost" id="btnDemo2">체험: 현장 기록 재생</button>

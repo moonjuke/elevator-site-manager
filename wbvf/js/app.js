@@ -18,7 +18,7 @@ const app = $("app");
 const usbOk = "usb" in navigator && window.isSecureContext;
 
 // ---------------------------------------------------------------- 설정 (이 폰에만 저장)
-const DEFAULTS = { baud: 115200, pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, layout: "auto", showLog: false, lcdScale: 1 };
+const DEFAULTS = { baud: 115200, pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, layout: "auto", showLog: false, lcdScale: 1, keyScale: 1 };
 
 // 키 누름 확인: 누르는 순간 진동·초록 바탕(짧게 눌러도 이만큼은 보이게), 케이블로 나가면 둘레가 번쩍
 const VIBE_PRESS = 40;
@@ -381,6 +381,8 @@ function applyLayout() {
   const tall = !wide && (settings.layout === "tall" || (settings.layout === "auto" && h > w * 1.5));
   app.dataset.layout = tall ? "tall" : wide && !settings.oneRow ? "wide" : "square";
   app.dataset.keys = settings.oneRow ? "row" : "grid";
+  const ks = Number(settings.keyScale);
+  app.style.setProperty("--key-scale", String(ks >= 0.6 && ks <= 1.6 ? ks : 1));
   app.dataset.log = settings.showLog ? "on" : "off";
   $("hint").hidden = settings.showLog;
   $("logBox").hidden = !settings.showLog;
@@ -405,6 +407,8 @@ function fillSettings() {
   $("setLog").checked = settings.showLog;
   $("setScale").value = String(Math.round(settings.lcdScale * 100));
   $("scaleLabel").textContent = `LCD 글자 크기 ${Math.round(settings.lcdScale * 100)}%`;
+  $("setKeyScale").value = String(Math.round(settings.keyScale * 100));
+  $("keyScaleLabel").textContent = `키 높이 ${Math.round(settings.keyScale * 100)}% (기본 100%)`;
   $("aboutText").textContent =
     `버전 ${APP_VERSION} (안드로이드 앱 0.5.2와 같은 기능)\n` +
     "케이블 칩은 FTDI만 됩니다. 크롬에서만 동작합니다.\n" +
@@ -424,6 +428,7 @@ $("formSettings").addEventListener("input", (e) => {
   if (t.name === "layout") settings.layout = t.value;
   if (t.id === "setLog") settings.showLog = t.checked;
   if (t.id === "setScale") settings.lcdScale = Number(t.value) / 100;
+  if (t.id === "setKeyScale") settings.keyScale = Number(t.value) / 100;
   if (t.id === "setBaud") {
     settings.baud = Number(t.value);
     if (port) disconnect().then(() => connect(false)); // 바꾼 속도로 다시 접속
