@@ -323,6 +323,12 @@ html.map-full,html.map-full body{overflow:hidden}
 .sq input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .sq input::-webkit-search-cancel-button,.sq input::-webkit-search-decoration{-webkit-appearance:none;display:none}
 .sq.on input{border-color:var(--accent)}
+.sq-row{margin-bottom:12px}
+.chips-row + .sq-row{margin-top:8px}
+html[data-layout="pc"] #view.tab-month > .sq-row,html[data-layout="wide"] #view.tab-month > .sq-row{margin-bottom:2px}
+.day.miss .n{opacity:.35}
+.day.hit .n{color:var(--accent);font-weight:700}
+.day.today.hit .n{color:var(--bg)}
 .sq-x{position:absolute;right:4px;width:30px;height:30px;border:0;border-radius:50%;background:var(--bg);color:var(--muted);font-size:calc(14px * var(--fs,1));line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
 .note{font-size:calc(12.5px * var(--fs,1));color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin:0}
 .foot{font-size:calc(12px * var(--fs,1));color:var(--muted);line-height:1.6;border-top:1px solid var(--line);padding-top:12px}
@@ -1336,45 +1342,74 @@ function renderSummary(){
   else { dl.textContent = "점검 예정만 표시됩니다"; dl.className="deadline"; }
 }
 
-function renderMonth(){
+/* 검색 중인 달력: 맞는 현장의 건수만 세고, 맞는 날은 진하게·나머지는 흐리게 */
+const calCls = (m, hit)=> m ? (hit ? " hit" : " miss") : "";
+/* 검색 중에 달력 날짜를 누르면: 그날 맞는 현장 카드로 내려가 깜빡 (목록은 검색 결과 전체 그대로) */
+function jumpToDay(d){
+  const m = searchQ(); if (!m) return;
+  const id = state.tab === "month" ? V.checks.find(c=>c.date && c.date.getDate()===d && m(siteOf(c.siteId)))?.siteId
+    : state.tab === "insp" ? (()=>{ const e = inspEvents(V.sites.filter(m))[d]; return (e?.insp[0] || e?.exp[0])?.s.id; })() : null;
+  if (id == null) return;
+  const sec = state.tab === "month" ? "#view .pane" : '#view [data-sec="qinsp"]', k = CSS.escape(String(id));
+  const card = document.querySelector(`${sec} .site[data-site="${k}"]`) || document.querySelector(`${sec} [data-id="${k}"]`);    // 접은 목록이면 호기 버튼
+  if (card){ card.scrollIntoView({behavior:"smooth", block:"nearest"}); card.classList.add("flash"); setTimeout(()=>card.classList.remove("flash"), 1600); }
+}
+function renderMonth(){ $("view").innerHTML = searchRow() + monthBody(); }
+function monthBody(){
+  const m = searchQ(), pool = m ? V.checks.filter(c=>m(siteOf(c.siteId))) : V.checks;
   const first = new Date(state.y,state.m,1).getDay(), dim = daysIn(state.y,state.m);
   let cells = "";
   for (let i=0;i<first;i++) cells += `<span class="day out"></span>`;
   for (let d=1; d<=dim; d++){
-    const dayChecks = V.checks.filter(c=>c.date && c.date.getDate()===d);
+    const dayChecks = pool.filter(c=>c.date && c.date.getDate()===d);
     const dn = dayChecks.filter(c=>c.done).length, td = dayChecks.length-dn;
     const isToday = isThisMonth() && d===TODAY.getDate();
     const wd = (first+d-1)%7;
-    cells += `<button class="day${wd===0?" sun":""}${isToday?" today":""}" data-day="${d}" aria-pressed="${d===state.day}" aria-label="${state.m+1}월 ${d}일 완료 ${dn} 미점검 ${td}">
+    cells += `<button class="day${wd===0?" sun":""}${isToday?" today":""}${calCls(m, dayChecks.length)}" data-day="${d}" aria-pressed="${d===state.day}" aria-label="${state.m+1}월 ${d}일 완료 ${dn} 미점검 ${td}">
       <span class="n">${d}</span><span class="chips">${dn?`<span class="chip d">✓${dn}</span>`:""}${td?`<span class="chip t">${td}</span>`:""}</span></button>`;
   }
-  const sel = V.checks.filter(c=>c.date && c.date.getDate()===state.day).sort(byTime);
-  $("view").innerHTML = `
+  const cal = `
     <div class="cal">
       <div class="dow">${WD.map(w=>`<span>${w}</span>`).join("")}</div>
       <div class="grid">${cells}</div>
       <div class="legend"><span><i style="background:var(--done)"></i>점검완료</span><span><i style="background:var(--todo)"></i>예정·미점검</span></div>
-    </div>
+    </div>`;
+  if (m){                                                     // 검색 중: 이 달에 맞는 현장 전부 (점검한 날짜 순, 아직 안 한 현장은 뒤에)
+    const q = esc(state.q.trim()), hits = [...pool].sort((a,b)=>(a.date||Infinity)-(b.date||Infinity) || byTime(a,b));
+    const dn = hits.filter(c=>c.done).length;
+    return `${cal}<div class="pane">${foldHead("month", `'${q}' 검색`, `${hits.length}곳 · 완료 ${dn} · 미점검 ${hits.length-dn}`)}
+    ${foldList("month", hits.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c), `<div class="empty">'${q}'에 맞는 현장이 없습니다.</div>`)}</div>`;
+  }
+  const sel = V.checks.filter(c=>c.date && c.date.getDate()===state.day).sort(byTime);
+  return `${cal}
     <div class="pane">${foldHead("month", `${state.m+1}월 ${state.day}일`, `${sel.length}곳`)}
     ${foldList("month", sel.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c), `<div class="empty">이 날짜에는 점검 기록이나 예정이 없습니다.</div>`)}</div>`;
 }
 
-function renderDay(){
+function renderDay(){ $("view").innerHTML = searchRow() + dayBody(); }
+function dayBody(){
+  const m = searchQ(), pool = m ? V.checks.filter(c=>m(siteOf(c.siteId))) : V.checks;
   const dim = daysIn(state.y,state.m);
   let strip = "";
   for (let d=1; d<=dim; d++){
-    const n = V.checks.filter(c=>c.date && c.date.getDate()===d).length;
+    const n = pool.filter(c=>c.date && c.date.getDate()===d).length;
     if (!n) continue;
     const wd = new Date(state.y,state.m,d).getDay();
     strip += `<button data-day="${d}" aria-pressed="${d===state.day}"><span class="w">${WD[wd]}</span><span class="n">${d}</span><span class="c">${n}곳</span></button>`;
   }
   const groups = [];
   for (let d=1; d<=dim; d++){
-    const list = V.checks.filter(c=>c.date && c.date.getDate()===d).sort(byTime);
+    const list = pool.filter(c=>c.date && c.date.getDate()===d).sort(byTime);
     if (list.length) groups.push(foldHead("day", fmtDate(new Date(state.y,state.m,d)), `완료 ${list.filter(c=>c.done).length} / ${list.length}`, ` id="d${d}"`)
       + foldList("day", list.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c), ""));
   }
-  $("view").innerHTML = `<div class="daylist-h" id="strip">${strip}</div><div class="list" style="gap:12px">${groups.join("")}</div>`;
+  if (m){                                                     // 검색 중: 날짜가 없는(아직 점검 기록이 없는) 현장도 맨 뒤에
+    const none = pool.filter(c=>!c.date);
+    if (none.length) groups.push(foldHead("day", `${state.m+1}월 점검일 없음`, `${none.length}곳`)
+      + foldList("day", none.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c), ""));
+    if (!groups.length) groups.push(`<div class="empty">'${esc(state.q.trim())}'에 맞는 현장이 없습니다.</div>`);
+  }
+  return `<div class="daylist-h" id="strip">${strip}</div><div class="list" style="gap:12px">${groups.join("")}</div>`;
 }
 
 /* ---------- 정기검사: 검사 유효기간 만료일 + 공단 검사 접수(검사예정일) ---------- */
@@ -1437,8 +1472,11 @@ function inspEvents(sites){
   return ev;
 }
 function renderInsp(){
-  // 지역 버튼 대신 팀 버튼으로 거른다 (사용자 요청). 맨 위 팀 버튼과 같은 상태를 쓴다
-  const sites = V.sites;
+  // 지역 버튼 대신 팀 버튼으로 거른다 (사용자 요청). 맨 위 팀 버튼과 같은 상태를 쓴다. 검색창은 팀 버튼 아래
+  $("view").innerHTML = `${TEAM_CHIPS ? `<div class="chips-row" role="group" aria-label="팀">${TEAM_CHIPS}</div>` : ""}${searchRow()}${inspBody()}`;
+}
+function inspBody(){
+  const m = searchQ(), sites = m ? V.sites.filter(m) : V.sites;
   const ev = inspEvents(sites);
   const first = new Date(state.y,state.m,1).getDay(), dim = daysIn(state.y,state.m);
   let cells = "", mInsp = 0, mExp = 0;
@@ -1447,7 +1485,7 @@ function renderInsp(){
     const e = ev[d] || {insp:[], exp:[]}, wd = (first+d-1)%7;
     mInsp += e.insp.length; mExp += e.exp.length;
     const isToday = isThisMonth() && d===TODAY.getDate();
-    cells += `<button class="day${wd===0?" sun":""}${isToday?" today":""}" data-day="${d}" aria-pressed="${d===state.day}" aria-label="${state.m+1}월 ${d}일 검사 ${e.insp.length} 만료 ${e.exp.length}">
+    cells += `<button class="day${wd===0?" sun":""}${isToday?" today":""}${calCls(m, e.insp.length + e.exp.length)}" data-day="${d}" aria-pressed="${d===state.day}" aria-label="${state.m+1}월 ${d}일 검사 ${e.insp.length} 만료 ${e.exp.length}">
       <span class="n">${d}</span><span class="chips">${e.insp.length?`<span class="chip i">검${e.insp.length}</span>`:""}${e.exp.length?`<span class="chip x">만${e.exp.length}</span>`:""}</span></button>`;
   }
   const sel = ev[state.day] || {insp:[], exp:[]};
@@ -1466,15 +1504,32 @@ function renderInsp(){
   // 만료가 가까운데 아직 검사 접수가 안 된 현장
   const soon = sites.map(s=>({s, exp:parseYmd(s.expire)})).filter(x=>x.exp && dday(x.exp)>=0 && dday(x.exp)<=60 && !(state.insp?.[x.s.id]||[]).some(it=>it.date>=TODAY))
     .sort((a,b)=>a.exp-b.exp);
-  $("view").innerHTML = `
-    ${TEAM_CHIPS ? `<div class="chips-row" role="group" aria-label="팀">${TEAM_CHIPS}</div>` : ""}
+  const top = `
     ${state.inspNote?`<p class="note">${state.inspNote}</p>`:""}
     <div class="cal">
       <div class="insp-sum">검사일정관리 · ${state.y}년 ${state.m+1}월 <span>검사 ${mInsp} · 만료 ${mExp}</span></div>
       <div class="dow">${WD.map(w=>`<span>${w}</span>`).join("")}</div>
       <div class="grid">${cells}</div>
       <div class="legend"><span><i style="background:var(--accent)"></i>검사(지난 검사·잡힌 검사)</span><span><i style="background:var(--risk)"></i>유효기간 만료</span></div>
-    </div>
+    </div>`;
+  if (m){
+    // 검색 중: 찾은 현장마다 한 장. 앞으로 잡힌 검사가 있으면 그것, 없으면 유효기간 만료일을 위에 (가까운 날짜 순)
+    const q = esc(state.q.trim());
+    const rows = sites.map(s=>{
+      const next = (state.insp?.[s.id]||[]).filter(it=>it.date >= TODAY).sort((a,b)=>a.date-b.date)[0];
+      const exp = parseYmd(s.expire), dd = exp ? dday(exp) : null;
+      return {s, next, exp, dd, cls: next ? "i" : dd == null ? "n" : dd < 0 || dd <= 30 ? "x" : dd <= 60 ? "t" : "n",
+        at: Math.min(next ? +next.date : Infinity, exp && dd >= 0 ? +exp : Infinity)};
+    }).sort((a,b)=>a.at-b.at);
+    const qcard = ({s, next, exp, dd})=>card(s,
+      next ? `<span class="badge i">${kindOf(next.kind)||""}검사 ${fmtDate(next.date)}</span>`
+        : dd == null ? "" : `<span class="badge ${dd < 0 || dd <= 30 ? "r" : dd <= 60 ? "t" : "d"}">${dd < 0 ? "유효기간 만료" : `만료 D-${dd}`}</span>`,
+      `${exp ? `<span>유효기간 ~${ymdStr(s.expire)}</span>` : ""}${next?.office ? `<span>${next.office}</span>` : ""}${next?.recptn ? `<span>접수 ${fmtDate(next.recptn)}</span>` : ""}`);
+    return `${top}
+    ${foldHead("qinsp", `'${q}' 검색`, `${rows.length}대 · 이달 검사 ${mInsp} · 만료 ${mExp}`)}
+    ${foldList("qinsp", rows, qcard, `<div class="empty">'${q}'에 맞는 현장이 없습니다.</div>`)}`;
+  }
+  return `${top}
     ${foldHead("insp", `${state.m+1}월 ${state.day}일`, `검사 ${sel.insp.length} · 만료 ${sel.exp.length}`)}
     ${foldList("insp", dayList, x=>x.html, `<div class="empty">${state.inspLoading ? "검사 일정을 불러오는 중입니다." : "이 날짜에는 검사나 만료가 없습니다."}</div>`)}
     ${foldHead("soon", "만료 60일 이내 · 검사 미접수", `${soon.length}대`)}
@@ -1537,7 +1592,7 @@ function teamIndex(){
 const teamDots = teams => (teams||[]).map(t=>`<span class="tdot" style="--tc:${teamPin(t.i)[0]}">${esc(t.name)}</span>`).join("");
 /* 이번 달 미점검 현장을 건물별로 묶는다. teams: 그 건물 미점검 호기의 팀 (많은 팀부터, 핀 색은 첫 팀) */
 function todoGroups(){
-  const g = new Map(), T = teamIndex(), q = leftQ();
+  const g = new Map(), T = teamIndex(), q = searchQ();
   V.checks.filter(c=>!c.done).forEach(c=>{
     const s = siteOf(c.siteId); if (!s || (q && !q(s))) return;
     const k = buldKey(s), o = g.get(k) || {key:k, name:buldName(s), addr:s.addr, sites:[]};
@@ -1589,7 +1644,7 @@ function renderNear(groups, R, me){
   const inR = g => g.geo && (!me || !R || g.dist <= R);
   const arr = groups.filter(inR).sort((a,b)=>(b.key===state.selB)-(a.key===state.selB) || (a.dist??9e9)-(b.dist??9e9));
   const miss = (!me || !R) ? groups.filter(g=>!g.geo) : [];
-  const far = me && R ? groups.filter(g=>g.geo && g.dist > R).length : 0, q = leftQ() && state.q.trim();
+  const far = me && R ? groups.filter(g=>g.geo && g.dist > R).length : 0, q = searchQ() && state.q.trim();
   renderNear.last = [groups, R, me];
   $("nearSub").textContent = (me ? (R ? `내 위치 ${R}km 안 ${arr.length}곳` : `가까운 순 ${arr.length}곳`) : "내 위치를 몰라 주소 순")
     + (q && far ? ` · ${R}km 밖 ${far}곳` : "")
@@ -1640,7 +1695,7 @@ async function drawMap(){
   cur.paint = ()=>{
     pins.forEach(p=>p.ov.setMap(null)); pins.clear();
     if (tag){ tag.setMap(null); tag = null; }
-    const searching = !!leftQ();
+    const searching = !!searchQ();
     const groups = cur.groups = todoGroups().map(g=>({...g, dist: here && g.geo ? km(here, g.geo) : null}));
     const shown = groups.filter(g=>g.geo && (!here || !R || g.dist <= R));
     const bounds = new kakao.maps.LatLngBounds();
@@ -1726,18 +1781,23 @@ function siteMatcher(q){
       || (/^[ㄱ-ㅎ]+$/.test(t) && (cho ??= choOf(hay)).includes(t)));
   };
 }
-/* 검색이 걸려 있으면 맞는지 보는 함수, 아니면 null. 남은 현장이 하나도 없으면 검색창이 안 보이니 검색도 끈다 */
-const leftQ = ()=> state.tab === "left" && V.checks.some(c=>!c.done) ? siteMatcher(state.q) : null;
+/* 검색창은 네 탭이 함께 쓴다 (한 탭에서 친 검색어가 다른 탭에서도 그대로). 검색창이 안 보이는 화면에서는 검색도 끈다:
+   남은 현장은 남은 현장이 있을 때, 나머지 탭은 현장이 있을 때 */
+const hasSearch = ()=> state.tab === "left" ? V.checks.some(c=>!c.done) : V.sites.length > 0;
+/* 검색이 걸려 있으면 맞는지 보는 함수, 아니면 null */
+const searchQ = ()=> hasSearch() ? siteMatcher(state.q) : null;
+const searchRow = ()=> hasSearch() ? `<div class="lv-bar sq-row">${searchBox()}</div>` : "";
+const TAB_BODY = {month: ()=>monthBody(), day: ()=>dayBody(), insp: ()=>inspBody()};
 function searchBox(){
   const q = state.q;
   return `<div class="sq${q.trim() ? " on" : ""}" role="search">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-    <input id="siteQ" type="search" value="${esc(q)}" placeholder="현장명·번호·주소" aria-label="남은 현장 검색: 현장명, 승강기번호, 주소" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <input id="siteQ" type="search" value="${esc(q)}" placeholder="현장명·번호·주소" aria-label="현장 검색: 현장명, 승강기번호, 주소" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
     <button type="button" class="sq-x" data-qclear aria-label="검색어 지우기"${q ? "" : " hidden"}>✕</button></div>`;
 }
 /* 목록 보기의 카드 부분. 검색어를 칠 때는 이 부분만 바꾼다 (입력칸을 다시 만들면 한글 입력이 끊긴다) */
 function leftBody(){
-  const m = leftQ(), q = esc(state.q.trim()), hit = c=>!m || m(siteOf(c.siteId));
+  const m = searchQ(), q = esc(state.q.trim()), hit = c=>!m || m(siteOf(c.siteId));
   const left = V.checks.filter(c=>!c.done && hit(c)).sort((a,b)=>(a.date||Infinity)-(b.date||Infinity));
   const mine = V.checks.filter(c=>c.manual && hit(c));
   const doneQ = m ? V.checks.filter(c=>c.done && !c.manual && hit(c)) : [];         // 찾는 현장이 이미 점검을 마쳤으면 그것도 보여 준다
@@ -1750,11 +1810,13 @@ function leftBody(){
     ${doneQ.length ? foldHead("found", `${state.m+1}월 점검 마친 현장`, `${doneQ.length}곳 찾음`)
       + foldList("found", doneQ.map(c=>({c, s:siteOf(c.siteId), cls:"d"})), x=>siteCard(x.c), "") : ""}`;
 }
-/* 검색어가 바뀌면: 목록은 바로, 지도는 잠깐 멈췄을 때 핀만 다시 (지도를 새로 불러오지 않는다) */
+/* 검색어가 바뀌면: 목록·달력은 바로(검색창 아래만 다시 그린다), 지도는 잠깐 멈췄을 때 핀만 다시 (지도를 새로 불러오지 않는다) */
 function applySearch(){
   const box = $("siteQ")?.closest(".sq");
   if (box){ box.classList.toggle("on", !!state.q.trim()); box.querySelector(".sq-x").hidden = !state.q; }
   if ($("leftBody")){ $("leftBody").innerHTML = leftBody(); return; }
+  const row = box?.closest(".sq-row");
+  if (row && TAB_BODY[state.tab]){ while (row.nextSibling) row.nextSibling.remove(); row.insertAdjacentHTML("afterend", TAB_BODY[state.tab]()); return; }
   clearTimeout(applySearch.t);
   applySearch.t = setTimeout(()=>{
     if (drawMap.cur) drawMap.cur.paint();
@@ -1954,7 +2016,7 @@ $("view").addEventListener("click", async e=>{
   if (dayBtn){
     state.day = +dayBtn.dataset.day;
     if (state.tab==="day"){ render(); document.getElementById("d"+state.day)?.scrollIntoView({behavior:"smooth",block:"start"}); }
-    else render();
+    else { render(); jumpToDay(state.day); }
     return;
   }
   const act = e.target.closest("[data-act]"); if(!act) return;
