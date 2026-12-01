@@ -313,6 +313,17 @@ html.map-full,html.map-full body{overflow:hidden}
 #screenPick{flex-wrap:wrap}
 .rchip{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:calc(13px * var(--fs,1));font-weight:600;color:var(--muted)}
 .rchip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+/* 남은 현장 검색: 목록/지도 버튼 옆 (좁은 화면에서는 아래 줄로). 아이폰이 입력칸을 확대하지 않게 글자 16px 이상 */
+.lv-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.lv-bar > .chips-row{flex:none}
+.sq{flex:1 1 220px;max-width:560px;min-width:0;position:relative;display:flex;align-items:center}
+.sq svg{position:absolute;left:11px;width:16px;height:16px;color:var(--muted);pointer-events:none}
+.sq input{width:100%;min-width:0;margin:0;font:inherit;font-size:max(16px,calc(14px * var(--fs,1)));line-height:1.3;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:7px 36px 7px 33px;-webkit-appearance:none;appearance:none}
+.sq input::placeholder{color:var(--muted);opacity:1}
+.sq input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.sq input::-webkit-search-cancel-button,.sq input::-webkit-search-decoration{-webkit-appearance:none;display:none}
+.sq.on input{border-color:var(--accent)}
+.sq-x{position:absolute;right:4px;width:30px;height:30px;border:0;border-radius:50%;background:var(--bg);color:var(--muted);font-size:calc(14px * var(--fs,1));line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
 .note{font-size:calc(12.5px * var(--fs,1));color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin:0}
 .foot{font-size:calc(12px * var(--fs,1));color:var(--muted);line-height:1.6;border-top:1px solid var(--line);padding-top:12px}
 /* 화면 맞춤: html[data-layout] = pc / wide(폴드 펼침·태블릿) / cover(폴드 커버) / ultra / iphone / phone(기본) */
@@ -1045,7 +1056,7 @@ function pickSource(){
 
 /* ================= 화면 ================= */
 const WD = ["일","월","화","수","목","금","토"];
-const state = { y:TODAY.getFullYear(), m:TODAY.getMonth(), tab:"month", day:TODAY.getDate(), sites:[], checks:[] };
+const state = { y:TODAY.getFullYear(), m:TODAY.getMonth(), tab:"month", day:TODAY.getDate(), sites:[], checks:[], q:"" };
 try { state.leftView = localStorage.getItem("elv-leftview") || "list"; } catch(e){ state.leftView = "list"; }
 const $ = id=>document.getElementById(id);
 const fmtDate = d=>`${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]})`;
@@ -1526,9 +1537,9 @@ function teamIndex(){
 const teamDots = teams => (teams||[]).map(t=>`<span class="tdot" style="--tc:${teamPin(t.i)[0]}">${esc(t.name)}</span>`).join("");
 /* 이번 달 미점검 현장을 건물별로 묶는다. teams: 그 건물 미점검 호기의 팀 (많은 팀부터, 핀 색은 첫 팀) */
 function todoGroups(){
-  const g = new Map(), T = teamIndex();
+  const g = new Map(), T = teamIndex(), q = leftQ();
   V.checks.filter(c=>!c.done).forEach(c=>{
-    const s = siteOf(c.siteId); if (!s) return;
+    const s = siteOf(c.siteId); if (!s || (q && !q(s))) return;
     const k = buldKey(s), o = g.get(k) || {key:k, name:buldName(s), addr:s.addr, sites:[]};
     o.sites.push(s); g.set(k, o);
   });
@@ -1578,36 +1589,36 @@ function renderNear(groups, R, me){
   const inR = g => g.geo && (!me || !R || g.dist <= R);
   const arr = groups.filter(inR).sort((a,b)=>(b.key===state.selB)-(a.key===state.selB) || (a.dist??9e9)-(b.dist??9e9));
   const miss = (!me || !R) ? groups.filter(g=>!g.geo) : [];
+  const far = me && R ? groups.filter(g=>g.geo && g.dist > R).length : 0, q = leftQ() && state.q.trim();
   renderNear.last = [groups, R, me];
   $("nearSub").textContent = (me ? (R ? `내 위치 ${R}km 안 ${arr.length}곳` : `가까운 순 ${arr.length}곳`) : "내 위치를 몰라 주소 순")
+    + (q && far ? ` · ${R}km 밖 ${far}곳` : "")
     + (arr.length && $("kmapWrap")?.classList.contains("ready") ? " · 누르면 지도에 표시" : "");
   const all = [...arr, ...miss], cmp = isFold("near") && all.length > 0;
   list.classList.toggle("cmp", cmp);
-  list.innerHTML = !all.length ? `<div class="empty">${R}km 안에 미점검 현장이 없습니다. 거리를 넓혀 보세요.</div>`
+  list.innerHTML = !all.length ? `<div class="empty">${q
+      ? `'${esc(q)}'에 맞는 미점검 현장이 ${far ? `${R}km 안에는 없습니다. ${R}km 밖에 ${far}곳 있으니 '전체'를 눌러 보세요.` : "없습니다."}`
+      : R ? `${R}km 안에 미점검 현장이 없습니다. 거리를 넓혀 보세요.` : "미점검 현장이 없습니다."}</div>`
     : cmp ? compactRows("near", all.flatMap(g=>g.sites.map(s=>({s, cls:"t", b:g.key})))) : all.map(nearCard).join("");
 }
 async function drawMap(){
   const token = drawMap.n = (drawMap.n||0) + 1;
-  drawMap.cur = null;
+  drawMap.cur = null; drawMap.plain = false;
   const msg = t=>{ const m = $("kmapMsg"); if (m) m.textContent = t; };
   const R = state.radius ?? 10;
-  if (!window.KAKAO_JS_KEY){ msg("카카오 지도 키가 아직 없어 지도를 보여 줄 수 없습니다."); renderNear(todoGroups(), 0, null); return; }
-  try { await loadKakao(); } catch(e){ msg("카카오 지도를 불러오지 못했습니다. 인터넷 연결과 지도 키의 사이트 도메인 등록을 확인해 주세요."); renderNear(todoGroups(), 0, null); return; }
+  const plain = t=>{ msg(t); drawMap.plain = true; renderNear(todoGroups(), 0, null); };     // 지도 없이 목록만
+  if (!window.KAKAO_JS_KEY){ plain("카카오 지도 키가 아직 없어 지도를 보여 줄 수 없습니다."); return; }
+  try { await loadKakao(); } catch(e){ if (token === drawMap.n) plain("카카오 지도를 불러오지 못했습니다. 인터넷 연결과 지도 키의 사이트 도메인 등록을 확인해 주세요."); return; }
   msg("내 위치와 현장 위치를 찾는 중입니다…");
-  const [me] = await Promise.all([locate(), geocodeAll(V.checks.filter(c=>!c.done).map(c=>siteOf(c.siteId))).catch(()=>{})]);
+  const [me] = await Promise.all([locate(), geocodeAll(V.checks.filter(c=>!c.done).map(c=>siteOf(c.siteId))).catch(()=>{})]);   // 검색과 상관없이 미점검 전체 (검색어를 바꿔도 다시 찾지 않게)
   if (token !== drawMap.n || !$("kmap")) return;                    // 그사이 다른 화면으로 바뀜
   if (me) state.me = me;
   const here = me || state.me || null;
-  const groups = todoGroups().map(g=>({...g, dist: here && g.geo ? km(here, g.geo) : null}));
-  const shown = groups.filter(g=>g.geo && (!here || !R || g.dist <= R));
   const el = $("kmap"); el.innerHTML = ""; el.style.display = "block";
-  const c0 = here || shown[0]?.geo || {lat:37.49, lng:126.55};
+  const c0 = here || {lat:37.49, lng:126.55};
   const map = new kakao.maps.Map(el, {center: new kakao.maps.LatLng(c0.lat, c0.lng), level: 7});
-  const bounds = new kakao.maps.LatLngBounds();
-  if (here){
-    const p = new kakao.maps.LatLng(here.lat, here.lng); bounds.extend(p);
-    new kakao.maps.CustomOverlay({map, position:p, content:'<div class="me-dot" aria-label="내 위치"></div>', zIndex:3});
-  }
+  const hereP = here && new kakao.maps.LatLng(here.lat, here.lng);
+  if (hereP) new kakao.maps.CustomOverlay({map, position:hereP, content:'<div class="me-dot" aria-label="내 위치"></div>', zIndex:3});
   const pins = new Map();                                            // 건물 → {pin, ov, g, pos}
   let tag = null;
   // 고른 건물: 핀을 크게·테두리, 이름표를 붙이고 한 번 깜빡인다. 목록에서 골랐으면 지도를 그 자리로 옮긴다
@@ -1624,28 +1635,43 @@ async function drawMap(){
     clearTimeout(select.t); select.t = setTimeout(()=>p.pin.classList.remove("pulse"), 2200);
     if (how === "list"){ if (map.getLevel() > 5) map.setLevel(5); map.panTo(p.pos); }
   };
-  shown.forEach(g=>{
-    const pos = new kakao.maps.LatLng(g.geo.lat, g.geo.lng); bounds.extend(pos);
-    const pin = document.createElement("button"), tp = teamPin(g.teams[0]?.i);
-    pin.className = "kpin"; pin.textContent = g.sites.length;
-    if (tp){ pin.style.setProperty("--pc", tp[0]); pin.style.setProperty("--pi", tp[1]); }
-    pin.setAttribute("aria-label", `${g.name}${g.teams.length ? " · "+g.teams.map(t=>t.name).join(", ") : ""} 미점검 ${g.sites.length}대`);
-    pin.onclick = ()=>{
-      select(g.key, "pin");
-      if (state.mapFull){ showMapCard(g.key); return; }
-      renderNear(groups, R, here); $("nearList")?.firstElementChild?.scrollIntoView({behavior:"smooth", block:"nearest"});
-    };
-    pins.set(g.key, {pin, g, pos, ov: new kakao.maps.CustomOverlay({map, position:pos, content:pin, clickable:true, zIndex:2})});
-  });
-  if (shown.length) map.setBounds(bounds, 40, 30, 40, 30);
+  // 핀·옆 목록 그리기. 검색어가 바뀌면 지도는 그대로 두고 이것만 다시 한다 (검색 중이면 찾은 현장에 맞춰 지도를 옮긴다)
+  const cur = {map, groups: [], select, has: k=>pins.has(k)};
+  cur.paint = ()=>{
+    pins.forEach(p=>p.ov.setMap(null)); pins.clear();
+    if (tag){ tag.setMap(null); tag = null; }
+    const searching = !!leftQ();
+    const groups = cur.groups = todoGroups().map(g=>({...g, dist: here && g.geo ? km(here, g.geo) : null}));
+    const shown = groups.filter(g=>g.geo && (!here || !R || g.dist <= R));
+    const bounds = new kakao.maps.LatLngBounds();
+    if (hereP && !searching) bounds.extend(hereP);
+    shown.forEach(g=>{
+      const pos = new kakao.maps.LatLng(g.geo.lat, g.geo.lng); bounds.extend(pos);
+      const pin = document.createElement("button"), tp = teamPin(g.teams[0]?.i);
+      pin.className = "kpin"; pin.textContent = g.sites.length;
+      if (tp){ pin.style.setProperty("--pc", tp[0]); pin.style.setProperty("--pi", tp[1]); }
+      pin.setAttribute("aria-label", `${g.name}${g.teams.length ? " · "+g.teams.map(t=>t.name).join(", ") : ""} 미점검 ${g.sites.length}대`);
+      pin.onclick = ()=>{
+        select(g.key, "pin");
+        if (state.mapFull){ showMapCard(g.key); return; }
+        renderNear(groups, R, here); $("nearList")?.firstElementChild?.scrollIntoView({behavior:"smooth", block:"nearest"});
+      };
+      pins.set(g.key, {pin, g, pos, ov: new kakao.maps.CustomOverlay({map, position:pos, content:pin, clickable:true, zIndex:2})});
+    });
+    if (searching && shown.length === 1){ map.setLevel(4); map.setCenter(pins.values().next().value.pos); }
+    else if (shown.length) map.setBounds(bounds, 40, 30, 40, 30);
+    else if (hereP) map.setCenter(hereP);
+    const legT = new Map(); shown.forEach(g=>g.teams.forEach(t=>legT.set(t.i, t)));
+    if ($("kmapLeg")) $("kmapLeg").innerHTML = teamDots([...legT.values()].sort((a,b)=>a.i-b.i));
+    if ($("kmapN")) $("kmapN").textContent = `${searching ? "검색" : "미점검"} ${shown.length}곳 · ${shown.reduce((n,g)=>n+g.sites.length, 0)}대`;
+    if (pins.has(state.selB)){ select(state.selB); if (state.mapFull) showMapCard(state.selB); }
+    else if (state.mapFull) showMapCard(null);
+    renderNear(groups, R, here);
+  };
   kakao.maps.event.addListener(map, "click", ()=>{ if (state.mapFull) showMapCard(null); });   // 크게 볼 때 빈 곳을 누르면 현장 정보 닫기
-  drawMap.cur = {map, groups, select, has: k=>pins.has(k)};
-  const w = $("kmapWrap"); w?.classList.add("ready");
-  const legT = new Map(); shown.forEach(g=>g.teams.forEach(t=>legT.set(t.i, t)));
-  if ($("kmapLeg")) $("kmapLeg").innerHTML = teamDots([...legT.values()].sort((a,b)=>a.i-b.i));
-  if ($("kmapN")) $("kmapN").textContent = `미점검 ${shown.length}곳 · ${shown.reduce((n,g)=>n+g.sites.length, 0)}대`;
-  if (pins.has(state.selB)){ select(state.selB); if (state.mapFull) showMapCard(state.selB); }
-  renderNear(groups, R, here);
+  drawMap.cur = cur;
+  $("kmapWrap")?.classList.add("ready");
+  cur.paint();
 }
 /* 지도 크게 보기: 남은 현장 지도를 화면 전체로. 닫기 단추, 폰의 뒤로 가기, PC의 Esc로 닫힌다 */
 function setMapFull(on, fromHistory){
@@ -1685,17 +1711,66 @@ document.addEventListener("keydown", e=>{
   if (e.key === "Escape" && state.mapFull && !document.querySelector(".sheet-bg:not([hidden])")) setMapFull(false);
 });
 window.addEventListener("resize", ()=>{ const m = drawMap.cur?.map; if (state.mapFull && m) m.relayout(); });
+/* 남은 현장 검색: 현장명·승강기번호·주소. 띄어 쓴 말이 모두 들어 있어야 맞고(김포 사우동), 띄어쓰기·대소문자는 무시,
+   초성(ㅅㄱㅁ → 시그마)과 앞자리 0 없는 번호(57852 = 0057852)도 찾는다. 검색어(state.q)는 기억하지 않는다 (앱을 새로 열면 비어 있다) */
+const CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+const choOf = t => t.replace(/[가-힣]/g, ch=>CHO[Math.floor((ch.charCodeAt(0) - 0xAC00) / 588)]);
+function siteMatcher(q){
+  const toks = String(q||"").toLowerCase().split(/\s+/).filter(Boolean);
+  if (!toks.length) return null;
+  return s=>{
+    if (!s) return false;
+    const no = String(s.elevNo||""), hay = `${s.name}|${no}|${no.replace(/^0+/, "")}|${s.addr}`.toLowerCase().replace(/\s+/g, "");
+    let cho;
+    return toks.every(t=>hay.includes(t) || (/^\d+$/.test(t) && hay.includes(t.replace(/^0+/, "")))
+      || (/^[ㄱ-ㅎ]+$/.test(t) && (cho ??= choOf(hay)).includes(t)));
+  };
+}
+/* 검색이 걸려 있으면 맞는지 보는 함수, 아니면 null. 남은 현장이 하나도 없으면 검색창이 안 보이니 검색도 끈다 */
+const leftQ = ()=> state.tab === "left" && V.checks.some(c=>!c.done) ? siteMatcher(state.q) : null;
+function searchBox(){
+  const q = state.q;
+  return `<div class="sq${q.trim() ? " on" : ""}" role="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input id="siteQ" type="search" value="${esc(q)}" placeholder="현장명·번호·주소" aria-label="남은 현장 검색: 현장명, 승강기번호, 주소" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <button type="button" class="sq-x" data-qclear aria-label="검색어 지우기"${q ? "" : " hidden"}>✕</button></div>`;
+}
+/* 목록 보기의 카드 부분. 검색어를 칠 때는 이 부분만 바꾼다 (입력칸을 다시 만들면 한글 입력이 끊긴다) */
+function leftBody(){
+  const m = leftQ(), q = esc(state.q.trim()), hit = c=>!m || m(siteOf(c.siteId));
+  const left = V.checks.filter(c=>!c.done && hit(c)).sort((a,b)=>(a.date||Infinity)-(b.date||Infinity));
+  const mine = V.checks.filter(c=>c.manual && hit(c));
+  const doneQ = m ? V.checks.filter(c=>c.done && !c.manual && hit(c)) : [];         // 찾는 현장이 이미 점검을 마쳤으면 그것도 보여 준다
+  return `${foldHead("left", `${state.m+1}월 남은 현장`, m ? `${left.length}곳 찾음 · 예정일 빠른 순` : "예정일 빠른 순")}
+    ${foldList("left", left.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c,{actions:true}),
+      m ? `<div class="empty">'${q}'에 맞는 남은 현장이 없습니다.${doneQ.length || mine.length ? ` ${state.m+1}월 점검을 마친 현장은 아래에 있습니다.` : ""}</div>`
+        : `<div class="empty">남은 현장이 없습니다. 이번 달 점검을 모두 마쳤습니다.</div>`)}
+    ${mine.length ? foldHead("mine", "직접 완료 표시한 현장", `${mine.length}곳 · 취소 가능`)
+      + foldList("mine", mine.map(c=>({c, s:siteOf(c.siteId), cls:"d"})), x=>siteCard(x.c), "") : ""}
+    ${doneQ.length ? foldHead("found", `${state.m+1}월 점검 마친 현장`, `${doneQ.length}곳 찾음`)
+      + foldList("found", doneQ.map(c=>({c, s:siteOf(c.siteId), cls:"d"})), x=>siteCard(x.c), "") : ""}`;
+}
+/* 검색어가 바뀌면: 목록은 바로, 지도는 잠깐 멈췄을 때 핀만 다시 (지도를 새로 불러오지 않는다) */
+function applySearch(){
+  const box = $("siteQ")?.closest(".sq");
+  if (box){ box.classList.toggle("on", !!state.q.trim()); box.querySelector(".sq-x").hidden = !state.q; }
+  if ($("leftBody")){ $("leftBody").innerHTML = leftBody(); return; }
+  clearTimeout(applySearch.t);
+  applySearch.t = setTimeout(()=>{
+    if (drawMap.cur) drawMap.cur.paint();
+    else if (drawMap.plain && $("nearList")) renderNear(todoGroups(), 0, null);
+  }, 250);
+}
 function renderLeft(){
-  const left = V.checks.filter(c=>!c.done).sort((a,b)=>(a.date||Infinity)-(b.date||Infinity));
-  const mine = V.checks.filter(c=>c.manual);
-  const mode = left.length ? state.leftView : "list";
-  const toggle = left.length ? `<div class="chips-row" role="group" aria-label="보기">
-      <button class="rchip" data-lview="list" aria-pressed="${mode==="list"}">목록</button><button class="rchip" data-lview="map" aria-pressed="${mode==="map"}">지도</button></div>` : "";
+  const anyLeft = V.checks.some(c=>!c.done);
+  const mode = anyLeft ? state.leftView : "list";
+  const bar = anyLeft ? `<div class="lv-bar"><div class="chips-row" role="group" aria-label="보기">
+      <button class="rchip" data-lview="list" aria-pressed="${mode==="list"}">목록</button><button class="rchip" data-lview="map" aria-pressed="${mode==="map"}">지도</button></div>${searchBox()}</div>` : "";
   if (mode === "map"){
     const R = state.radius ?? 10;
     const radius = [5,10,20,0].map(r=>`<button class="rchip" data-radius="${r}" aria-pressed="${r===R}">${r?`${r}km 안`:"전체"}</button>`).join("");
     const ic = d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
-    $("view").innerHTML = `${toggle}
+    $("view").innerHTML = `${bar}
       <div class="chips-row" role="group" aria-label="거리" style="margin-top:8px">${radius}</div>
       <div class="kmap-wrap${state.mapFull ? " full" : ""}" id="kmapWrap">
         <div class="kmap" id="kmap"><div class="empty" id="kmapMsg">지도를 불러오는 중입니다…</div></div>
@@ -1714,20 +1789,18 @@ function renderLeft(){
     drawMap();
     return;
   }
-  $("view").innerHTML = `${toggle}
-    ${foldHead("left", `${state.m+1}월 남은 현장`, "예정일 빠른 순")}
-    ${foldList("left", left.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c,{actions:true}), `<div class="empty">남은 현장이 없습니다. 이번 달 점검을 모두 마쳤습니다.</div>`)}
-    ${mine.length ? foldHead("mine", "직접 완료 표시한 현장", `${mine.length}곳 · 취소 가능`)
-      + foldList("mine", mine.map(c=>({c, s:siteOf(c.siteId), cls:"d"})), x=>siteCard(x.c), "") : ""}`;
+  $("view").innerHTML = `${bar}<div id="leftBody">${leftBody()}</div>`;
 }
 
 function render(){
+  const qi = document.activeElement?.id === "siteQ" ? document.activeElement : null, qsel = qi && [qi.selectionStart, qi.selectionEnd];   // 검색 중에 새 기록이 와서 다시 그려도 입력은 이어지게
   applyTeams();
   $("view").className = "tab-"+state.tab;     // "day"를 그대로 쓰면 달력 칸(.day) 스타일이 붙는다
   renderSummary();
   document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===state.tab));
   ({month:renderMonth, day:renderDay, left:renderLeft, insp:renderInsp})[state.tab]();
   $("view").insertAdjacentHTML("afterbegin", riskBox());
+  if (qsel && $("siteQ")){ const i = $("siteQ"); i.focus({preventScroll: true}); try { i.setSelectionRange(...qsel); } catch(_){} }
   if (!$("kmap")) drawMap.cur = null;
   if (state.mapFull && !$("kmapWrap")) setMapFull(false);      // 지도가 없는 화면으로 바뀌면 크게 보기도 끝
   if (rep.open) renderReport();
@@ -1838,7 +1911,18 @@ document.querySelector(".tabs").addEventListener("click", async e=>{
   state.tab = b.dataset.tab; render();
   if (state.tab==="insp"){ await loadInspections(); if (state.tab==="insp") render(); }
 });
+/* 남은 현장 검색창: 칠 때마다 바로 걸러 보기, Enter는 키보드 닫기, Esc는 지우기 */
+$("view").addEventListener("input", e=>{
+  if (e.target.id !== "siteQ") return;
+  state.q = e.target.value; applySearch();
+});
+$("view").addEventListener("keydown", e=>{
+  if (e.target.id !== "siteQ" || e.isComposing) return;
+  if (e.key === "Enter") e.target.blur();
+  else if (e.key === "Escape" && state.q){ e.preventDefault(); e.stopPropagation(); e.target.value = state.q = ""; applySearch(); }
+});
 $("view").addEventListener("click", async e=>{
+  if (e.target.closest("[data-qclear]")){ const i = $("siteQ"); state.q = ""; if (i){ i.value = ""; i.focus(); } applySearch(); return; }
   const cp = e.target.closest("[data-copyno]");
   if (cp){ const no = cp.dataset.copyno; copyText(no).then(ok=>toast(ok ? `승강기번호 ${no} 복사 완료. 정보센터 입력 화면에 붙여 넣으세요.` : `승강기번호 ${no}`)); return; }   // 링크는 그대로 열린다
   const rf = e.target.closest("[data-riskfold]");
