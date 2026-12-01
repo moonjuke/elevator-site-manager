@@ -255,6 +255,10 @@ html.map-full,html.map-full body{overflow:hidden}
 
 .top-r{display:flex;align-items:center;gap:8px}
 .gear{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:4px 10px;font-size:calc(13px * var(--fs,1));font-weight:600;white-space:nowrap}
+.wbvf-open{display:inline-flex;align-items:center;color:inherit;text-decoration:none}
+/* 머리글 버튼이 많아 좁은 화면(폰·폴드 커버)에서는 제목을 다 보이게 하고 버튼 줄을 아래로 내린다 */
+.top{flex-wrap:wrap;row-gap:8px}.top h1{flex:1 0 auto}.top-r{margin-left:auto;flex-wrap:wrap;justify-content:flex-end;row-gap:6px}
+@media (max-width:360px){.top-r{gap:4px}.top-r .gear{padding:4px 6px}.top-r .qr-open{padding-inline:6px;gap:3px}}
 .sample.live{color:var(--done);background:var(--done-soft)}
 .settings{background:var(--surface);border:1px solid var(--accent);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
 .settings h2{font-size:calc(15px * var(--fs,1));margin:0 0 4px}
@@ -478,6 +482,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
     <h1>내 현장 점검 달력</h1>
     <div class="top-r">
       <span class="sample" id="modeBadge">샘플 데이터</span>
+      <a class="gear wbvf-open" id="openWbvf" href="wbvf/">WBVF TOOL</a>
       <button class="gear" id="openReport" aria-pressed="false">보고서</button>
       <button class="gear" id="openSettings" aria-label="설정">설정</button>
     </div>
