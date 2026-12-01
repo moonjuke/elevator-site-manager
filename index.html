@@ -123,8 +123,9 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .map-ic{font-size:calc(10.5px * var(--fs,1));font-weight:700;border:1px solid var(--accent);border-radius:5px;padding:0 4px;margin-left:4px;text-decoration:none;display:inline-block}
 .memo-line{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:calc(12.5px * var(--fs,1));color:var(--muted);border-top:1px dashed var(--line);padding-top:6px;margin-top:2px}
 .memo-line a{color:var(--accent)}
-.memo-line .memo-btn + .memo-btn{margin-left:0}
-.memo-line .memo-btn{margin-left:auto;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:8px;padding:3px 10px;font-size:calc(12px * var(--fs,1));font-weight:600}
+.memo-line .memo-btns{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 10px}
+.memo-line .memo-btn{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:8px;padding:3px 10px;font-size:calc(12px * var(--fs,1));font-weight:600}
+.memo-line .memo-btn.drop{color:var(--risk)}
 .memo-form{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto}
 .memo-form h3{margin:6px 0 0;font-size:calc(13px * var(--fs,1));color:var(--muted);font-weight:600}
 .memo-form label{display:flex;flex-direction:column;gap:3px;font-size:calc(12.5px * var(--fs,1));color:var(--muted)}
@@ -286,6 +287,8 @@ html.map-full,html.map-full body{overflow:hidden}
 .found .bld small{display:block;font-weight:400;color:var(--muted);font-size:calc(12px * var(--fs,1));margin-top:2px}
 .found label.check{margin-top:0;border-top:1px solid var(--line);padding-top:7px}
 .found label.check small{color:var(--muted);font-size:calc(12px * var(--fs,1));margin-left:auto}
+.found label.check .fdrop{flex:none;margin:0;padding:4px 10px;border-radius:8px;color:var(--risk);font-size:calc(12px * var(--fs,1))}
+.found .hint{margin:2px 0 0}
 .found label.all{border-top:0;padding-top:0;font-weight:700}
 .settings-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .settings-actions button{flex:1 1 auto;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:9px 12px;font-size:calc(13px * var(--fs,1));font-weight:600}
@@ -499,7 +502,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
     <label for="elevNos">내 현장 승강기고유번호 (팀별, 한 줄에 하나)</label>
     <div id="teamBoxes"></div>
     <button type="button" id="addTeam" class="add-team">+ 팀 추가</button>
-    <p class="hint">줄 맨 앞의 번호만 읽습니다. 번호 뒤의 현장명·호기는 불러온 뒤 자동으로 붙는 표시라 지우거나 고쳐도 됩니다. 다른 팀으로 옮기려면 그 줄을 잘라 다른 팀 칸에 붙여 넣거나, 현장 카드의 '팀 옮기기'를 쓰세요. 팀 이름 고치기·추가·삭제는 '저장하고 불러오기'를 눌러야 반영됩니다.</p>
+    <p class="hint">줄 맨 앞의 번호만 읽습니다. 번호 뒤의 현장명·호기는 불러온 뒤 자동으로 붙는 표시라 지우거나 고쳐도 됩니다. 다른 팀으로 옮기려면 그 줄을 잘라 다른 팀 칸에 붙여 넣거나, 현장 카드의 '팀 옮기기'를 쓰세요. 한 대만 빼려면 현장 카드의 '현장 빼기'나, 아래에서 번호로 찾아 '빼기'를 누르세요. 팀 이름 고치기·추가·삭제는 '저장하고 불러오기'를 눌러야 반영됩니다.</p>
     <div class="finder">
       <label for="findNo">번호로 건물 승강기 찾기</label>
       <div class="finder-row"><input id="findNo" inputmode="numeric" placeholder="승강기고유번호 하나 (예: 2028966)"><button id="findBtn">찾기</button></div>
@@ -764,6 +767,11 @@ function saveCache(k, sites, checks){
   try{ const all = JSON.parse(localStorage.getItem(CACHE_KEY)||"{}");
        all[k] = {at: Date.now(), sites, checks};
        Object.keys(all).sort().slice(0, -3).forEach(x=>delete all[x]);    // 최근 3달만: 달마다 쌓이면 폰 저장 공간이 차서 다른 기록까지 못 남긴다
+       localStorage.setItem(CACHE_KEY, JSON.stringify(all)); }catch(e){}
+}
+function dropFromCache(no){
+  try{ const all = JSON.parse(localStorage.getItem(CACHE_KEY)||"{}");
+       Object.values(all).forEach(v=>{ v.sites = (v.sites||[]).filter(x=>String(x.id)!==no); v.checks = (v.checks||[]).filter(x=>String(x.siteId)!==no); });
        localStorage.setItem(CACHE_KEY, JSON.stringify(all)); }catch(e){}
 }
 function readCache(k){
@@ -1184,14 +1192,14 @@ window.memoForget = ()=>{                                      // 로그아웃·
   for (const k of ["b","u"]) for (const [key, e] of Object.entries(all[k])) if (memoPending(e)) out[k][key] = e;
   memoWrite(out);
 };
-function memoLine(s){
+function memoLine(s, o = {}){
   const m = memoOf(s), bits = [];
   if (m.contact) bits.push(`<span>관리소장 <a href="tel:${esc(m.contact.replace(/[^0-9+]/g,""))}">${esc(m.contact)}</a></span>`);
   if (m.park) bits.push(`<span>주차 ${esc(m.park)}</span>`);
   if (m.pw) bits.push(`<span>출입 비밀번호 있음</span>`);
   if (m.ctrl) bits.push(`<span>제어반 ${esc(m.ctrl)}</span>`);
   if (m.note) bits.push(`<span>${esc(m.note.length>40 ? m.note.slice(0,40)+"…" : m.note)}</span>`);
-  return `<div class="memo-line">${bits.join("")}<button class="memo-btn" data-act="memo" data-id="${s.id}">${bits.length?"메모 보기":"메모 쓰기"}</button><button class="memo-btn" data-act="brief" data-id="${s.id}">브리핑 복사</button>${canMoveTeam() ? `<button class="memo-btn" data-act="team" data-id="${s.id}">팀 옮기기</button>` : ""}</div>`;
+  return `<div class="memo-line">${bits.join("")}<span class="memo-btns"><button class="memo-btn" data-act="memo" data-id="${s.id}">${bits.length?"메모 보기":"메모 쓰기"}</button><button class="memo-btn" data-act="brief" data-id="${s.id}">브리핑 복사</button>${canMoveTeam() ? `<button class="memo-btn" data-act="team" data-id="${s.id}">팀 옮기기</button>${o.drop === false ? "" : `<button class="memo-btn drop" data-act="drop" data-id="${s.id}">현장 빼기</button>`}` : ""}</span></div>`;
 }
 let memoSite = null, memoOpen = null;
 const memoKeyOf = (k, s)=>k==="b" ? buldKey(s) : String(s.elevNo);
@@ -1275,7 +1283,7 @@ function saveMemo(){
 }
 /* 현장 카드 누르기: 한 번 누르면 그 카드를 눌린 칸으로 표시(다시 그려도 유지),
    두 번 누르면(PC 더블 클릭, 폰 두 번 탭) 그 승강기의 정보센터 정보 전체(detail.js).
-   카드 안의 단추·링크(메모·브리핑·팀 옮기기·지도·완료 표시)는 그대로 그 단추 일만 한다.
+   카드 안의 단추·링크(메모·브리핑·팀 옮기기·현장 빼기·지도·완료 표시)는 그대로 그 단추 일만 한다.
    폰 브라우저는 두 번 탭을 dblclick으로 주지 않는 경우가 있어 누른 간격으로 직접 가린다 */
 const selCls = s => state.selSite != null && String(s.id) === String(state.selSite) ? " sel" : "";
 const TAP2_MS = 400, TAP2_PX = 32, TAP_HINT_KEY = "elv-tap2-hint";
@@ -1635,7 +1643,7 @@ function nearCard(g){
     <div class="name">${esc(g.name)}</div><span class="badge t">미점검 ${g.sites.length}대</span>
     <div class="meta">${teamDots(g.teams)}${g.dist!=null?`<span><b>${fmtKm(g.dist)}</b></span>`:g.geo?"":`<span>위치를 찾지 못함</span>`}${units.length?`<span>${units.join(", ")}호기</span>`:`<span>${g.sites.map(s=>s.elevNo).join(", ")}</span>`}</div>
     ${g.addr ? `<button class="addr" data-act="nav" data-id="${g.sites[0].id}">${esc(g.addr)} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
-    ${memoLine(g.sites[0])}
+    ${memoLine(g.sites[0], {drop: false})}
     <div class="actions">${goButtons(g)}</div>
   </article>`;
 }
@@ -2052,6 +2060,8 @@ $("view").addEventListener("click", async e=>{
     openMemo(s);
   } else if (act.dataset.act==="team"){
     openTeamSheet(s);
+  } else if (act.dataset.act==="drop"){
+    dropSite(s);
   }
 });
 /* PC에서 카드를 더블 클릭할 때 글자가 파랗게 선택되지 않게 */
@@ -2087,6 +2097,31 @@ async function moveTeam(to){
   if (!$("settings").hidden) fillSettings();
   render();
   toast(`${gs[to].name}에 넣었습니다: ${ids.length > 1 ? `${buldName(s)} ${ids.length}대` : s.name}`);
+}
+/* 현장 빼기: 카드에서 이 호기 한 대만 목록에서 뺀다 (팀 옮기기와 같이 팀 공용 설정이라 관리자만, 혼자 쓰면 이 기기 설정).
+   메모는 지우지 않아 다시 넣으면 그대로 보인다. 다시 넣기는 설정의 '번호로 건물 승강기 찾기' */
+const eulReul = w=>{ const ch = String(w).trim().slice(-1), c = ch.charCodeAt(0);       // 을/를 (붙일 말 끝 글자의 받침으로, 숫자는 읽는 소리로)
+  const bat = c >= 0xAC00 && c <= 0xD7A3 ? (c - 0xAC00) % 28 > 0 : /[013678]/.test(ch) ? true : /[2459]/.test(ch) ? false : null;
+  return bat === null ? "을(를)" : bat ? "을" : "를"; };
+async function dropSite(s){
+  if (!s || !canMoveTeam()) return false;
+  const no = String(s.id), cfg = loadCfg(), gs = teamGroups(cfg), from = gs.find(g=>g.nos.includes(no)), team = !!window.Team?.user;
+  gs.forEach(g=>{ g.nos = g.nos.filter(n=>n!==no); });
+  const nos = gs.flatMap(g=>g.nos);
+  if (!nos.length){ toast("마지막 한 대는 뺄 수 없습니다. 다른 승강기를 먼저 넣어 주세요."); return false; }
+  if (!confirm(`${s.name}(${s.elevNo})${eulReul(s.name)} ${from ? from.name + "에서" : "현장 목록에서"} 뺄까요?\n${team ? "팀원 모두의 현장 목록에서 빠집니다. " : ""}메모는 남아 있어 다시 넣으면 그대로 보입니다.`)) return false;
+  const c = {key: cfg.key || "", nos, groups: gs, groupsVer: GROUPS_VER, inputUrl: cfg.inputUrl || "", proxy: cfg.proxy || ""};
+  try { if (team) await Team.saveSettings(c); }
+  catch(e){ toast("빼지 못했습니다: "+(e.message||e)); return false; }
+  saveCfg({...c, sample:false});
+  state.sites = state.sites.filter(x=>String(x.id)!==no);
+  state.checks = state.checks.filter(x=>String(x.siteId)!==no);
+  dropFromCache(no);
+  if (state.selSite === no) state.selSite = null;
+  if (!$("settings").hidden) fillSettings();
+  render();
+  toast(`${s.name}${eulReul(s.name)} 뺐습니다. 다시 넣으려면 설정의 '번호로 건물 승강기 찾기'를 쓰세요.`);
+  return true;
 }
 $("teamSheet").addEventListener("click", e=>{
   if (e.target.id==="teamSheet" || e.target.id==="teamClose"){ $("teamSheet").hidden = true; teamSite = null; return; }
@@ -2447,10 +2482,28 @@ $("findBtn").onclick = async ()=>{
       <div class="bld">${esc(bld.buldNm)} · ${list.length}대<small>${esc([bld.address1, bld.address2].filter(Boolean).join(" "))}</small></div>
       <label class="check all"><input type="checkbox" id="findAll"> 전체 선택</label>
       ${list.map(x=>{ const n = String(x.elevatorNo), on = have.has(n); nameHint[n] = `${x.buldNm||bld.buldNm||""}${x.elvtrAsignNo?` ${x.elvtrAsignNo}호기`:""}`.trim();
-        return `<label class="check"><input type="checkbox" class="fpick" value="${n}" ${on?"checked disabled":""}> ${esc(x.elvtrAsignNo||"?")}호기 <small>${n} · ${esc(x.elvtrKindNm||"")}${on?" · 등록됨":""}</small></label>`; }).join("")}
+        return `<label class="check"><input type="checkbox" class="fpick" value="${n}" ${on?"checked disabled":""}> ${esc(x.elvtrAsignNo||"?")}호기 <small>${n} · ${esc(x.elvtrKindNm||"")}<span class="fst">${on?" · 등록됨":""}</span></small>${on?`<button type="button" class="fdrop" data-drop="${n}" aria-label="${n} 목록에서 빼기">빼기</button>`:""}</label>`; }).join("")}
       <label class="find-team">넣을 팀 <select id="findTeam">${(gs=>gs.map((g, i)=>`<option value="${i}" ${i===teamIndexFor(gs, no, [bld.address1, bld.address2].filter(Boolean).join(" "))?"selected":""}>${esc(g.name)}</option>`).join(""))(currentGroups())}</select></label>
+      <p class="hint" id="findMsg" hidden></p>
       <button id="findAdd" class="primary">선택한 호기 넣기</button></div>`;
     $("findAll").onchange = e=>document.querySelectorAll(".fpick:not(:disabled)").forEach(c=>c.checked = e.target.checked);
+    /* 등록된 호기 빼기: 팀 칸에서 그 번호 줄만 지운다 (다른 줄은 그대로). 넣기처럼 '저장하고 불러오기'를 눌러야 반영 */
+    out.onclick = e=>{
+      const d = e.target.closest("[data-drop]"); if (!d) return;
+      e.preventDefault();
+      const n = d.dataset.drop, gs = currentGroups(), ti = gs.findIndex(g=>g.nos.includes(n));
+      if (ti >= 0){
+        const ta = teamBoxes()[ti].querySelector(".tnos");
+        ta.value = ta.value.split("\n").flatMap(line=>{ const ns = parseNos(line); if (!ns.includes(n)) return [line]; const rest = ns.filter(x=>x!==n); return rest.length ? [nosText(rest)] : []; }).join("\n");
+        paintTeamCnt();
+      }
+      const row = d.closest("label"), cb = row.querySelector(".fpick");
+      cb.disabled = false; cb.checked = false;
+      row.querySelector(".fst").textContent = " · 뺌";
+      d.remove();
+      const msg = $("findMsg"); msg.hidden = false;
+      msg.textContent = `${n}${eulReul(n)} ${ti >= 0 ? gs[ti].name + " " : ""}목록에서 뺐습니다. 아래 '저장하고 불러오기'를 누르면 반영됩니다. 되돌리려면 다시 골라 '선택한 호기 넣기'를 누르세요.`;
+    };
     $("findAdd").onclick = ()=>{
       const pick = [...document.querySelectorAll(".fpick:checked:not(:disabled)")].map(c=>c.value);
       if (!pick.length){ toast("넣을 호기를 골라 주세요."); return; }
