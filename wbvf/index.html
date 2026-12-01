@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101214">
+<title>WBVF 키패드</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* 앱(0.5.2)과 같은 모양: 어두운 바탕, 단말기 LCD 초록, 엄지로 누르는 큰 키 4개 */
+:root {
+  --bg: #101214; --border: #2C3136; --lcd: #0B1A10; --lcd-on: #8CFFA6; --lcd-off: #4A5A4E;
+  --key: #1E2328; --key-down: #2F6B45; --good: #3DDC84; --warn: #FFB74D; --bad: #EF5350; --idle: #8A9199;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: #fff; overflow: hidden; }
+body { font: 15px/1.45 system-ui, "Noto Sans KR", sans-serif; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--good); outline-offset: 2px; }
+
+#app {
+  height: 100dvh; display: flex; flex-direction: column; gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+/* 상태 표시줄 */
+header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--border); border-radius: 12px; flex: none; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--idle); flex: none; margin-right: 2px; }
+.st { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.st b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st small { font-size: 12px; color: var(--idle); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.st small:empty { display: none; }
+.tonal { background: #1f3a2a; color: #c8f5d6; border: 0; border-radius: 20px; padding: 0 16px; height: 40px; font-weight: 600; flex: none; }
+.text { background: none; border: 0; color: var(--good); padding: 0 8px; height: 40px; font-weight: 600; flex: none; }
+
+/* 본문 배치: tall(일반 폰·접은 폴드) / square(폴드 펼침) / wide(가로) */
+#body { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+#left { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+#area { min-height: 0; display: none; }
+#lcdWrap { flex: none; }
+#keys { flex: none; display: grid; gap: 12px; grid-template-areas: "esc up" "ent down"; grid-template-columns: 1fr 1fr; }
+#app[data-keys="row"] #keys { gap: 10px; grid-template-areas: "esc up down ent"; grid-template-columns: repeat(4, 1fr); }
+
+#app[data-layout="tall"] #left { flex: 1; }
+#app[data-layout="tall"] #area { display: flex; flex: 1; }
+#app[data-layout="tall"] #keys { height: clamp(200px, 34dvh, 300px); }
+#app[data-layout="tall"][data-keys="row"] #keys { height: clamp(96px, 17dvh, 150px); }
+
+#app[data-layout="square"] #left { flex: none; }
+#app[data-layout="square"][data-log="on"] #left { flex: .8; }
+#app[data-layout="square"][data-log="on"] #area { display: flex; flex: 1; order: 2; }
+#app[data-layout="square"] #keys { flex: 1; }
+
+#app[data-layout="wide"] #body { flex-direction: row; }
+#app[data-layout="wide"] #left { flex: 1.6; }
+#app[data-layout="wide"][data-log="on"] #area { display: flex; flex: 1; order: 2; }
+#app[data-layout="wide"] #keys { flex: 1; }
+
+/* 안내 (일반 폰 배치의 빈 공간) */
+.hint { margin: auto; text-align: center; color: var(--idle); font-size: 13px; line-height: 20px; }
+.hint b { display: block; font-size: 16px; color: var(--idle); margin-bottom: 6px; }
+.hint .warn { color: var(--warn); }
+.hint button { margin-top: 14px; }
+.ghost { background: none; border: 1px solid var(--border); color: #dfe3e6; border-radius: 20px; padding: 0 16px; height: 40px; }
+
+/* 통신 로그 */
+.log { flex: 1; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.log-head { display: flex; align-items: center; padding: 2px 4px 2px 12px; border-bottom: 1px solid var(--border); }
+.log-head span { flex: 1; font-size: 13px; }
+.log pre { flex: 1; margin: 0; padding: 8px 12px; overflow: auto; font: 11px/1.5 ui-monospace, "Droid Sans Mono", monospace; color: #b9c2ca; white-space: pre-wrap; word-break: break-all; }
+
+/* LCD: 한 줄을 같은 폭 20칸으로 나눠 한 글자씩 (폰 글꼴과 상관없이 세로줄이 맞게) */
+#lcdWrap { background: var(--lcd); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: background .2s; }
+#lcdWrap.copying { background: #12301c; }
+#lcd { display: grid; grid-template-columns: repeat(20, var(--cw, 5%)); grid-auto-rows: var(--rh, 1.5em); justify-content: center;
+  color: var(--lcd-off); font-family: ui-monospace, "Droid Sans Mono", "Noto Sans Mono", monospace; font-size: var(--fs, 16px); line-height: 1; }
+#lcd.on { color: var(--lcd-on); }
+#lcd span { display: flex; align-items: center; justify-content: center; overflow: visible; white-space: pre; }
+#lcd span.num { font-size: .8em; }
+#lcd svg { width: 100%; height: 100%; fill: currentColor; display: block; }
+
+/* 키 */
+.key { border-radius: 16px; background: var(--key); border: 1px solid var(--border); font-size: 30px; font-weight: 700; color: #fff;
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; min-height: 56px; }
+.key.down { background: var(--key-down); }
+.key:disabled { color: var(--idle); cursor: default; }
+.k-esc { grid-area: esc; } .k-up { grid-area: up; } .k-down { grid-area: down; } .k-ent { grid-area: ent; }
+
+/* 창 */
+dialog { background: #1a1d20; color: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 0; width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); }
+dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.dlg { padding: 20px 20px 8px; overflow: auto; max-height: calc(100dvh - 120px); }
+.dlg h2 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }
+.dlg p { margin: 0 0 12px; font-size: 14px; color: #c9ced3; }
+.dlg .note { font-size: 13px; color: var(--idle); white-space: pre-line; }
+.dlg label.row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.dlg label.row span { flex: 1; }
+.dlg .field { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; font-size: 13px; color: #c9ced3; }
+.dlg input[type="text"], .dlg select { font: inherit; font-size: 16px; color: #fff; background: #101214; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.dlg input[type="range"] { width: 100%; accent-color: var(--good); }
+.dlg input[type="checkbox"], .dlg input[type="radio"] { width: 22px; height: 22px; accent-color: var(--good); }
+.dlg h3 { margin: 16px 0 4px; font-size: 14px; font-weight: 600; }
+.dlg hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+.acts { display: flex; justify-content: flex-end; gap: 4px; padding: 8px 12px 12px; flex-wrap: wrap; }
+
+#toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #2b3034; color: #fff;
+  padding: 10px 16px; border-radius: 20px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: calc(100vw - 32px); }
+#toast.show { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { #toast, #lcdWrap { transition: none; } }
+</style>
+</head>
+<body>
+<main id="app" data-layout="tall" data-keys="grid" data-log="off">
+  <header>
+    <span class="dot" id="dot"></span>
+    <div class="st"><b id="stTitle">연결 안 됨</b><small id="stDetail"></small></div>
+    <button class="tonal" id="btnConnect">접속</button>
+    <button class="text" id="btnSave">저장</button>
+    <button class="text" id="btnSettings">설정</button>
+  </header>
+  <div id="body">
+    <div id="left">
+      <div id="area">
+        <div class="hint" id="hint">
+          <b>WBVF 키패드</b>
+          <span id="hintText">케이블을 꽂으면 자동으로 접속합니다<br>처음 한 번은 '접속'을 눌러 케이블을 고르세요<br>LCD를 길게 눌렀다 떼면 화면이 복사됩니다<br>'저장'을 누르면 본 화면들이 텍스트 파일로 저장됩니다</span>
+          <br><button class="ghost" id="btnDemo">체험: 현장 기록 재생</button>
+        </div>
+        <div class="log" id="logBox" hidden>
+          <div class="log-head"><span>통신 로그</span><button class="text" id="btnLogCopy">복사</button><button class="text" id="btnLogClear">지우기</button></div>
+          <pre id="logText"></pre>
+        </div>
+      </div>
+      <div id="lcdWrap" role="img" aria-label="LCD 화면"><div id="lcd"></div></div>
+    </div>
+    <div id="keys">
+      <button class="key k-esc" data-code="1" disabled>ESC</button>
+      <button class="key k-up" data-code="2" disabled aria-label="위">▲</button>
+      <button class="key k-ent" data-code="8" disabled>ENT</button>
+      <button class="key k-down" data-code="4" disabled aria-label="아래">▼</button>
+    </div>
+  </div>
+</main>
+
+<dialog id="dlgSettings">
+  <form method="dialog" class="dlg" id="formSettings">
+    <h2>설정</h2>
+    <div class="field">통신속도 (bps)
+      <select id="setBaud"><option>2400</option><option>9600</option><option>19200</option><option>57600</option><option>115200</option></select>
+    </div>
+    <label class="row"><span>접속 신호 보내기 (1초마다 00 31)</span><input type="checkbox" id="setPoll"></label>
+    <label class="row"><span>한 번 누르면 한 칸 (권장)</span><input type="checkbox" id="setPulse"></label>
+    <div class="field"><span id="pulseLabel">키 누름 시간</span>
+      <input type="range" id="setPulseMs" min="100" max="300" step="10">
+      <span class="note">키가 가끔 안 먹으면 늘리고, 한 번에 두 칸 가면 줄이세요.</span>
+    </div>
+    <label class="row"><span>키 한 줄 배치 (ESC ▲ ▼ ENT)</span><input type="checkbox" id="setOneRow"></label>
+    <h3>화면 배치</h3>
+    <label class="row"><span>자동 (화면 모양에 맞춤)</span><input type="radio" name="layout" value="auto"></label>
+    <label class="row"><span>폴드 펼친 화면용</span><input type="radio" name="layout" value="square"></label>
+    <label class="row"><span>일반 폰용 (S25 Ultra 등)</span><input type="radio" name="layout" value="tall"></label>
+    <label class="row"><span>통신 로그 보기</span><input type="checkbox" id="setLog"></label>
+    <div class="field"><span id="scaleLabel">LCD 글자 크기</span><input type="range" id="setScale" min="70" max="100" step="5"></div>
+    <hr>
+    <button type="button" class="ghost" id="btnClearLcd">LCD 화면 지우기</button>
+    <button type="button" class="ghost" id="btnDemo2">체험: 현장 기록 재생</button>
+    <p class="note" id="aboutText" style="margin-top:12px"></p>
+  </form>
+  <div class="acts"><button class="text" id="btnSettingsClose">닫기</button></div>
+</dialog>
+
+<dialog id="dlgSave">
+  <form method="dialog" class="dlg" id="formSave">
+    <h2>현장 기록 저장</h2>
+    <p id="saveSummary"></p>
+    <div class="field">현장 이름 (안 써도 됨)<input type="text" id="saveSite" placeholder="예: OO아파트 3호기" autocomplete="off"></div>
+    <label class="row"><span>통신 로그도 함께 저장 (문제 확인용)</span><input type="checkbox" id="saveLog"></label>
+    <p class="note">'파일로 받기'는 폰의 다운로드(Download) 폴더에 저장되고, '보내기'는 카톡 등으로 바로 보냅니다.
+저장하면 화면 기록은 그때부터 새로 시작합니다.</p>
+  </form>
+  <div class="acts">
+    <button class="text" id="btnSaveCancel">취소</button>
+    <button class="text" id="btnShare" hidden>보내기</button>
+    <button class="text" id="btnDownload">파일로 받기</button>
+  </div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
