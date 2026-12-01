@@ -388,6 +388,7 @@
       ["출입 비밀번호", m.pw ? "있음 (메모 보기에서 확인)" : ""],
       ["제어반", esc(m.ctrl || "")],
       ["특이사항", m.note ? esc(m.note).replace(/\n/g, "<br>") : ""],
+      ["특이사항 사진", (window.SitePhoto?.strip(cur.no) || "") && `${SitePhoto.strip(cur.no)}<small>이 폰에만 있음 · 누르면 크게</small>`, true],
     ]);
     return body ? `<section class="dt-sec"><h3>현장 메모</h3>${body}</section>` : "";
   }
@@ -404,6 +405,7 @@
     if (!cur || !sheet || sheet.hidden) return;
     head();
     q("dtBody").innerHTML = badges() + actions() + (live() ? unitsSec() + specSec() + placeSec() + orgSec() + inspSec() + mngrSec() : liteSec()) + chkSec() + memoSec() + foot();
+    window.SitePhoto?.fill(q("dtBody"));
   }
 
   /* ---------- 열기·닫기 ---------- */
@@ -535,6 +537,7 @@ html[data-layout="cover"] .dt-body,html[data-layout="cover"] .dt-head{padding-le
     else if (a === "brief" && me) copyBrief(me);
   }
   window.addEventListener("popstate", ()=>{ if (sheet && !sheet.hidden && !history.state?.detail) close(true); });
+  window.addEventListener("sitephoto", ()=>{ if (cur && sheet && !sheet.hidden) paint(); });     // 특이사항 사진을 넣거나 지웠을 때
   if (history.state?.detail) try { history.replaceState(null, ""); } catch(_){}     // 연 채 새로고침했으면 닫힌 상태로 시작
   document.addEventListener("keydown", e=>{
     if (e.key !== "Escape" || !sheet || sheet.hidden) return;
