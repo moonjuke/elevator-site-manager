@@ -318,7 +318,7 @@
       .sort((a, b)=>(+a.asign || 0) - (+b.asign || 0));
   }
 
-  /* 우리 현장: 다른 탭과 같은 현장 카드를 그대로 (메모·브리핑·팀 옮기기·현장 빼기·길찾기·완료 표시) */
+  /* 우리 현장: 다른 탭과 같은 현장 카드를 그대로 (메모·브리핑·팀 옮기기·길찾기·완료 표시) */
   function paintMine(){
     const s = cur.site, c = state.checks.find(x=>x.siteId === s.id) || {siteId: s.id, done: false, date: null};
     const team = teamGroups(loadCfg()).filter(g=>g.nos.length).length > 1 ? teamOf(s.elevNo) : "";
@@ -407,7 +407,6 @@
     else if (k === "memo") openMemo(s);
     else if (k === "brief") copyBrief(s);
     else if (k === "team") openTeamSheet(s);
-    else if (k === "drop") dropSite(s).then(ok=>{ if (ok && cur?.site === s) lookup(s.elevNo, cur.qrUrl); });   // 뺀 뒤에는 공개 정보로 다시 보여 줌
     else if (k === "done" && c){
       const first = new Date(state.y, state.m, 1), last = new Date(state.y, state.m, daysIn(state.y, state.m));
       const def = TODAY < first ? first : TODAY > last ? last : TODAY;
