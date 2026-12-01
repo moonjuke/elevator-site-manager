@@ -2,7 +2,7 @@
 // 통신 규칙·키 보내기·LCD 해석·현장 기록은 안드로이드 앱 0.5.2와 같음
 import { LcdParser, isIcon, levelMask, ICON_UP, ICON_DOWN, toHex } from "./lcd.js";
 import { ScreenHistory } from "./history.js";
-import { fileName, recordText, formatTime } from "./record.js";
+import { fileName, recordText, formatTime, clockParts } from "./record.js";
 import { FtdiPort, FTDI_VENDOR_ID, chipName, chipModel } from "./ftdi.js";
 import { KeySender, POLL_BYTES } from "./sender.js";
 
@@ -18,7 +18,7 @@ const app = $("app");
 const usbOk = "usb" in navigator && window.isSecureContext;
 
 // ---------------------------------------------------------------- 설정 (이 폰에만 저장)
-const DEFAULTS = { baud: 115200, pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, layout: "auto", showLog: false, lcdScale: 1 };
+const DEFAULTS = { baud: 115200, pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, layout: "auto", showLog: false, lcdScale: 1, keyScale: 1 };
 
 // 키 누름 확인: 누르는 순간 진동·초록 바탕(짧게 눌러도 이만큼은 보이게), 케이블로 나가면 둘레가 번쩍
 const VIBE_PRESS = 40;
@@ -161,6 +161,16 @@ function sizeLcd() {
   lcdEl.style.setProperty("--rh", fs * 1.3 + "px");
 }
 new ResizeObserver(sizeLcd).observe($("lcdWrap"));
+
+// LCD 위 시계: 폰 시간으로 1초마다 (초가 바뀌는 순간에 맞춰)
+function tickClock() {
+  const now = Date.now();
+  const c = clockParts(now);
+  $("clockDate").textContent = c.date;
+  $("clockTime").textContent = c.time;
+  setTimeout(tickClock, 1000 - (now % 1000) + 5);
+}
+tickClock();
 
 function onData(bytes) {
   if (parser.feed(bytes)) {
@@ -374,10 +384,15 @@ for (const key of document.querySelectorAll(".key")) {
 function applyLayout() {
   const w = innerWidth;
   const h = innerHeight;
+  // 실제로 보이는 높이에 맞춤(브라우저 아래 도구줄·내비게이션 바에 키가 가려지지 않게)
+  const vv = window.visualViewport;
+  app.style.setProperty("--app-h", Math.round(vv && vv.scale === 1 ? Math.min(vv.height, h) : h) + "px");
   const wide = w > h;
   const tall = !wide && (settings.layout === "tall" || (settings.layout === "auto" && h > w * 1.5));
   app.dataset.layout = tall ? "tall" : wide && !settings.oneRow ? "wide" : "square";
   app.dataset.keys = settings.oneRow ? "row" : "grid";
+  const ks = Number(settings.keyScale);
+  app.style.setProperty("--key-scale", String(ks >= 0.6 && ks <= 1.6 ? ks : 1));
   app.dataset.log = settings.showLog ? "on" : "off";
   $("hint").hidden = settings.showLog;
   $("logBox").hidden = !settings.showLog;
@@ -385,6 +400,7 @@ function applyLayout() {
   sizeLcd();
 }
 addEventListener("resize", applyLayout);
+if (window.visualViewport) visualViewport.addEventListener("resize", applyLayout);
 
 // ---------------------------------------------------------------- 설정 창
 const dlgSettings = $("dlgSettings");
@@ -401,6 +417,8 @@ function fillSettings() {
   $("setLog").checked = settings.showLog;
   $("setScale").value = String(Math.round(settings.lcdScale * 100));
   $("scaleLabel").textContent = `LCD 글자 크기 ${Math.round(settings.lcdScale * 100)}%`;
+  $("setKeyScale").value = String(Math.round(settings.keyScale * 100));
+  $("keyScaleLabel").textContent = `키 높이 ${Math.round(settings.keyScale * 100)}% (기본 100%)`;
   $("aboutText").textContent =
     `버전 ${APP_VERSION} (안드로이드 앱 0.5.2와 같은 기능)\n` +
     "케이블 칩은 FTDI만 됩니다. 크롬에서만 동작합니다.\n" +
@@ -420,6 +438,7 @@ $("formSettings").addEventListener("input", (e) => {
   if (t.name === "layout") settings.layout = t.value;
   if (t.id === "setLog") settings.showLog = t.checked;
   if (t.id === "setScale") settings.lcdScale = Number(t.value) / 100;
+  if (t.id === "setKeyScale") settings.keyScale = Number(t.value) / 100;
   if (t.id === "setBaud") {
     settings.baud = Number(t.value);
     if (port) disconnect().then(() => connect(false)); // 바꾼 속도로 다시 접속
