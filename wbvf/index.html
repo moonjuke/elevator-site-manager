@@ -78,6 +78,10 @@ header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px
 #lcdWrap { background: var(--lcd); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: background .2s; }
 #lcdWrap.copying { background: #12301c; }
+/* LCD 위 시계줄: 폰 날짜·요일·시간(24시간) */
+#clock { display: flex; justify-content: space-between; gap: 12px; margin: -2px 2px 8px; padding-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,.08);
+  color: #8fbf9f; font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#clockTime { font-weight: 700; color: #c8f5d6; }
 #lcd { display: grid; grid-template-columns: repeat(20, var(--cw, 5%)); grid-auto-rows: var(--rh, 1.5em); justify-content: center;
   color: var(--lcd-off); font-family: ui-monospace, "Droid Sans Mono", "Noto Sans Mono", monospace; font-size: var(--fs, 16px); line-height: 1; }
 #lcd.on { color: var(--lcd-on); }
@@ -139,7 +143,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
           <pre id="logText"></pre>
         </div>
       </div>
-      <div id="lcdWrap" role="img" aria-label="LCD 화면"><div id="lcd"></div></div>
+      <div id="lcdWrap" role="img" aria-label="LCD 화면"><div id="clock" aria-hidden="true"><span id="clockDate"></span><span id="clockTime"></span></div><div id="lcd"></div></div>
     </div>
     <div id="keys">
       <button class="key k-esc off" data-code="1" aria-disabled="true">ESC</button>

@@ -19,6 +19,14 @@ export function formatTime(pattern, timeMs, timeZone) {
     .replace("HH", p.hour).replace("mm", p.minute).replace("ss", p.second);
 }
 
+// LCD 위 시계줄: { date: "2026.12.01 (화)", time: "21:58:07" } (24시간)
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+export function clockParts(timeMs, timeZone) {
+  const p = parts(timeMs, timeZone);
+  const wd = WEEKDAYS[new Date(Date.UTC(+p.year, +p.month - 1, +p.day)).getUTCDay()];
+  return { date: `${p.year}.${p.month}.${p.day} (${wd})`, time: `${p.hour}:${p.minute}:${p.second}` };
+}
+
 const trimChars = (s, chars, start = true, end = true) => {
   let a = 0;
   let b = s.length;

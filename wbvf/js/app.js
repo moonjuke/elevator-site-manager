@@ -2,7 +2,7 @@
 // 통신 규칙·키 보내기·LCD 해석·현장 기록은 안드로이드 앱 0.5.2와 같음
 import { LcdParser, isIcon, levelMask, ICON_UP, ICON_DOWN, toHex } from "./lcd.js";
 import { ScreenHistory } from "./history.js";
-import { fileName, recordText, formatTime } from "./record.js";
+import { fileName, recordText, formatTime, clockParts } from "./record.js";
 import { FtdiPort, FTDI_VENDOR_ID, chipName, chipModel } from "./ftdi.js";
 import { KeySender, POLL_BYTES } from "./sender.js";
 
@@ -161,6 +161,16 @@ function sizeLcd() {
   lcdEl.style.setProperty("--rh", fs * 1.3 + "px");
 }
 new ResizeObserver(sizeLcd).observe($("lcdWrap"));
+
+// LCD 위 시계: 폰 시간으로 1초마다 (초가 바뀌는 순간에 맞춰)
+function tickClock() {
+  const now = Date.now();
+  const c = clockParts(now);
+  $("clockDate").textContent = c.date;
+  $("clockTime").textContent = c.time;
+  setTimeout(tickClock, 1000 - (now % 1000) + 5);
+}
+tickClock();
 
 function onData(bytes) {
   if (parser.feed(bytes)) {
