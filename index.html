@@ -190,8 +190,13 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .cmp-u .chip{border:0;font-size:calc(12.5px * var(--fs,1));padding:3px 9px;border-radius:7px;cursor:pointer}
 .chip.n{background:var(--bg);color:var(--fg);box-shadow:inset 0 0 0 1px var(--line)}
 .site.flash{outline:2px solid var(--accent);outline-offset:1px}
-.risk-row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;border-top:1px solid color-mix(in srgb,var(--risk) 25%,transparent);padding:8px 0}
+.risk-row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;margin:0;border:0;border-top:1px solid color-mix(in srgb,var(--risk) 25%,transparent);padding:8px 0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .risk-row:first-of-type{border-top:0}
+.risk-row .rgo{margin-left:8px;color:var(--risk);font-weight:700;white-space:nowrap}
+.risk-row .rgo::after,.tag.rk::after{content:"";display:inline-block;width:5px;height:5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);margin:0 1px 1px 4px}
+.risk-row:focus-visible,.tag.rk:focus-visible{outline:2px solid var(--risk);outline-offset:2px}
+button.tag{background:none;font-family:inherit;line-height:inherit;margin:0;cursor:pointer}
+.tag.rk{color:var(--risk);border-color:var(--risk)}
 .risk-row .rn{font-weight:600}
 .risk-row .rd{color:var(--risk);font-weight:700;font-variant-numeric:tabular-nums}
 .risk-row .rs{grid-column:1/-1;font-size:calc(12px * var(--fs,1));opacity:.8}
@@ -1014,10 +1019,13 @@ function riskOf(s){
   const due = best.due || (d ? new Date(d.getFullYear(), d.getMonth()+FIX_MONTHS, d.getDate()) : null);
   return {fail:false, date:d, due, left: due ? dday(due) : null, res:r, kind:best.kind};
 }
+/* 누르면 그 검사의 내용(부적합 항목·보완 기한)을 펼친 현장 정보 전체가 열린다 (detail.js) */
+const riskAttr = (s, k)=>`data-riskopen="${esc(String(s.elevNo||s.id))}" data-riskd="${k.date ? fmtYmd(k.date).replace(/-/g,"") : ""}"`;
 function riskBadge(s){
   const k = riskOf(s); if (!k) return "";
-  if (k.fail) return `<span class="tag" style="color:var(--risk);border-color:var(--risk)">불합격 · 재검사 필요</span>`;
-  return `<span class="tag" style="color:var(--risk);border-color:var(--risk)">조건부합격 보완 ${k.left===null?"기한 확인":k.left>=0?`D-${k.left}`:`기한 ${-k.left}일 지남`}</span>`;
+  const at = `type="button" class="tag rk" ${riskAttr(s, k)} title="눌러서 ${k.fail ? "불합격" : "조건부합격"} 내용 보기"`;
+  if (k.fail) return `<button ${at}>불합격 · 재검사 필요</button>`;
+  return `<button ${at}>조건부합격 보완 ${k.left===null?"기한 확인":k.left>=0?`D-${k.left}`:`기한 ${-k.left}일 지남`}</button>`;
 }
 /* 노후: 최초 설치일부터 센다. 15년 이상 정밀안전검사 대상, 21년 이상 노후.
    수시검사(리모델링 등)는 연수 계산에 쓰지 않는다 (사용자 요청) */
@@ -1035,10 +1043,10 @@ function riskBox(){
   const list = V.sites.map(s=>({s, k:riskOf(s)})).filter(x=>x.k)
     .sort((a,b)=>(b.k.fail-a.k.fail) || ((a.k.left??9e9)-(b.k.left??9e9)));
   if (!list.length) return "";
-  const row = ({s,k})=>`<div class="risk-row">
+  const row = ({s,k})=>`<button type="button" class="risk-row" ${riskAttr(s, k)} title="눌러서 검사 내용 보기">
       <span class="rn">${esc(s.name)}</span>
       <span class="rd">${k.fail ? "불합격" : k.left===null ? "조건부" : k.left>=0 ? `D-${k.left}` : `${-k.left}일 지남`}</span>
-      <span class="rs">${s.elevNo} · ${esc(k.kind||"")} ${k.date?isoDay(k.date):""} ${esc(k.res)}${k.due?` · 보완 기한 ${isoDay(k.due)}`:""}</span></div>`;
+      <span class="rs">${s.elevNo} · ${esc(k.kind||"")} ${k.date?isoDay(k.date):""} ${esc(k.res)}${k.due?` · 보완 기한 ${isoDay(k.due)}`:""}<span class="rgo">내용 보기</span></span></button>`;
   const folded = riskFolded();
   // 접었을 때 머리줄에 남길 요약: 불합격 수, 가장 급한 보완 기한
   const fails = list.filter(x=>x.k.fail).length;
