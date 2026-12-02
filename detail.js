@@ -366,6 +366,14 @@
   }
   /* 조건부합격·불합격 한 건의 내용: 보완 기한·다음 검사(검사이력) + 부적합 항목(승강기안전검사이력) */
   const br = t => esc(t).replace(/\r?\n/g, "<br>");
+  /* 실제 자료는 부적합 내역이 '안전검사기준에 적합하지 않음' 같은 상투 문구이고 진짜 내용은 검사자 의견에 있는 경우가 많다
+     (2026-12-02 실제 키로 확인). 그래서 보여 줄 한 줄 = 상투 문구가 아닌 부적합 내역, 없으면 검사자 의견.
+     검사 항목명(standardTitle1)은 검사 기준 문장이라 길어서 작게 */
+  const GENERIC = /^안전검사기준에\s*(적합하지|부적합)\s*(않음|함)?\.?$/;
+  function failLine([a, t, ds, o]){
+    const main = ds && !(o && GENERIC.test(ds)) ? ds : o || ds || t || "부적합";
+    return {main, extra: o && o !== main ? o : "", std: t && t !== main ? t : "", no: a};
+  }
   function dueOf(r){
     const d8 = d8of(r.inspctDt), en = d8of(r.applcEnDt);
     if (!/조건부/.test(val(r.psexamYn)) || !parseYmd(d8)) return null;
@@ -387,9 +395,9 @@
     else if (x.err && !x.rows) body = msg(esc(x.err), "err") + again("다시 확인");
     else if (x.miss) body = msg(`정보센터 공개 자료(승강기안전검사이력)에서 이 검사의 부적합 내역을 찾지 못했습니다.${gapD(today8(), d8) <= 21 ? " 검사 결과가 공개 자료에 올라오기까지 며칠 걸릴 수 있습니다." : ""} 정보센터에서 직접 확인해 주세요.`, "small") + again("다시 찾기");
     else if (!x.rows.length) body = msg(x.meta?.cd ? "부적합 항목이 없습니다." : "이 검사에는 부적합 내역이 올라와 있지 않습니다.", "small");
-    else body = `<ol class="dt-fails">${x.rows.map(([a, t, ds, o], i)=>`<li>
-        <div class="fh"><span class="no num">${esc(a) || i + 1}</span><b>${esc(t) || "검사 항목"}</b></div>
-        ${ds ? `<p class="fd">${br(ds)}</p>` : ""}${o ? `<p class="fo"><span>검사자 의견</span>${br(o)}</p>` : ""}</li>`).join("")}</ol>`;
+    else body = `<ol class="dt-fails">${x.rows.map(r=>{ const f = failLine(r); return `<li>
+        <p class="fm"><b>${br(f.main)}</b></p>${f.extra ? `<p class="fo"><span>검사자 의견</span>${br(f.extra)}</p>` : ""}
+        ${f.std || f.no ? `<p class="fs">${f.no ? `<span class="no num">${esc(f.no)}</span>` : ""}${f.std ? br(f.std) : ""}</p>` : ""}</li>`; }).join("")}</ol>`;
     return `<div class="dt-fail${/불합격/.test(res) ? " r" : ""}" id="dtfp-${d8}">${info}
       <h5>부적합 내역${x?.rows?.length ? ` <small>${x.rows.length}건</small>` : ""}${x?.loading ? `<small class="dt-ld">불러오는 중</small>` : x?.err && x.rows ? `<small class="err">새로 받지 못함</small>` : ""}</h5>${body}
       <div class="dt-fail-acts"><button type="button" data-dt-failcopy="${d8}">내용 복사</button><a href="${esc(INFO_QR(cur.no))}" target="_blank" rel="noopener">정보센터 ↗</a></div></div>`;
@@ -402,7 +410,7 @@
     if (x?.rows?.length){
       L.push("", `부적합 내역 ${x.rows.length}건`);
       const ind = t => String(t).replace(/\r?\n/g, "\n   ");
-      x.rows.forEach(([a, t, ds, o], i)=>{ L.push(`${i + 1}. ${[a, t].filter(Boolean).join(" ")}`); if (ds) L.push(`   ${ind(ds)}`); if (o) L.push(`   검사자 의견: ${ind(o)}`); });
+      x.rows.forEach((r, i)=>{ const f = failLine(r); L.push(`${i + 1}. ${ind(f.main)}${f.no ? ` (기준 ${f.no})` : ""}`); if (f.extra) L.push(`   검사자 의견: ${ind(f.extra)}`); });
     }
     return L.join("\n");
   }
@@ -630,10 +638,9 @@
 .dt-fail .dt-link{font-size:calc(12.5px * var(--fs,1))}
 .dt-fails{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .dt-fails li{background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;min-width:0}
-.dt-fails .fh{display:flex;gap:8px;align-items:baseline;font-size:calc(13.5px * var(--fs,1))}
-.dt-fails .fh .no{flex:none;color:var(--muted);font-size:calc(11.5px * var(--fs,1))}
-.dt-fails .fh b{min-width:0;overflow-wrap:anywhere}
-.dt-fails .fd{margin:0;font-size:calc(13.5px * var(--fs,1));overflow-wrap:anywhere}
+.dt-fails .fm{margin:0;font-size:calc(14px * var(--fs,1));overflow-wrap:anywhere}
+.dt-fails .fs{margin:0;font-size:calc(12px * var(--fs,1));color:var(--muted);overflow-wrap:anywhere;line-height:1.45}
+.dt-fails .fs .no{margin-right:6px;font-weight:600}
 .dt-fails .fo{margin:0;font-size:calc(12.5px * var(--fs,1));color:var(--muted);overflow-wrap:anywhere}
 .dt-fails .fo span{font-weight:700;margin-right:6px;color:var(--fg)}
 .dt-fail-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}
