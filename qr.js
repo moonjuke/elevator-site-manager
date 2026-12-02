@@ -256,7 +256,7 @@
     const t0 = Date.now();
     (function poll(){ let v = false; try { v = fn(); } catch(_){} if (v || Date.now() - t0 > ms) return res(!!v); setTimeout(poll, 250); })();
   });
-  const siteByNo = no => state.sites.find(s=>norm(s.elevNo) === norm(no));
+  const siteByNo = no => state.sites.find(s=>!s.custom && norm(s.elevNo) === norm(no));   // 번호 없는 기기(id x…)는 QR·번호로 찾지 않는다
   function teamOf(no){                                             // 설정에 등록된 번호면 그 팀 이름
     const cfg = loadCfg(); if (!allNos(cfg).some(n=>norm(n) === norm(no))) return "";
     const g = teamGroups(cfg).find(g=>g.nos.some(n=>norm(n) === norm(no)));

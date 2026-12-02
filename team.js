@@ -1,7 +1,7 @@
 /* 팀 모드: 구글 로그인 + Firestore 공유
    - 처음 로그인한 사람이 관리자가 된다 (meta/admin)
    - 다른 사람은 로그인하면 '승인 대기'가 되고, 관리자가 설정 화면에서 승인한다
-   - 승인된 팀원은 관리자가 저장한 인증키·현장 목록(settings/app), 직접 완료 기록(manual), 현장 메모(memos)를 함께 쓴다 */
+   - 승인된 팀원은 관리자가 저장한 인증키·현장 목록(settings/app, 번호 없는 기기는 customs), 직접 완료 기록(manual), 현장 메모(memos)를 함께 쓴다 */
 (function(){
   if (!window.FIREBASE_CONFIG || !window.firebase) return;
   firebase.initializeApp(window.FIREBASE_CONFIG);
@@ -85,6 +85,9 @@
 
   T.saveSettings = async c => {
     const data = { key:c.key || "", nos:c.nos || [], groups:(c.groups || []).map(g => ({ name:g.name, nos:g.nos })), groupsVer:c.groupsVer || 0, inputUrl:c.inputUrl || "", proxy:c.proxy || "", by:T.user.uid, at:ts() };
+    // 번호 없는 기기(화물용 리프트·덤웨이터 등): 넘겨받았을 때만 바꾼다 (QR 등록처럼 안 넘기는 저장은 그대로 둔다).
+    // nos 와 따로 두어 GitHub Actions 미리 조회(scripts/prefetch.mjs, nos 만 읽음)가 포털에 묻지 않는다
+    if (Array.isArray(c.customs)) data.customs = c.customs.map(x => ({ id:String(x.id), name:String(x.name || ""), unit:String(x.unit || ""), kind:String(x.kind || ""), addr:String(x.addr || ""), team:String(x.team || "") }));
     await db.doc("settings/app").set(data, { merge:true });          // 여기서 다루지 않는 칸이 생겨도 지우지 않게
     window.TEAM_CFG = { ...(window.TEAM_CFG || {}), ...data };
   };
