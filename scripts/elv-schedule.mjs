@@ -1,0 +1,124 @@
+// 정보센터(www.elevator.go.kr) 검사일정 자동 조회 — 1단계: 암호 키 준비 + 로그인 확인
+// - 관리자가 앱 설정에 넣은 정보센터 아이디·비밀번호는 앱에서 이 스크립트의 공개키로 암호화되어 settings/app.elvLogin 에 저장된다.
+//   개인키는 Firestore vault/elv (앱에서는 읽을 수 없는 곳, 서비스 계정만)에 있다. 공개키는 cache/elvlogin.pub
+// - 저장소가 공개라 실행 기록(로그)은 누구나 본다 → 아이디·비밀번호·일정 내용은 절대 찍지 않는다.
+// - 틀린 비밀번호로 여러 번 로그인하면 계정이 잠길 수 있어, 같은 로그인 정보로는 실패 뒤 다시 시도하지 않는다(앱에서 다시 저장해야 시도).
+// 실행: GATE=1 → 할 일이 있는지만 보고 GITHUB_OUTPUT 에 go=1/0 (Playwright 설치 전), 아니면 로그인 확인. PROBE=1 → 검사일정 화면 '구조'만 로그에
+import admin from "firebase-admin";
+import crypto from "node:crypto";
+import fs from "node:fs";
+
+admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
+const db = admin.firestore();
+const BASE = "https://www.elevator.go.kr";
+const statusRef = db.doc("cache/elvlogin"), vaultRef = db.doc("vault/elv");
+const out = (k, v) => { if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `${k}=${v}\n`); };
+
+// 1) 암호 키: 없으면 만든다 (한 번만)
+async function ensureKey() {
+  const v = await vaultRef.get();
+  if (v.exists && v.data().priv) {
+    const st = (await statusRef.get()).data() || {};
+    if (st.pub !== v.data().pub) await statusRef.set({ pub: v.data().pub }, { merge: true });
+    return v.data().priv;
+  }
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
+  await vaultRef.set({ priv: privateKey, pub: publicKey, at: admin.firestore.FieldValue.serverTimestamp() });
+  await statusRef.set({ pub: publicKey, keyAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+  console.log("암호 키를 새로 만들었습니다");
+  return privateKey;
+}
+const priv = await ensureKey();
+const login = ((await db.doc("settings/app").get()).data() || {}).elvLogin;
+const st = (await statusRef.get()).data() || {};
+const credAt = login?.at?.toMillis?.() || 0, lastCred = st.credAt || 0;
+const setStatus = (ok, status, extra = {}) => statusRef.set({ ok, status, statusAt: admin.firestore.FieldValue.serverTimestamp(), credAt, ...extra }, { merge: true });
+
+if (!login?.c) {
+  console.log("앱 설정에 정보센터 아이디·비밀번호가 아직 없습니다");
+  if (st.status !== "wait") await setStatus(null, "wait");
+  out("go", 0); process.exit(0);
+}
+// 같은 로그인 정보로 이미 실패했으면 다시 시도하지 않는다 (계정 잠김 방지)
+const failedBefore = credAt === lastCred && st.ok === false;
+if (process.env.GATE) {
+  const manual = ["push", "workflow_dispatch"].includes(process.env.EVENT || "");
+  const go = !failedBefore && (credAt !== lastCred || manual || process.env.PROBE);
+  console.log(go ? "할 일 있음" : failedBefore ? "같은 로그인 정보로 실패한 적이 있어 건너뜀 (앱에서 다시 저장하면 시도)" : "새로 할 일 없음");
+  out("go", go ? 1 : 0); process.exit(0);
+}
+if (failedBefore) { console.log("같은 로그인 정보로 실패한 적이 있어 건너뜀"); process.exit(0); }
+
+// 2) 로그인 정보 풀기 (메모리에서만)
+let cred;
+try { cred = JSON.parse(crypto.privateDecrypt({ key: priv, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(login.c, "base64")).toString("utf8")); }
+catch (e) { await setStatus(false, "저장된 로그인 정보를 풀지 못했습니다. 앱 설정에서 다시 저장해 주세요."); console.log("decrypt failed"); process.exit(0); }
+const ID = String(cred.id || ""), PW = String(cred.pw || "");
+const hide = s => String(s ?? "").split(ID.length >= 3 ? ID : "\u0000").join("<ID>").split(PW.length >= 3 ? PW : "\u0000").join("<PW>")
+  .replace(/\d{3,}/g, m => "#".repeat(m.length)).replace(/[가-힣]{2,4}\s*님/g, "<이름>님").replace(/\s+/g, " ").trim().slice(0, 200);
+
+// 3) 로그인
+const { chromium } = await import("playwright");
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ locale: "ko-KR", timezoneId: "Asia/Seoul",
+  userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" });
+const page = await ctx.newPage();
+const dialogs = [];
+page.on("dialog", d => { dialogs.push(hide(d.message())); d.accept().catch(() => {}); });
+const calls = [];
+page.on("response", async r => {
+  if (!process.env.PROBE) return;
+  const t = r.request().resourceType(); if (t !== "xhr" && t !== "fetch") return;
+  let info = "";
+  try { const j = await r.json(), rm = j?.resultMap, list = rm?.list || j?.list, k = o => o && typeof o === "object" ? Object.keys(o) : [];
+    info = `top[${k(j)}] resultMap[${k(rm)}] list ${Array.isArray(list) ? list.length : "-"} item[${k(Array.isArray(list) ? list[0] : null)}]`; } catch (_) { info = "(not json)"; }
+  calls.push(`${r.request().method()} ${new URL(r.url()).pathname} ${r.status()} ${info}`);
+});
+const path = () => new URL(page.url()).pathname;
+let ok = false, msg = "", netErr = false;
+try {
+  await page.goto(`${BASE}/wini/login/LoginPage.do`, { waitUntil: "networkidle", timeout: 60000 });
+  await page.fill("#userId", ID);
+  await page.fill("#userPwd", PW);
+  await Promise.all([page.waitForNavigation({ timeout: 30000 }).catch(() => {}), page.evaluate(() => checkSubmit())]);
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await page.waitForTimeout(3000);
+  const stillLogin = /\/login\//i.test(path()) && (await page.locator("#userPwd").count()) > 0;
+  if (stillLogin) msg = dialogs.at(-1) || "로그인 화면에서 넘어가지 않았습니다";
+  else {
+    await page.goto(`${BASE}/mng/ins/schdl/RepInspctSchdulL.do`, { waitUntil: "networkidle", timeout: 60000 });
+    await page.waitForTimeout(3000);
+    if (/\/login\//i.test(path())) msg = "로그인은 됐지만 검사일정 화면이 열리지 않습니다" + (dialogs.length ? ` (${dialogs.at(-1)})` : "");
+    else { ok = true; msg = "로그인 성공 · 검사일정 화면 열림"; }
+  }
+} catch (e) { netErr = true; msg = "정보센터 접속 오류(다음 실행 때 다시 시도): " + hide(e.message).slice(0, 80); }
+console.log("login:", ok ? "ok" : "fail", "|", hide(msg), "| dialogs:", dialogs.length);
+await setStatus(netErr ? null : ok, hide(msg), netErr ? { credAt: lastCred } : {});   // 접속 오류는 실패로 치지 않고 다음에 다시
+
+// 4) (확인용) 검사일정 화면 구조만 찍기 — 내용은 찍지 않음
+if (ok && process.env.PROBE) {
+  const describe = async label => {
+    console.log(`\n== ${label}: ${path()} | ${hide(await page.title())}`);
+    const d = await page.evaluate(() => {
+      const txt = e => (e.innerText || e.value || "").trim().replace(/\s+/g, " ").slice(0, 40);
+      return {
+        h: [...document.querySelectorAll("h1,h2,h3,h4,.tit,.title")].map(txt).filter(Boolean).slice(0, 15),
+        selects: [...document.querySelectorAll("select")].map(s => `${s.name || s.id}: ${[...s.options].map(o => `${o.value}=${o.text.trim()}`).slice(0, 30).join("/")}`),
+        inputs: [...document.querySelectorAll("input:not([type=hidden])")].map(i => `${i.type}:${i.name || i.id}`).slice(0, 40),
+        hidden: [...document.querySelectorAll("input[type=hidden]")].map(i => i.name || i.id).slice(0, 40),
+        buttons: [...document.querySelectorAll("button,a.btn,a[class*=btn],input[type=button]")].map(b => `${txt(b)}${b.getAttribute("onclick") ? " {" + b.getAttribute("onclick").slice(0, 60) + "}" : ""}`).filter(Boolean).slice(0, 40),
+        th: [...document.querySelectorAll("th")].map(txt).filter(Boolean).slice(0, 40),
+        rows: document.querySelectorAll("tbody tr").length,
+        fns: [...document.scripts].map(s => s.textContent).join("\n").match(/function\s+fn_?\w+|rcvQry\s*=\s*'[^']{0,8}|wcc_\w+\(/g)?.slice(0, 40) || [],
+      };
+    });
+    for (const [k, v] of Object.entries(d)) console.log(`-- ${k}:`, Array.isArray(v) ? v.map(hide).join(" | ") : v);
+    if (calls.length) { console.log("-- calls:\n  " + calls.map(hide).join("\n  ")); calls.length = 0; }
+  };
+  await describe("schedule page");
+  const btn = page.locator("button, a, input[type=button]").filter({ hasText: /^\s*(조회|검색)\s*$/ }).first();
+  if (await btn.count()) { await btn.click().catch(e => console.log("click", hide(e.message))); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(4000); await describe("after search"); }
+  if (dialogs.length) console.log("dialogs:", dialogs.join(" / "));
+}
+await browser.close();

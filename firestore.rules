@@ -34,6 +34,9 @@ service cloud.firestore {
       allow read: if isActive();
     }
 
+    // cache/elvlogin: 정보센터 검사일정 자동 조회의 공개키·로그인 확인 결과 (위 cache 규칙으로 팀원 읽기만)
+    // vault/*: 그 개인키. 규칙이 없으니 앱(팀원·관리자 모두)에서는 읽고 쓸 수 없고 GitHub Actions 서비스 계정만 쓴다. 규칙을 다시 게시할 필요 없음
+
     // 검사 알림을 받을 기기 토큰: 본인 것만
     match /push/{uid} {
       allow read, write: if isActive() && request.auth.uid == uid;
