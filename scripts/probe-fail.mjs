@@ -15,6 +15,7 @@ async function raw(path, params) {
       const res = await fetch(`https://apis.data.go.kr/B553664/${path}?${q}`, { signal: AbortSignal.timeout(40000) });
       const text = await res.text();
       if (res.status === 429 || /PER_SECOND/.test(text)) { await sleep(2000); continue; }
+      if (!res.ok && !/^\s*[<{]/.test(text)) return { http: res.status, code: "HTTP", msg: text.trim().slice(0, 120).replace(/\s+/g, " "), items: [] };
       if (text.trim().startsWith("<")) {
         const g = t => (text.match(new RegExp(`<${t}>([^<]*)</${t}>`)) || [])[1] || "";
         const items = [...text.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(m => Object.fromEntries([...m[1].matchAll(/<(\w+)>([^<]*)<\/\1>/g)].map(x => [x[1], x[2]])));
@@ -40,7 +41,11 @@ console.log("번호만:", t0.http, t0.code, t0.msg, "total", t0.total, "items", 
 const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, "");
 const t1 = await raw(S("getInspectsafeList"), { pageNo: 1, numOfRows: 1, appr_sdt: add(today, -6), appr_edt: today });
 console.log("날짜만(최근 7일):", t1.http, t1.code, t1.msg, "total", t1.total, "fields", Object.keys(t1.items[0] || {}).join(","));
-if (/NOT_REGISTERED|등록/.test(`${t0.msg}${t1.msg}`) || t0.http === 0) { console.log("=> 이 키로는 안 됨"); process.exit(0); }
+const tv = await raw("ElevatorInformationService/getElevatorViewM", { elevator_no: NOS[0] });
+console.log("비교(승강기정보):", tv.http, tv.code, tv.items.length);
+const tf = await raw(S("getInspectFailList"), { pageNo: 1, numOfRows: 1, fail_cd: "1" });
+console.log("부적합 내역(가짜 코드):", tf.http, tf.code, tf.msg);
+if (/NOT_REGISTERED|등록/.test(`${t0.msg}${t1.msg}`) || t0.http === 0 || t0.http === 403 || t0.http === 401) { console.log("=> 이 키로는 안 됨"); process.exit(0); }
 
 // 1) 팀 현장 검사이력에서 조건부·불합격 찾기
 const cand = [];
