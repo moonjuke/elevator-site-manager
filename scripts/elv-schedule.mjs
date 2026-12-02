@@ -76,7 +76,49 @@ page.on("response", async r => {
   calls.push(`${r.request().method()} ${new URL(r.url()).pathname} ${r.status()} ${info}`);
 });
 const path = () => new URL(page.url()).pathname;
-let ok = false, msg = "", netErr = false;
+const errPage = async () => /페이지를 찾을 수 없습니다|권한이 없는 요청/.test(await page.locator("body").innerText().catch(() => ""));
+// 검사일정 화면은 주소를 바로 열면 권한 오류 화면이 나온다(화면 이동에 암호화된 값이 붙음) → 메뉴의 링크를 찾아 누른다
+async function openSchedule() {
+  const target = await page.evaluate(() => {
+    const els = [...document.querySelectorAll("a,button,li,span")];
+    const code = e => (e.getAttribute("href") || "") + (e.getAttribute("onclick") || "");
+    const byCode = els.find(e => /RepInspctSchdulL/.test(code(e)));
+    const byText = els.find(e => /^검사\s*일정/.test((e.innerText || "").trim()) && (e.tagName === "A" || e.getAttribute("onclick")));
+    const el = byCode || byText; if (!el) return null;
+    el.setAttribute("data-elv-go", "1");
+    return (byCode ? "code:" : "text:") + (el.innerText || "").trim().replace(/\s+/g, " ").slice(0, 30);
+  });
+  if (!target) return null;
+  await Promise.all([page.waitForNavigation({ timeout: 30000 }).catch(() => {}), page.evaluate(() => document.querySelector("[data-elv-go]").click())]);
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await page.waitForTimeout(3000);
+  return target;
+}
+async function describe(label, menu = false) {
+  console.log(`\n== ${label}: ${path()} | ${hide(await page.title())}`);
+  const d = await page.evaluate(menu => {
+    const txt = e => (e.innerText || e.value || "").trim().replace(/\s+/g, " ").slice(0, 40);
+    const at = e => (e.getAttribute("href") || "").split("?")[0].slice(0, 60) + " {" + (e.getAttribute("onclick") || "").slice(0, 90) + "}";
+    if (menu) return {
+      menu: [...document.querySelectorAll("a,button,li[onclick],span[onclick]")].filter(e => /검사|일정|schdl|inspct/i.test(txt(e) + at(e))).map(e => `${txt(e)} -> ${at(e)}`).slice(0, 40),
+      ctx: (document.documentElement.outerHTML.match(/.{0,100}(RepInspctSchdul|schdl).{0,100}/gi) || []).slice(0, 6),
+      menuFns: (document.documentElement.outerHTML.match(/function\s+\w*(menu|Menu|move|Move|go|Go)\w*/g) || []).slice(0, 20),
+    };
+    return {
+      h: [...document.querySelectorAll("h1,h2,h3,h4,.tit,.title")].map(txt).filter(Boolean).slice(0, 15),
+      selects: [...document.querySelectorAll("select")].map(s => `${s.name || s.id}: ${[...s.options].map(o => `${o.value}=${o.text.trim()}`).slice(0, 30).join("/")}`),
+      inputs: [...document.querySelectorAll("input:not([type=hidden])")].map(i => `${i.type}:${i.name || i.id}`).slice(0, 40),
+      hidden: [...document.querySelectorAll("input[type=hidden]")].map(i => i.name || i.id).slice(0, 40),
+      buttons: [...document.querySelectorAll("button,a.btn,a[class*=btn],input[type=button]")].map(b => `${txt(b)}${b.getAttribute("onclick") ? " {" + b.getAttribute("onclick").slice(0, 60) + "}" : ""}`).filter(Boolean).slice(0, 40),
+      th: [...document.querySelectorAll("th")].map(txt).filter(Boolean).slice(0, 40),
+      rows: document.querySelectorAll("tbody tr").length,
+      fns: [...document.scripts].map(s => s.textContent).join("\n").match(/function\s+fn_?\w+|rcvQry\s*=\s*'[^']{0,8}|wcc_\w+\(/g)?.slice(0, 40) || [],
+    };
+  }, menu);
+  for (const [k, v] of Object.entries(d)) console.log(`-- ${k}:`, Array.isArray(v) ? v.map(hide).join(" | ") : v);
+  if (calls.length) { console.log("-- calls:\n  " + calls.map(hide).join("\n  ")); calls.length = 0; }
+}
+let ok = false, msg = "", netErr = false, landing = "";
 try {
   await page.goto(`${BASE}/wini/login/LoginPage.do`, { waitUntil: "networkidle", timeout: 60000 });
   await page.fill("#userId", ID);
@@ -87,10 +129,12 @@ try {
   const stillLogin = /\/login\//i.test(path()) && (await page.locator("#userPwd").count()) > 0;
   if (stillLogin) msg = dialogs.at(-1) || "로그인 화면에서 넘어가지 않았습니다";
   else {
-    await page.goto(`${BASE}/mng/ins/schdl/RepInspctSchdulL.do`, { waitUntil: "networkidle", timeout: 60000 });
-    await page.waitForTimeout(3000);
-    if (/\/login\//i.test(path())) msg = "로그인은 됐지만 검사일정 화면이 열리지 않습니다" + (dialogs.length ? ` (${dialogs.at(-1)})` : "");
-    else { ok = true; msg = "로그인 성공 · 검사일정 화면 열림"; }
+    ok = true; landing = path();
+    if (process.env.PROBE) await describe("after login", true);
+    const how = await openSchedule();
+    const opened = how && !/\/login\//i.test(path()) && !(await errPage());
+    console.log("schedule:", how || "menu link not found", "|", opened ? "opened" : "not opened", "|", path());
+    msg = opened ? "로그인 성공 · 검사일정 화면 열림" : "로그인 성공 (검사일정 화면 연결은 준비 중)";
   }
 } catch (e) { netErr = true; msg = "정보센터 접속 오류(다음 실행 때 다시 시도): " + hide(e.message).slice(0, 80); }
 console.log("login:", ok ? "ok" : "fail", "|", hide(msg), "| dialogs:", dialogs.length);
@@ -98,24 +142,6 @@ await setStatus(netErr ? null : ok, hide(msg), netErr ? { credAt: lastCred } : {
 
 // 4) (확인용) 검사일정 화면 구조만 찍기 — 내용은 찍지 않음
 if (ok && process.env.PROBE) {
-  const describe = async label => {
-    console.log(`\n== ${label}: ${path()} | ${hide(await page.title())}`);
-    const d = await page.evaluate(() => {
-      const txt = e => (e.innerText || e.value || "").trim().replace(/\s+/g, " ").slice(0, 40);
-      return {
-        h: [...document.querySelectorAll("h1,h2,h3,h4,.tit,.title")].map(txt).filter(Boolean).slice(0, 15),
-        selects: [...document.querySelectorAll("select")].map(s => `${s.name || s.id}: ${[...s.options].map(o => `${o.value}=${o.text.trim()}`).slice(0, 30).join("/")}`),
-        inputs: [...document.querySelectorAll("input:not([type=hidden])")].map(i => `${i.type}:${i.name || i.id}`).slice(0, 40),
-        hidden: [...document.querySelectorAll("input[type=hidden]")].map(i => i.name || i.id).slice(0, 40),
-        buttons: [...document.querySelectorAll("button,a.btn,a[class*=btn],input[type=button]")].map(b => `${txt(b)}${b.getAttribute("onclick") ? " {" + b.getAttribute("onclick").slice(0, 60) + "}" : ""}`).filter(Boolean).slice(0, 40),
-        th: [...document.querySelectorAll("th")].map(txt).filter(Boolean).slice(0, 40),
-        rows: document.querySelectorAll("tbody tr").length,
-        fns: [...document.scripts].map(s => s.textContent).join("\n").match(/function\s+fn_?\w+|rcvQry\s*=\s*'[^']{0,8}|wcc_\w+\(/g)?.slice(0, 40) || [],
-      };
-    });
-    for (const [k, v] of Object.entries(d)) console.log(`-- ${k}:`, Array.isArray(v) ? v.map(hide).join(" | ") : v);
-    if (calls.length) { console.log("-- calls:\n  " + calls.map(hide).join("\n  ")); calls.length = 0; }
-  };
   await describe("schedule page");
   const btn = page.locator("button, a, input[type=button]").filter({ hasText: /^\s*(조회|검색)\s*$/ }).first();
   if (await btn.count()) { await btn.click().catch(e => console.log("click", hide(e.message))); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(4000); await describe("after search"); }
