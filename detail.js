@@ -6,6 +6,8 @@
    - 검사접수 getRecptnV1: 잡힌 검사의 예정일시·종류·지역사무소·접수일·대수·업체(원장·신청서)
    - 안전관리자 getSafeMngrList: 이름·선임일·교육 이수일·교육 유효기간
    - 자체점검 getSelfCheckList: 고른 달의 점검 항목별 결과(처음엔 보고 있는 달). 달 버튼의 완료 표시는 기기에 이미 있는 기록으로
+   - 조건부합격·불합격 내용(누를 때만): 승강기안전검사이력 getInspectsafeList(번호 + 자료생성일 7일 창)로 부적합내역조회코드를 찾고
+     getInspectFailList로 검사 항목·부적합 내역·검사자 의견. 보완 기한·다음 검사는 검사이력에서
    요청은 모두 앱 공용 속도 제한기(callApi → apiSlot)를 지난다. 한 번 받은 정보는 이 기기에 보관해 다시 묻지 않는다
    (승강기·검사·관리자 6시간, 이번 달 점검 2시간, 지난 달 점검 7일, 최근 본 15대까지). '새로 조회'를 누르면 다시 묻는다.
    index.html 본문 스크립트의 전역(state, Data, callApi, loadCfg, esc, ymdStr, openMemo …)을 쓴다. 그 스크립트(와 qr.js) 다음에 불러야 한다. */
@@ -22,13 +24,16 @@
     spec:  ["ElevatorSpecService/getElvtrSpecV1", no=>({elevator_no: no, pageNo: 1, numOfRows: 10})],     // 카 치수·출입구 치수 (건물별승강기제원정보)
   };
   const SPEC_PAGE = "https://www.data.go.kr/data/15151220/openapi.do";
+  /* 조건부합격·불합격 내용: 승강기안전검사이력 조회 서비스 (15151161, 자동승인) */
+  const SAFE = "ElevatorInspectsafeService/getInspectsafeList", FAILS = "ElevatorInspectsafeService/getInspectFailList";
+  const FAIL_PAGE = "https://www.data.go.kr/data/15151161/openapi.do";
   /* 활용신청이 안 된 API는 하루 동안 다시 묻지 않는다 (현장을 열 때마다 헛조회가 쌓이지 않게) */
   const NOREG_KEY = "elv-detail-noreg";
   const noreg = path => { try { return Date.now() - (JSON.parse(localStorage.getItem(NOREG_KEY) || "{}")[path] || 0) < 24*H; } catch(_){ return false; } };
   const setNoreg = path => { try { const o = JSON.parse(localStorage.getItem(NOREG_KEY) || "{}"); o[path] = Date.now(); localStorage.setItem(NOREG_KEY, JSON.stringify(o)); } catch(_){} };
   const q = id => document.getElementById(id);
   let sheet = null, cur = null, gen = 0;
-  const mem = {};                                     // 승강기번호 → {p: {view, units, …}, chk: {yyyymm: …}}  각 값 {at, rows} | {at, err} (+ loading)
+  const mem = {};                                     // 승강기번호 → {p: {view, units, …}, chk: {yyyymm: …}, f: {검사일 8자리: 부적합 내역}}  각 값 {at, rows} | {at, err} (+ loading)
   const fly = {};                                     // 같은 것을 두 번 묻지 않게
 
   /* ---------- 기기 보관 ---------- */
@@ -39,7 +44,7 @@
   function entry(no){
     if (!mem[no]){
       const s = readStore()[no] || {};
-      mem[no] = {p: s.p || {}, chk: s.chk || {}, seen: s.seen || 0};
+      mem[no] = {p: s.p || {}, chk: s.chk || {}, f: s.f || {}, seen: s.seen || 0};
     }
     return mem[no];
   }
@@ -47,7 +52,8 @@
     const d = mem[no]; if (!d) return;
     const keep = o => Object.fromEntries(Object.entries(o).filter(([, x])=>x && Array.isArray(x.rows)).map(([k, x])=>[k, {at: x.at, rows: x.rows}]));
     const all = readStore();
-    all[no] = {p: keep(d.p), chk: keep(d.chk), seen: Date.now()};
+    const keepF = o => Object.fromEntries(Object.entries(o || {}).filter(([, x])=>x && Array.isArray(x.rows)).map(([k, x])=>[k, {at: x.at, rows: x.rows, miss: x.miss || undefined, meta: x.meta}]));
+    all[no] = {p: keep(d.p), chk: keep(d.chk), f: keepF(d.f), seen: Date.now()};
     Object.keys(all).sort((a, b)=>(all[b].seen || 0) - (all[a].seen || 0)).slice(KEEP).forEach(k=>delete all[k]);   // 최근 본 15대만
     try { localStorage.setItem(KEY, JSON.stringify(all)); }
     catch(_){ try { localStorage.setItem(KEY, JSON.stringify({[no]: all[no]})); } catch(__){} }                       // 저장 공간이 모자라면 이것만
@@ -111,6 +117,85 @@
     const no = cur.no;
     Object.keys(PARTS).forEach(k=>getPart(no, k, null, force));
     getPart(no, "chk", cur.month, force);
+    if (force) cur.asked.clear();                     // 펼쳐 둔 조건부합격 내용도 다시 (그리면서 묻는다)
+  }
+
+  /* ---------- 조건부합격·불합격 내용 ----------
+     검사이력(getElvtrInspctInqireM)에는 판정만 있고 무엇이 부적합이었는지는 없다.
+     승강기안전검사이력은 '자료생성일자'(결재일) 7일 창으로만 물을 수 있어서 검사일부터 7일씩 세 번,
+     그래도 없으면 보완 기한·다음 검사 무렵(보완 뒤 다시 결재된 경우)을 찾는다. 찾으면 부적합내역조회코드로 항목을 받는다.
+     누른 검사만 묻는다(보통 2건). 찾은 내용은 바뀌지 않으니 30일, 못 찾았으면 최근 검사는 1시간·지난 검사는 12시간 뒤 다시 */
+  const d8of = v => String(v ?? "").replace(/\D/g, "").slice(0, 8);
+  const today8 = ()=> d8of(fmtYmd(TODAY));
+  const addD = (d8, n)=>{ const d = parseYmd(d8); d.setDate(d.getDate() + n); return d8of(fmtYmd(d)); };
+  const gapD = (a, b)=> Math.round((parseYmd(a) - parseYmd(b)) / 864e5);
+  const isBad = r => /조건부|불합격/.test(val(r));
+  const failFresh = (x, d8)=> !!x && Array.isArray(x.rows) && Date.now() - x.at < (x.miss ? (gapD(today8(), d8) <= 21 ? H : 12*H) : 30*24*H);
+  /* 이 검사 다음에 받은 검사 (보완 뒤 합격했는지 보려고) */
+  const nextOf = (r, hist)=> hist.filter(h=>has(h.inspctDt) && d8of(h.inspctDt) > d8of(r.inspctDt)).sort((a, b)=>d8of(a.inspctDt).localeCompare(d8of(b.inspctDt)))[0] || null;
+  function failWins(r, hist){
+    const d8 = d8of(r.inspctDt), t8 = today8(), base = [[d8, 0], [d8, 7], [d8, 14]];
+    const end = d8of(r.applcEnDt); if (end > d8) base.push([end, -6]);
+    const nx = nextOf(r, hist); if (nx) base.push([d8of(nx.inspctDt), 0]);
+    const out = [], seen = new Set();
+    for (const [b, o] of base){
+      const s = addD(b, o); if (s > t8 || seen.has(s)) continue; seen.add(s);
+      const e = addD(s, 6); out.push([s, e > t8 ? t8 : e]);
+    }
+    return out;
+  }
+  /* 누른 검사일의 검사이력 행 (없으면 승강기 정보의 최종 검사로, 그것도 아니면 날짜만) */
+  function rowFor(d8){
+    const d = entry(cur.no), hist = d.p.hist?.rows || [];
+    const hs = hist.filter(h=>d8of(h.inspctDt) === d8).sort((a, b)=>isBad(b.psexamYn) - isBad(a.psexamYn));
+    if (hs.length) return hs[0];
+    const v = d.p.view?.rows?.[0] || {};
+    if (d8of(v.lastInspctDe) === d8) return {inspctDt: d8, inspctKind: val(v.lastInspctKind), psexamYn: val(v.lastResultNm), inspctInsttNm: val(v.inspctInstt), applcBeDt: val(v.applcBeDt), applcEnDt: val(v.applcEnDt), synth: true};
+    if (d.p.hist?.rows && !d.p.hist.loading) return {inspctDt: d8, synth: true};
+    return null;                                      // 검사 이력을 아직 받는 중
+  }
+  function getFail(no, r, force){
+    const d8 = d8of(r.inspctDt), d = entry(no), x = d.f[d8];
+    const hist = d.p.hist?.rows || [];
+    const repaint = ()=>{ if (cur?.no === no) paint(); };
+    if (!force && failFresh(x, d8)) return Promise.resolve();
+    const id = `${no}|fail|${d8}`;
+    if (fly[id]) return fly[id];
+    if (noreg(SAFE) && !force){ d.f[d8] = {at: Date.now(), noreg: true}; return Promise.resolve().then(repaint); }
+    d.f[d8] = {...(x || {}), loading: true, err: "", noreg: false};
+    const call = (path, p)=>{ if (cur?.no === no) cur.calls++; return callApi(loadCfg(), path, p); };
+    const run = (async ()=>{
+      let hit = [];
+      for (const [s, e] of failWins(r, hist)){
+        const rows = (await call(SAFE, {pageNo: 1, numOfRows: 50, elevator_no: no, appr_sdt: s, appr_edt: e})).filter(x=>!has(x.elevatorNo) || sameNo(x.elevatorNo, no));
+        hit = rows.filter(x=>d8of(x.inspctDe) === d8);
+        if (!hit.length) hit = rows.filter(x=>isBad(x.dispWords) && Math.abs(gapD(d8of(x.inspctDe), d8)) <= 3);   // 날짜가 하루이틀 다르게 올라온 경우
+        if (hit.length) break;
+      }
+      if (!hit.length) return {at: Date.now(), rows: [], miss: true};
+      hit.sort((a, b)=>isBad(b.dispWords) - isBad(a.dispWords));
+      const cds = [...new Set(hit.map(x=>val(x.failCd)).filter(has))], rows = [];
+      for (const cd of cds) (await call(FAILS, {pageNo: 1, numOfRows: 100, fail_cd: cd}))
+        .forEach(f=>{ const t = [val(f.standardArticle), val(f.standardTitle1), val(f.failDesc), val(f.failDescInspector)]; if (t.some(Boolean)) rows.push(t); });
+      const m = hit[0];
+      return {at: Date.now(), rows, meta: {res: val(m.dispWords), kind: val(m.inspctKindNm), org: val(m.inspctInsttNm), en: d8of(m.applcEnDt), appr: d8of(m.lastChiefApprDt), cd: cds.length}};
+    })();
+    return fly[id] = run
+      .then(v=>{ d.f[d8] = v; })
+      .catch(e=>{
+        const nr = String(e?.message || "").startsWith("NOT_REGISTERED"); if (nr) setNoreg(SAFE);
+        d.f[d8] = {...(x && x.rows ? {at: x.at, rows: x.rows, miss: x.miss, meta: x.meta} : {at: Date.now()}), err: errText(e), noreg: nr};
+      })
+      .finally(()=>{ delete fly[id]; persist(no); repaint(); });
+  }
+  /* 펼친 검사 중 아직 안 물은 것: 검사 이력이 오면 그때 묻는다 */
+  function ensureFails(){
+    if (!cur || !live()) return;
+    cur.fx.forEach(d8=>{
+      if (cur.asked.has(d8)) return;
+      const r = rowFor(d8); if (!r) return;
+      cur.asked.add(d8); getFail(cur.no, r, false);
+    });
   }
 
   /* ---------- 글자 만들기 ---------- */
@@ -279,6 +364,48 @@
     if (!body) return d.p.view?.rows || d.p.exp?.rows ? "" : `<section class="dt-sec">${secH("업체 · 관리 주체", x)}${partState(x, "정보 없음")}</section>`;
     return `<section class="dt-sec">${secH("업체 · 관리 주체", d.p.exp?.loading ? d.p.exp : x)}${body}${d.p.exp?.noreg ? msg(`FM 여부는 공공데이터포털 '검사유효만료승강기정보' 활용신청이 승인되면 함께 보입니다.`, "small") : d.p.exp?.err && !d.p.exp.rows ? msg("FM 여부: " + esc(d.p.exp.err), "err small") : ""}</section>`;
   }
+  /* 조건부합격·불합격 한 건의 내용: 보완 기한·다음 검사(검사이력) + 부적합 항목(승강기안전검사이력) */
+  const br = t => esc(t).replace(/\r?\n/g, "<br>");
+  function dueOf(r){
+    const d8 = d8of(r.inspctDt), en = d8of(r.applcEnDt);
+    if (!/조건부/.test(val(r.psexamYn)) || !parseYmd(d8)) return null;
+    if (en > d8) return {d: en, calc: false};                       // 조건부합격 행의 운행 종료일 = 보완 기한 (앱 다른 곳과 같게)
+    const t = parseYmd(d8); return {d: d8of(fmtYmd(new Date(t.getFullYear(), t.getMonth() + FIX_MONTHS, t.getDate()))), calc: true};
+  }
+  function failPanel(r, hist){
+    const d8 = d8of(r.inspctDt), x = entry(cur.no).f[d8], res = val(r.psexamYn) || val(x?.meta?.res), nx = nextOf(r, hist), due = dueOf(r);
+    const info = kv([
+      ["판정", res ? `<b class="res ${resCls(res)}">${esc(res)}</b>${/불합격/.test(res) ? " <small>재검사 필요</small>" : ""}` : ""],
+      ["보완 기한", due ? `<b>${day(due.d)}</b>${nx ? "" : " " + dTag(due.d, 30)}${due.calc ? ` <small>(검사일 + ${FIX_MONTHS}개월로 계산)</small>` : ""}` : ""],
+      ["다음 검사", nx ? `${wd(nx.inspctDt)} ${esc(kindOf(nx.inspctKind))}검사 ${has(nx.psexamYn) ? `<b class="res ${resCls(nx.psexamYn)}">${esc(val(nx.psexamYn))}</b>` : ""}` : r.synth ? "" : `<small>아직 없음</small>`],
+      ["검사기관", esc(val(r.inspctInsttNm) || val(x?.meta?.org))],
+    ]);
+    const again = t => `<button type="button" class="dt-link" data-dt-failre="${d8}">${t}</button>`;
+    let body;
+    if (!x || (x.loading && !x.rows)) body = msg("정보센터에서 부적합 내역을 받는 중…");
+    else if (x.noreg) body = msg(`무엇이 부적합이었는지(검사 항목·부적합 내용·검사자 의견)는 공공데이터포털 <a href="${FAIL_PAGE}" target="_blank" rel="noopener">승강기안전검사이력 조회 서비스</a>를 활용신청해야 보입니다. 신청하면 바로 승인되고(자동승인), 쓸 수 있게 되기까지 1~2시간 걸릴 수 있습니다.`, "small") + again("신청했으면 다시 확인");
+    else if (x.err && !x.rows) body = msg(esc(x.err), "err") + again("다시 확인");
+    else if (x.miss) body = msg(`정보센터 공개 자료(승강기안전검사이력)에서 이 검사의 부적합 내역을 찾지 못했습니다.${gapD(today8(), d8) <= 21 ? " 검사 결과가 공개 자료에 올라오기까지 며칠 걸릴 수 있습니다." : ""} 정보센터에서 직접 확인해 주세요.`, "small") + again("다시 찾기");
+    else if (!x.rows.length) body = msg(x.meta?.cd ? "부적합 항목이 없습니다." : "이 검사에는 부적합 내역이 올라와 있지 않습니다.", "small");
+    else body = `<ol class="dt-fails">${x.rows.map(([a, t, ds, o], i)=>`<li>
+        <div class="fh"><span class="no num">${esc(a) || i + 1}</span><b>${esc(t) || "검사 항목"}</b></div>
+        ${ds ? `<p class="fd">${br(ds)}</p>` : ""}${o ? `<p class="fo"><span>검사자 의견</span>${br(o)}</p>` : ""}</li>`).join("")}</ol>`;
+    return `<div class="dt-fail${/불합격/.test(res) ? " r" : ""}" id="dtfp-${d8}">${info}
+      <h5>부적합 내역${x?.rows?.length ? ` <small>${x.rows.length}건</small>` : ""}${x?.loading ? `<small class="dt-ld">불러오는 중</small>` : x?.err && x.rows ? `<small class="err">새로 받지 못함</small>` : ""}</h5>${body}
+      <div class="dt-fail-acts"><button type="button" data-dt-failcopy="${d8}">내용 복사</button><a href="${esc(INFO_QR(cur.no))}" target="_blank" rel="noopener">정보센터 ↗</a></div></div>`;
+  }
+  function failText(d8){
+    const r = rowFor(d8) || {inspctDt: d8}, x = entry(cur.no).f[d8], due = dueOf(r), res = val(r.psexamYn) || val(x?.meta?.res);
+    const L = [`${q("dtTitle").textContent} (${cur.no})`,
+      [day(d8), has(r.inspctKind) ? `${kindOf(r.inspctKind)}검사` : "", res].filter(Boolean).join(" ") + (has(r.inspctInsttNm) ? ` · ${val(r.inspctInsttNm)}` : "")];
+    if (due) L.push(`보완 기한 ${day(due.d)}`);
+    if (x?.rows?.length){
+      L.push("", `부적합 내역 ${x.rows.length}건`);
+      const ind = t => String(t).replace(/\r?\n/g, "\n   ");
+      x.rows.forEach(([a, t, ds, o], i)=>{ L.push(`${i + 1}. ${[a, t].filter(Boolean).join(" ")}`); if (ds) L.push(`   ${ind(ds)}`); if (o) L.push(`   검사자 의견: ${ind(o)}`); });
+    }
+    return L.join("\n");
+  }
   function inspSec(){
     const d = entry(cur.no), v = d.p.view?.rows?.[0] || {}, e = d.p.exp?.rows?.[0] || {}, s = teamSiteOf(cur.no) || {};
     const u = (d.p.units?.rows || []).find(r=>String(r.elevatorNo) === String(cur.no)) || {};
@@ -287,7 +414,9 @@
     const top = kv([
       ["운행 유효기간", has(endV) ? `${has(v.applcBeDt || u.applcBeDt) ? day(v.applcBeDt || u.applcBeDt) + " ~ " : "~ "}<b>${day(endV)}</b> ${dTag(endV)}` : ""],
       ["검사유효만료", has(e.applcEnDt) && day(e.applcEnDt) !== day(endV) ? `${day(e.applcEnDt)} ${dTag(e.applcEnDt)}` : ""],
-      ["최종 검사", [day(v.lastInspctDe || s.lastInsp), esc(val(v.lastInspctKind || s.lastKind)), lastRes ? `<b class="res ${resCls(lastRes)}">${esc(lastRes)}</b>` : ""].filter(Boolean).join(" · ")],
+      ["최종 검사", [day(v.lastInspctDe || s.lastInsp), esc(val(v.lastInspctKind || s.lastKind)), !lastRes ? ""
+        : isBad(lastRes) && d8of(v.lastInspctDe || s.lastInsp) ? `<button type="button" class="dt-resbtn res ${resCls(lastRes)}" data-dt-jump="${d8of(v.lastInspctDe || s.lastInsp)}">${esc(lastRes)}<span class="dt-go">내용 보기</span></button>`
+        : `<b class="res ${resCls(lastRes)}">${esc(lastRes)}</b>`].filter(Boolean).join(" · ")],
       ["최종 판정", has(u.resultNm) && val(u.resultNm) !== lastRes ? `<b class="res ${resCls(u.resultNm)}">${esc(val(u.resultNm))}</b>` : ""],
       ["최종 검사기관", esc(val(v.inspctInstt))],
     ]);
@@ -309,11 +438,22 @@
         <div class="l2">${[esc(val(r.inspctInsttNm)), has(r.recptnDe) ? `접수 ${day(r.recptnDe)}` : "", has(r.recptnCnt) ? `${esc(val(r.recptnCnt))}대 함께` : ""].filter(Boolean).join(" · ")}</div>
         ${more ? `<details class="dt-more"><summary>접수 내용</summary>${more}</details>` : ""}</div>`;
     }).join("");
-    // 지난 검사(검사이력)
+    // 지난 검사(검사이력). 조건부합격·불합격 줄은 누르면 그 검사의 내용(부적합 항목·보완 기한)이 아래에 펼쳐진다
     const xh = d.p.hist, hist = (xh?.rows || []).filter(r=>has(r.inspctDt)).slice().sort((a, b)=>day(b.inspctDt).localeCompare(day(a.inspctDt)));
-    const histHtml = hist.map(r=>`<div class="dt-row"><div class="l1"><b>${wd(r.inspctDt)}</b><span>${esc(kindOf(r.inspctKind))}검사</span>${has(r.psexamYn) ? `<b class="res ${resCls(r.psexamYn)}">${esc(val(r.psexamYn))}</b>` : ""}</div>
-      <div class="l2">${[esc(val(r.inspctInsttNm)), has(r.applcBeDt) || has(r.applcEnDt) ? `운행 ${day(r.applcBeDt)} ~ ${day(r.applcEnDt)}` : "", has(r.recptnNo) ? `접수번호 ${esc(val(r.recptnNo))}` : ""].filter(Boolean).join(" · ")}</div></div>`).join("");
-    return `<section class="dt-sec">${secH("검사", d.p.view?.loading ? d.p.view : null)}${top}
+    const idDone = new Set();
+    const histHtml = hist.map(r=>{
+      const l2 = [esc(val(r.inspctInsttNm)), has(r.applcBeDt) || has(r.applcEnDt) ? `운행 ${day(r.applcBeDt)} ~ ${day(r.applcEnDt)}` : "", has(r.recptnNo) ? `접수번호 ${esc(val(r.recptnNo))}` : ""].filter(Boolean).join(" · ");
+      const res = has(r.psexamYn) ? `<b class="res ${resCls(r.psexamYn)}">${esc(val(r.psexamYn))}</b>` : "";
+      if (!isBad(r.psexamYn)) return `<div class="dt-row"><div class="l1"><b>${wd(r.inspctDt)}</b><span>${esc(kindOf(r.inspctKind))}검사</span>${res}</div><div class="l2">${l2}</div></div>`;
+      const k = d8of(r.inspctDt), on = cur.fx.has(k), first = !idDone.has(k); idDone.add(k);
+      return `<div class="dt-row fx${on ? " open" : ""}${/불합격/.test(r.psexamYn) ? " r" : ""}"${first ? ` id="dtf-${k}"` : ""}>
+        <button type="button" class="dt-fx" data-dt-fail="${k}" aria-expanded="${on}"><span class="l1"><b>${wd(r.inspctDt)}</b><span>${esc(kindOf(r.inspctKind))}검사</span>${res}<span class="dt-fx-h">${on ? "접기" : "내용 보기"}</span></span><span class="l2">${l2}</span></button>
+        ${on && first ? failPanel(r, hist) : ""}</div>`;
+    }).join("");
+    // 최종 검사가 검사 이력에 없을 때(이력이 늦게 올라온 경우) 펼친 내용은 위 칸 아래에
+    const lastD8 = d8of(v.lastInspctDe || s.lastInsp);
+    const orphan = isBad(lastRes) && cur.fx.has(lastD8) && xh?.rows && !xh.loading && !idDone.has(lastD8) ? (()=>{ const r = rowFor(lastD8); return r ? `<div class="dt-row fx open" id="dtf-${lastD8}">${failPanel(r, hist)}</div>` : ""; })() : "";
+    return `<section class="dt-sec">${secH("검사", d.p.view?.loading ? d.p.view : null)}${top}${orphan}
       <h4>잡힌 검사 (검사접수)${xr?.loading ? `<small class="dt-ld">불러오는 중</small>` : ""}</h4>${partState(xr, "접수된 검사가 없습니다.") || `<div class="dt-rows">${recHtml}</div>`}
       <h4>검사 이력${hist.length ? ` <small>${hist.length}건</small>` : ""}${xh?.loading ? `<small class="dt-ld">불러오는 중</small>` : ""}</h4>${partState(xh, "검사 이력이 없습니다.") || `<div class="dt-rows">${histHtml}</div>`}</section>`;
   }
@@ -406,6 +546,20 @@
     head();
     q("dtBody").innerHTML = badges() + actions() + (live() ? unitsSec() + specSec() + placeSec() + orgSec() + inspSec() + mngrSec() : liteSec()) + chkSec() + memoSec() + foot();
     window.SitePhoto?.fill(q("dtBody"));
+    ensureFails(); doJump();
+  }
+  /* 조건부합격 칸으로 옮겨 펼치기 (현장 카드·보완 필요 목록·최종 검사에서 눌렀을 때) */
+  function jumpTo(d8){
+    if (!d8) return;
+    cur.fx.add(d8); cur.jump = d8; paint();
+  }
+  function doJump(){
+    if (!cur?.jump) return;
+    const el = q(`dtf-${cur.jump}`); if (!el) return;            // 검사 이력을 아직 받는 중
+    const box = sheet.querySelector(".dt-sheet"), hd = sheet.querySelector(".dt-head");
+    box.scrollTop = Math.max(0, el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - (hd?.offsetHeight || 0) - 8);
+    // 다른 칸을 아직 받는 중이면 위가 늘어날 수 있어 다 받을 때까지 다시 맞춘다 (사용자가 직접 움직이면 그만)
+    if (!Object.keys(fly).some(k=>k.startsWith(cur.no + "|"))) cur.jump = null;
   }
 
   /* ---------- 열기·닫기 ---------- */
@@ -457,6 +611,35 @@
 .dt-row.soon{background:var(--accent-soft);border-radius:8px;padding:6px 8px;border-bottom:0;margin-bottom:4px}
 .dt-more summary{cursor:pointer;font-size:calc(12.5px * var(--fs,1));color:var(--accent);font-weight:600;padding:4px 0}
 .dt-more .dt-kv{margin-top:2px}
+.dt-row.fx{padding:0}
+.dt-fx{display:flex;flex-direction:column;gap:2px;width:100%;margin:0;padding:6px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:6px}
+.dt-fx .l2{display:block}
+.dt-fx:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.dt-fx-h{margin-left:auto;color:var(--accent);font-weight:600;font-size:calc(12.5px * var(--fs,1));white-space:nowrap}
+.dt-fx-h::after,.dt-go::after{content:"";display:inline-block;width:6px;height:6px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin:0 2px 3px 6px;transition:transform .15s}
+.dt-row.fx.open .dt-fx-h::after{transform:rotate(-135deg);margin-bottom:-1px}
+.dt-go::after{transform:rotate(-45deg);margin-bottom:1px}
+@media (hover:hover){.dt-fx:hover .dt-fx-h,.dt-resbtn:hover .dt-go{text-decoration:underline;text-underline-offset:3px}}
+.dt-resbtn{display:inline-flex;align-items:baseline;gap:6px;margin:0;padding:0;border:0;background:none;font:inherit;font-weight:700;cursor:pointer;text-align:left}
+.dt-resbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.dt-go{color:var(--accent);font-weight:600;font-size:calc(12.5px * var(--fs,1));white-space:nowrap}
+.dt-fail{margin:0 0 8px;padding:8px 12px 10px;border:1px solid var(--line);border-left:3px solid var(--todo);border-radius:10px;background:var(--bg);display:flex;flex-direction:column;gap:6px}
+.dt-fail.r,.dt-row.r .dt-fail{border-left-color:var(--risk)}
+.dt-fail .dt-kv{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.dt-fail h5{margin:4px 0 0;font-size:calc(13px * var(--fs,1));display:flex;align-items:baseline;gap:8px}
+.dt-fail h5 small{font-weight:500;font-size:calc(11.5px * var(--fs,1));color:var(--muted)}
+.dt-fail h5 small.err{color:var(--risk)}
+.dt-fail .dt-link{font-size:calc(12.5px * var(--fs,1))}
+.dt-fails{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.dt-fails li{background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.dt-fails .fh{display:flex;gap:8px;align-items:baseline;font-size:calc(13.5px * var(--fs,1))}
+.dt-fails .fh .no{flex:none;color:var(--muted);font-size:calc(11.5px * var(--fs,1))}
+.dt-fails .fh b{min-width:0;overflow-wrap:anywhere}
+.dt-fails .fd{margin:0;font-size:calc(13.5px * var(--fs,1));overflow-wrap:anywhere}
+.dt-fails .fo{margin:0;font-size:calc(12.5px * var(--fs,1));color:var(--muted);overflow-wrap:anywhere}
+.dt-fails .fo span{font-weight:700;margin-right:6px;color:var(--fg)}
+.dt-fail-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}
+.dt-fail-acts button,.dt-fail-acts a{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:9px;padding:6px 12px;font-size:calc(13px * var(--fs,1));font-weight:600;text-decoration:none}
 .dt-months{padding-bottom:4px}
 .dt-months .mchip small{font-weight:600;font-size:calc(11px * var(--fs,1))}
 .dt-months .mchip.d small{color:var(--done)} .dt-months .mchip.t small{color:var(--todo)}
@@ -496,6 +679,9 @@ html[data-layout="cover"] .dt-body,html[data-layout="cover"] .dt-head{padding-le
     // 지도·메모·팀 옮기기 시트가 이 시트 위에 뜨도록 그 앞에 둔다
     const before = q("mapSheet"); before ? before.before(sheet) : document.body.appendChild(sheet);
     sheet.addEventListener("click", onClick);
+    // 조건부합격 칸으로 옮기는 중에 사용자가 직접 화면을 움직이면 더 옮기지 않는다
+    const stop = ()=>{ if (cur) cur.jump = null; };
+    ["wheel", "touchstart", "keydown"].forEach(t=>sheet.addEventListener(t, stop, {passive: true}));
     // 메모를 고치고 닫으면 메모 칸을 새로 그린다
     const mo = new MutationObserver(()=>{ if (cur && !sheet.hidden) paint(); });
     const memo = q("memoSheet"); if (memo) mo.observe(memo, {attributes: true, attributeFilter: ["hidden"]});
@@ -504,11 +690,14 @@ html[data-layout="cover"] .dt-body,html[data-layout="cover"] .dt-head{padding-le
     build();
     const no = String(site?.elevNo || site?.id || ""); if (!no) return;
     const was = !!cur && !sheet.hidden;
-    cur = {no, site, month: o.month || cur?.month || ym(state.y, state.m), all: false, calls: 0};
+    if (was && cur.no === no && o.fail){ jumpTo(o.fail); return; }       // 이미 연 현장: 그 검사로 옮기기만
+    cur = {no, site, month: o.month || cur?.month || ym(state.y, state.m), all: false, calls: 0,
+           fx: new Set(o.fail ? [o.fail] : []), asked: new Set(), jump: o.fail || null};   // fx: 내용을 펼친 조건부합격 검사일
     if (!was) cur.month = o.month || ym(state.y, state.m);
     gen++;
     sheet.hidden = false;
     if (!was){
+      const before = q("mapSheet"); if (before && sheet.nextElementSibling !== before) before.before(sheet);   // QR 화면에서 열어도 그 위에
       sheet.querySelector(".dt-sheet").scrollTop = 0;
       if (!history.state?.detail) try { history.pushState({...(history.state || {}), detail: 1}, ""); } catch(_){}
       q("dtBody").innerHTML = "";
@@ -525,6 +714,14 @@ html[data-layout="cover"] .dt-body,html[data-layout="cover"] .dt-head{padding-le
     if (e.target === sheet){ close(); return; }
     const un = e.target.closest("[data-dt-unit]");
     if (un){ const n = un.dataset.dtUnit; if (n !== cur.no){ const s = teamSiteOf(n); open(s || {elevNo: n, id: n}); sheet.querySelector(".dt-sheet").scrollTop = 0; } return; }
+    const fb = e.target.closest("[data-dt-fail]");
+    if (fb){ const k = fb.dataset.dtFail; if (cur.fx.has(k)) cur.fx.delete(k); else cur.fx.add(k); cur.jump = null; paint(); return; }
+    const jb = e.target.closest("[data-dt-jump]");
+    if (jb){ jumpTo(jb.dataset.dtJump); return; }
+    const rb = e.target.closest("[data-dt-failre]");
+    if (rb){ const k = rb.dataset.dtFailre, r = rowFor(k); if (r){ cur.asked.add(k); getFail(cur.no, r, true); paint(); } return; }
+    const cb = e.target.closest("[data-dt-failcopy]");
+    if (cb){ copyText(failText(cb.dataset.dtFailcopy)).then(ok=>toast(ok ? "검사 내용을 복사했습니다. 카톡 대화창에 붙여 넣으세요." : "복사하지 못했습니다.")); return; }
     const mb = e.target.closest("[data-dt-month]");
     if (mb){ cur.month = mb.dataset.dtMonth; cur.all = false; paint(); if (live()) getPart(cur.no, "chk", cur.month, false); return; }
     const b = e.target.closest("[data-dt]"); if (!b) return;
@@ -536,6 +733,13 @@ html[data-layout="cover"] .dt-body,html[data-layout="cover"] .dt-head{padding-le
     else if (a === "memo" && me) openMemo(me);
     else if (a === "brief" && me) copyBrief(me);
   }
+  /* 현장 카드·보완 필요 목록·QR 카드의 '조건부합격 보완'·'불합격' 표시(index.html riskBadge·riskBox)를 누르면 그 검사 내용을 펼쳐 연다 */
+  document.addEventListener("click", e=>{
+    const b = e.target.closest("[data-riskopen]"); if (!b) return;
+    const no = b.dataset.riskopen, s = teamSiteOf(no) || {elevNo: no, id: no};
+    if (s.custom) return;
+    open(s, {fail: b.dataset.riskd || ""});
+  });
   window.addEventListener("popstate", ()=>{ if (sheet && !sheet.hidden && !history.state?.detail) close(true); });
   window.addEventListener("sitephoto", ()=>{ if (cur && sheet && !sheet.hidden) paint(); });     // 특이사항 사진을 넣거나 지웠을 때
   if (history.state?.detail) try { history.replaceState(null, ""); } catch(_){}     // 연 채 새로고침했으면 닫힌 상태로 시작

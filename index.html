@@ -116,6 +116,10 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .badge.i{background:var(--accent-soft);color:var(--accent)}
 .insp-sum{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;font-size:calc(14px * var(--fs,1));padding:2px 4px 8px}
 .insp-sum span{font-weight:500;font-size:calc(12px * var(--fs,1));color:var(--muted)}
+/* 정기검사 '일정 목록': 달력 대신 그달 검사·만료를 날짜순으로. 지난 날짜는 흐리게, 오늘은 진하게 */
+.ilist-sum{padding:0 4px 2px}
+.fold-h[data-past] h2{color:var(--muted);font-weight:600}
+.fold-h[data-today] h2{color:var(--accent)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:calc(12px * var(--fs,1));color:var(--muted);padding:8px 4px 2px}
 .legend span{white-space:nowrap}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px}
@@ -186,8 +190,13 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .cmp-u .chip{border:0;font-size:calc(12.5px * var(--fs,1));padding:3px 9px;border-radius:7px;cursor:pointer}
 .chip.n{background:var(--bg);color:var(--fg);box-shadow:inset 0 0 0 1px var(--line)}
 .site.flash{outline:2px solid var(--accent);outline-offset:1px}
-.risk-row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;border-top:1px solid color-mix(in srgb,var(--risk) 25%,transparent);padding:8px 0}
+.risk-row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;margin:0;border:0;border-top:1px solid color-mix(in srgb,var(--risk) 25%,transparent);padding:8px 0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .risk-row:first-of-type{border-top:0}
+.risk-row .rgo{margin-left:8px;color:var(--risk);font-weight:700;white-space:nowrap}
+.risk-row .rgo::after,.tag.rk::after{content:"";display:inline-block;width:5px;height:5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);margin:0 1px 1px 4px}
+.risk-row:focus-visible,.tag.rk:focus-visible{outline:2px solid var(--risk);outline-offset:2px}
+button.tag{background:none;font-family:inherit;line-height:inherit;margin:0;cursor:pointer}
+.tag.rk{color:var(--risk);border-color:var(--risk)}
 .risk-row .rn{font-weight:600}
 .risk-row .rd{color:var(--risk);font-weight:700;font-variant-numeric:tabular-nums}
 .risk-row .rs{grid-column:1/-1;font-size:calc(12px * var(--fs,1));opacity:.8}
@@ -326,6 +335,8 @@ html.map-full,html.map-full body{overflow:hidden}
 .settings-actions button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
 .status{font-size:calc(12.5px * var(--fs,1));margin:4px 0 0;white-space:pre-line}
 .status.err{color:var(--risk)} .status.ok{color:var(--done)}
+.elv-login{display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--line);padding-top:12px;margin-top:6px}
+.elv-login .status{margin:2px 0 0}
 .gated{display:none!important}
 .gate{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 18px;display:flex;flex-direction:column;gap:12px;text-align:center}
 .gate h2{margin:0;font-size:calc(17px * var(--fs,1))}
@@ -574,6 +585,16 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
       <button id="closeSettings">닫기</button>
     </div>
     <p class="status" id="connStatus" role="status"></p>
+    <div id="elvLoginBox" class="elv-login" hidden>
+      <h2>정보센터 검사일정 자동 조회</h2>
+      <p class="hint">정보센터 로그인 화면의 검사일정을 GitHub 서버가 대신 로그인해서 가져옵니다. 아이디·비밀번호는 이 화면에서 바로 암호화되어 저장되고, 자동 조회만 풀어 쓸 수 있습니다. 팀원 화면과 실행 기록에는 나오지 않습니다. 정보센터에서 비밀번호를 바꾸면 여기서 다시 저장해 주세요.</p>
+      <p class="status" id="elvLoginState" role="status"></p>
+      <label for="elvId">정보센터 아이디</label>
+      <input id="elvId" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <label for="elvPw">정보센터 비밀번호</label>
+      <input id="elvPw" type="password" autocomplete="new-password">
+      <div class="settings-actions"><button id="elvLoginSave" class="primary">암호화해서 저장</button><button id="elvLoginDel" hidden>지우기</button></div>
+    </div>
     <div id="members"></div>
   </section>
 
@@ -998,10 +1019,13 @@ function riskOf(s){
   const due = best.due || (d ? new Date(d.getFullYear(), d.getMonth()+FIX_MONTHS, d.getDate()) : null);
   return {fail:false, date:d, due, left: due ? dday(due) : null, res:r, kind:best.kind};
 }
+/* 누르면 그 검사의 내용(부적합 항목·보완 기한)을 펼친 현장 정보 전체가 열린다 (detail.js) */
+const riskAttr = (s, k)=>`data-riskopen="${esc(String(s.elevNo||s.id))}" data-riskd="${k.date ? fmtYmd(k.date).replace(/-/g,"") : ""}"`;
 function riskBadge(s){
   const k = riskOf(s); if (!k) return "";
-  if (k.fail) return `<span class="tag" style="color:var(--risk);border-color:var(--risk)">불합격 · 재검사 필요</span>`;
-  return `<span class="tag" style="color:var(--risk);border-color:var(--risk)">조건부합격 보완 ${k.left===null?"기한 확인":k.left>=0?`D-${k.left}`:`기한 ${-k.left}일 지남`}</span>`;
+  const at = `type="button" class="tag rk" ${riskAttr(s, k)} title="눌러서 ${k.fail ? "불합격" : "조건부합격"} 내용 보기"`;
+  if (k.fail) return `<button ${at}>불합격 · 재검사 필요</button>`;
+  return `<button ${at}>조건부합격 보완 ${k.left===null?"기한 확인":k.left>=0?`D-${k.left}`:`기한 ${-k.left}일 지남`}</button>`;
 }
 /* 노후: 최초 설치일부터 센다. 15년 이상 정밀안전검사 대상, 21년 이상 노후.
    수시검사(리모델링 등)는 연수 계산에 쓰지 않는다 (사용자 요청) */
@@ -1019,10 +1043,10 @@ function riskBox(){
   const list = V.sites.map(s=>({s, k:riskOf(s)})).filter(x=>x.k)
     .sort((a,b)=>(b.k.fail-a.k.fail) || ((a.k.left??9e9)-(b.k.left??9e9)));
   if (!list.length) return "";
-  const row = ({s,k})=>`<div class="risk-row">
+  const row = ({s,k})=>`<button type="button" class="risk-row" ${riskAttr(s, k)} title="눌러서 검사 내용 보기">
       <span class="rn">${esc(s.name)}</span>
       <span class="rd">${k.fail ? "불합격" : k.left===null ? "조건부" : k.left>=0 ? `D-${k.left}` : `${-k.left}일 지남`}</span>
-      <span class="rs">${s.elevNo} · ${esc(k.kind||"")} ${k.date?isoDay(k.date):""} ${esc(k.res)}${k.due?` · 보완 기한 ${isoDay(k.due)}`:""}</span></div>`;
+      <span class="rs">${s.elevNo} · ${esc(k.kind||"")} ${k.date?isoDay(k.date):""} ${esc(k.res)}${k.due?` · 보완 기한 ${isoDay(k.due)}`:""}<span class="rgo">내용 보기</span></span></button>`;
   const folded = riskFolded();
   // 접었을 때 머리줄에 남길 요약: 불합격 수, 가장 급한 보완 기한
   const fails = list.filter(x=>x.k.fail).length;
@@ -1147,6 +1171,8 @@ function pickSource(){
 const WD = ["일","월","화","수","목","금","토"];
 const state = { y:TODAY.getFullYear(), m:TODAY.getMonth(), tab:"month", day:TODAY.getDate(), sites:[], checks:[], q:"", stat:"" };
 try { state.leftView = localStorage.getItem("elv-leftview") || "list"; } catch(e){ state.leftView = "list"; }
+try { state.inspView = localStorage.getItem("elv-inspview") === "list" ? "list" : "cal"; } catch(e){ state.inspView = "cal"; }
+try { state.inspScope = localStorage.getItem("elv-inspscope") === "all" ? "all" : "mine"; } catch(e){ state.inspScope = "mine"; }
 const $ = id=>document.getElementById(id);
 const fmtDate = d=>`${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]})`;
 const siteOf = id=>state.sites.find(s=>s.id===id);
@@ -1377,7 +1403,7 @@ function cardTap(e){
   // 간격: 손가락은 0.4초, 마우스는 운영체제 더블 클릭 설정(브라우저가 detail로 알려 줌)을 따라 0.8초까지
   const dbl = !!lastTap && lastTap.key === key && now - lastTap.t < (e.detail >= 2 ? 800 : TAP2_MS) && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < TAP2_PX;
   lastTap = dbl ? null : {key, t: now, x: e.clientX, y: e.clientY};
-  const site = card.dataset.site != null ? siteOf(card.dataset.site) || state.sites.find(x=>String(x.id)===card.dataset.site)
+  const site = card.dataset.site != null ? siteOf(card.dataset.site) || state.sites.find(x=>String(x.id)===card.dataset.site) || centerSiteOf(card.dataset.site)
     : todoGroups().find(g=>g.key===card.dataset.bcard)?.sites[0];
   if (dbl){
     if (site?.custom){ openMemo(site); toast("번호 없는 기기라 정보센터 정보가 없습니다. 메모를 열었습니다."); return true; }   // 정보센터에 물을 번호가 없다
@@ -1561,8 +1587,12 @@ async function loadInspections(){
   if (window.Team?.user && Team.readRecptn){            // 팀 공용 미리 조회 기록: 기기에 있는 것보다 새것이면 그것을 쓴다 (밤에도 최대 8시간 전 것)
     try { const sh = await Team.readRecptn(); Object.entries(sh.items).forEach(([no, items])=>{ if (!cache[no] || (cache[no].at||0) < sh.at){ cache[no] = {at: sh.at, items}; merged++; } }); } catch(e){}
   }
+  if (window.Team?.user && Team.readElvSchedule){        // 정보센터(로그인 화면)에서 가져온 인천·김포 검사일정
+    try { state.center = await Team.readElvSchedule(); } catch(e){}
+  }
   const need = [];
   state.sites.forEach(s=>{ if (s.custom) return; const c = cache[s.id]; if (c && now - c.at < INSP_TTL) state.insp[s.id] = toItems(c.items); else need.push(s); });   // 번호 없는 기기는 정기검사 정보가 없다
+  mergeCenter();
   if (!need.length){ if (merged) writeInspCache(cache); return; }
   state.inspLoading = true; let n = 0;
   await mapLimit(need, API_CONC, async s=>{
@@ -1581,7 +1611,24 @@ async function loadInspections(){
     }
     if (need.length > 20 && state.tab==="insp" && !loadRunning) $("modeBadge").textContent = `검사 일정 ${++n}/${need.length}`;
   });
-  writeInspCache(cache); state.inspLoading = false; pickSource();
+  writeInspCache(cache); state.inspLoading = false; mergeCenter(); pickSource();
+}
+/* 정보센터 검사일정(인천·김포)을 내 현장의 검사 목록에 합친다. 같은 날·같은 종류가 이미 있으면(공공데이터) 도착시간·확정여부·검사자만 붙인다 */
+const elvKey = no => String(no||"").replace(/\D/g,"").replace(/^0+/,"");
+function mergeCenter(){
+  const items = state.center?.items; if (!items?.length) return;
+  const byNo = new Map();
+  items.forEach(x=>{ const k = elvKey(x.no); if (!byNo.has(k)) byNo.set(k, []); byNo.get(k).push(x); });
+  state.sites.forEach(s=>{
+    const rows = !s.custom && byNo.get(elvKey(s.elevNo)); if (!rows) return;
+    const list = state.insp[s.id] = (state.insp[s.id] || []).filter(it=>!it.center);     // 다시 합쳐도 겹치지 않게
+    rows.forEach(x=>{
+      const date = parseYmd(x.d); if (!date) return;
+      const kind = kindOf(x.kind), more = {time: x.time, fix: x.fix, sup: x.sup, inspector: x.insp, src: "정보센터"};
+      const same = list.find(it=>+it.date === +date && kindOf(it.kind) === kind);
+      if (same) Object.assign(same, more); else list.push({date, d: x.d, kind, center: true, ...more});
+    });
+  });
 }
 /* 정기검사 달력: 날짜마다 검사(접수된 검사일)·만료 건수, 날짜를 누르면 그날 현장 */
 function inspEvents(sites){
@@ -1595,8 +1642,17 @@ function inspEvents(sites){
 }
 function renderInsp(){
   // 지역 버튼 대신 팀 버튼으로 거른다 (사용자 요청). 맨 위 팀 버튼과 같은 상태를 쓴다. 검색창은 팀 버튼 아래
-  $("view").innerHTML = `${TEAM_CHIPS ? `<div class="chips-row" role="group" aria-label="팀">${TEAM_CHIPS}</div>` : ""}${searchRow()}${inspBody()}`;
+  $("view").innerHTML = `${TEAM_CHIPS ? `<div class="chips-row" role="group" aria-label="팀">${TEAM_CHIPS}</div>` : ""}${searchRow(inspViewChips())}${inspBody()}`;
 }
+/* 정보센터 검사일정에서 온 정보: 검사자 도착시간·확정 여부·검사자·검사지원 */
+const fixLabel = v => /^y$/i.test(v) ? "확정" : /^n$/i.test(v) ? "예정(미확정)" : v;
+const centerInfo = it => it.src ? `${it.time ? `<span>도착 ${esc(it.time)}</span>` : ""}${it.fix ? `<span>${esc(fixLabel(it.fix))}</span>` : ""}${it.inspector ? `<span>검사자 ${esc(it.inspector)}</span>` : ""}${it.sup ? `<span>${esc(it.sup)}</span>` : ""}<span class="tag">정보센터</span>` : "";
+/* 일정 목록 범위: 내 현장 / 인천·김포 전체(정보센터에서 가져온 것 전부) */
+const inspScopeChips = ()=> state.center?.items?.length ? `<div class="chips-row" role="group" aria-label="범위" style="margin:0 0 8px">${[["mine", "내 현장"], ["all", `인천·김포 전체 ${state.center.items.length}`]]
+  .map(([k, l])=>`<button class="rchip" data-iscope="${k}" aria-pressed="${(state.inspScope||"mine")===k}">${l}</button>`).join("")}</div>` : "";
+/* 달력 / 일정 목록 (이 기기에 기억). 검색창 왼쪽, 좁은 화면에서는 검색창 위 */
+const inspViewChips = ()=> `<div class="chips-row" role="group" aria-label="보기">${[["cal", "달력"], ["list", "일정 목록"]]
+  .map(([k, l])=>`<button class="rchip" data-iview="${k}" aria-pressed="${state.inspView===k}">${l}</button>`).join("")}</div>`;
 function inspBody(){
   const m = searchQ(), sites = (m ? V.sites.filter(m) : V.sites).filter(s=>!s.custom);
   const ev = inspEvents(sites);
@@ -1610,7 +1666,6 @@ function inspBody(){
     cells += `<button class="day${wd===0?" sun":""}${isToday?" today":""}${calCls(m, e.insp.length + e.exp.length)}" data-day="${d}" aria-pressed="${d===state.day}" aria-label="${state.m+1}월 ${d}일 검사 ${e.insp.length} 만료 ${e.exp.length}">
       <span class="n">${d}</span><span class="chips">${e.insp.length?`<span class="chip i">검${e.insp.length}</span>`:""}${e.exp.length?`<span class="chip x">만${e.exp.length}</span>`:""}</span></button>`;
   }
-  const sel = ev[state.day] || {insp:[], exp:[]};
   const card = (s, top, sub)=>`<article class="site${selCls(s)}" data-site="${s.id}">
       <div class="name">${s.name}</div>${top}
       <div class="meta"><span class="tag">${regionOf(s.addr)}</span><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${sub||""}
@@ -1618,16 +1673,38 @@ function inspBody(){
       ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
       ${memoLine(s)}
     </article>`;
-  const dayList = [
-    ...sel.insp.map(({s,it})=>({s, cls:"i", html:card(s, it.res ? `<span class="badge ${/조건|불/.test(it.res)?"t":"d"}">${kindOf(it.kind)||""}검사 ${it.res}</span>` : `<span class="badge i">${kindOf(it.kind)||""}검사${it.date>=TODAY?" 예정":""}</span>`,
-      `${it.office?`<span>${it.office}</span>`:""}${it.recptn?`<span>접수 ${fmtDate(it.recptn)}</span>`:""}`)})),
-    ...sel.exp.map(({s})=>{ const d = dday(parseYmd(s.expire)); return {s, cls:"x", html:card(s, `<span class="badge r">유효기간 만료${d>=0?` D-${d}`:""}</span>`, "")}; })
+  // 하루의 검사·만료를 카드로 (달력 아래 고른 날, 일정 목록의 날짜마다 같은 모양)
+  const dayCards = e => [
+    ...e.insp.map(({s,it})=>({s, cls:"i", html:card(s, it.res ? `<span class="badge ${/조건|불/.test(it.res)?"t":"d"}">${kindOf(it.kind)||""}검사 ${it.res}</span>` : `<span class="badge i">${kindOf(it.kind)||""}검사${it.date>=TODAY?" 예정":""}</span>`,
+      `${it.office?`<span>${it.office}</span>`:""}${it.recptn?`<span>접수 ${fmtDate(it.recptn)}</span>`:""}${centerInfo(it)}`)})),
+    ...e.exp.map(({s})=>{ const d = dday(parseYmd(s.expire)); return {s, cls:"x", html:card(s, `<span class="badge r">유효기간 만료${d>=0?` D-${d}`:""}</span>`, "")}; })
   ];
+  const sel = ev[state.day] || {insp:[], exp:[]}, dayList = dayCards(sel);
   // 만료가 가까운데 아직 검사 접수가 안 된 현장
   const soon = sites.map(s=>({s, exp:parseYmd(s.expire)})).filter(x=>x.exp && dday(x.exp)>=0 && dday(x.exp)<=60 && !(state.insp?.[x.s.id]||[]).some(it=>it.date>=TODAY))
     .sort((a,b)=>a.exp-b.exp);
+  const note = state.inspNote ? `<p class="note">${state.inspNote}</p>` : "";
+  const soonSec = `${foldHead("soon", "만료 60일 이내 · 검사 미접수", `${soon.length}대`)}
+    ${foldList("soon", soon.map(({s,exp})=>({s, exp, cls: dday(exp)<=30 ? "x" : "t"})), ({s,exp})=>card(s, `<span class="badge ${dday(exp)<=30?"r":"t"}">만료 D-${dday(exp)}</span>`, `<span>유효기간 ~${ymdStr(s.expire)}</span>`), `<div class="empty">해당 현장이 없습니다.</div>`)}`;
+  if (state.inspView === "list" && state.inspScope === "all" && state.center?.items?.length) return note + inspScopeChips() + centerAllList(m);
+  if (state.inspView === "list"){
+    // 일정 목록: 그달 내 현장(맨 위 팀 버튼·검색에 맞는 현장)의 검사·만료를 날짜순으로. 날짜 머리를 접으면 건물별 호기 한 줄
+    const q = esc(state.q.trim()), days = Object.keys(ev).map(Number).sort((a,b)=>a-b);
+    const groups = days.map(d=>{
+      const e = ev[d], today = isThisMonth() && d === TODAY.getDate(), past = isThisMonth() ? d < TODAY.getDate() : state.y*12+state.m < TODAY.getFullYear()*12+TODAY.getMonth();
+      const sub = [e.insp.length && `검사 ${e.insp.length}`, e.exp.length && `만료 ${e.exp.length}`].filter(Boolean).join(" · ");
+      return foldHead("ilist", `${fmtDate(new Date(state.y, state.m, d))}${today ? " · 오늘" : ""}`, sub, ` id="i${d}"${today ? " data-today" : past ? " data-past" : ""}`)
+        + foldList("ilist", dayCards(e), x=>x.html, "");
+    });
+    const empty = state.inspLoading ? "검사 일정을 불러오는 중입니다."
+      : m ? `'${q}'에 맞는 현장은 ${state.m+1}월에 검사·만료가 없습니다.` : `${state.m+1}월에는 내 현장의 검사·만료가 없습니다.`;
+    return `${note}${inspScopeChips()}
+    <div class="insp-sum ilist-sum">${state.y}년 ${state.m+1}월 검사 일정 <span>${m ? `'${q}' ${sites.length}대` : `내 현장 ${sites.length}대`} · 검사 ${mInsp} · 만료 ${mExp}</span></div>
+    <div class="list" style="gap:12px">${groups.join("") || `<div class="empty">${empty}</div>`}</div>
+    ${soonSec}`;
+  }
   const top = `
-    ${state.inspNote?`<p class="note">${state.inspNote}</p>`:""}
+    ${note}
     <div class="cal">
       <div class="insp-sum">검사일정관리 · ${state.y}년 ${state.m+1}월 <span>검사 ${mInsp} · 만료 ${mExp}</span></div>
       <div class="dow">${WD.map(w=>`<span>${w}</span>`).join("")}</div>
@@ -1654,8 +1731,37 @@ function inspBody(){
   return `${top}
     ${foldHead("insp", `${state.m+1}월 ${state.day}일`, `검사 ${sel.insp.length} · 만료 ${sel.exp.length}`)}
     ${foldList("insp", dayList, x=>x.html, `<div class="empty">${state.inspLoading ? "검사 일정을 불러오는 중입니다." : "이 날짜에는 검사나 만료가 없습니다."}</div>`)}
-    ${foldHead("soon", "만료 60일 이내 · 검사 미접수", `${soon.length}대`)}
-    ${foldList("soon", soon.map(({s,exp})=>({s, exp, cls: dday(exp)<=30 ? "x" : "t"})), ({s,exp})=>card(s, `<span class="badge ${dday(exp)<=30?"r":"t"}">만료 D-${dday(exp)}</span>`, `<span>유효기간 ~${ymdStr(s.expire)}</span>`), `<div class="empty">해당 현장이 없습니다.</div>`)}`;
+    ${soonSec}`;
+}
+
+/* 우리 팀 현장이 아닌 승강기(정보센터 검사일정에만 있는 것): 카드를 두 번 누르면 정보 전체를 볼 수 있게 현장 모양으로 */
+function centerSiteOf(no){
+  const x = (state.center?.items || []).find(i=>elvKey(i.no) === elvKey(no)); if (!x) return null;
+  return {id: x.no, elevNo: x.no, name: `${x.bld}${x.unit ? " " + x.unit : ""}`, addr: x.addr, kind: x.type};
+}
+/* 일정 목록 '인천·김포 전체': 정보센터에서 가져온 그달 검사일정 전부(우리 팀 현장이 아니어도). 검색어는 건물명·주소·번호로 거름 */
+function centerAllList(m){
+  const c = state.center, mine = new Map(state.sites.filter(s=>!s.custom).map(s=>[elvKey(s.elevNo), s]));
+  const q = esc(state.q.trim()), qn = state.q.replace(/\s+/g,"").toLowerCase();
+  const hit = x=>!qn || (x.bld + x.addr + x.no + x.unit).replace(/\s+/g,"").toLowerCase().includes(qn) || !!(m && mine.has(elvKey(x.no)) && m(mine.get(elvKey(x.no))));
+  const rows = c.items.map(x=>({...x, date: parseYmd(x.d)})).filter(x=>x.date && x.date.getFullYear()===state.y && x.date.getMonth()===state.m && hit(x))
+    .sort((a,b)=>a.date - b.date || String(a.time).localeCompare(String(b.time)));
+  const days = new Map(); rows.forEach(x=>{ const d = x.date.getDate(); if (!days.has(d)) days.set(d, []); days.get(d).push(x); });
+  const card = x=>{ const s = mine.get(elvKey(x.no)), up = x.date >= TODAY;
+    return `<article class="site${s ? selCls(s) : ""}" data-site="${esc(s ? s.id : x.no)}">
+      <div class="name">${esc(x.bld || "-")}${x.unit ? ` ${esc(x.unit)}` : ""}</div><span class="badge ${up ? "i" : "d"}">${esc(kindOf(x.kind))}검사${up ? " 예정" : ""}</span>
+      <div class="meta"><span class="tag">${esc(x.rg)}</span><span class="num">${esc(x.no)}</span>${x.type ? `<span>${esc(x.type)}</span>` : ""}${s ? `<span class="tag m">내 현장</span>` : ""}
+        ${centerInfo({...x, src: 1, inspector: x.insp})}</div>
+      ${x.addr ? `<div class="meta"><span>${esc(x.addr)}</span></div>` : ""}
+    </article>`; };
+  const groups = [...days.entries()].map(([d, list])=>{
+    const today = isThisMonth() && d === TODAY.getDate(), past = isThisMonth() ? d < TODAY.getDate() : state.y*12+state.m < TODAY.getFullYear()*12+TODAY.getMonth();
+    return foldHead("iall", `${fmtDate(new Date(state.y, state.m, d))}${today ? " · 오늘" : ""}`, `검사 ${list.length}`, ` id="i${d}"${today ? " data-today" : past ? " data-past" : ""}`)
+      + foldList("iall", list.map(x=>({s: mine.get(elvKey(x.no)) || centerSiteOf(x.no), cls: "i", x})), ({x})=>card(x), "");
+  });
+  const t = c.at ? new Date(c.at) : null, when = t ? `${t.getMonth()+1}/${t.getDate()} ${String(t.getHours()).padStart(2,"0")}:${String(t.getMinutes()).padStart(2,"0")}` : "";
+  return `<div class="insp-sum ilist-sum">${state.m+1}월 인천·김포 검사 <span>${q ? `'${q}' · ` : ""}${rows.length}건 · 정보센터 ${when}</span></div>
+    <div class="list" style="gap:12px">${groups.join("") || `<div class="empty">${q ? `'${q}'에 맞는 검사가 ${state.m+1}월에 없습니다.` : `${state.m+1}월 인천·김포 검사일정이 없습니다. 정보센터에서는 지난 30일~앞으로 120일만 가져옵니다.`}</div>`}</div>`;
 }
 
 /* ---------- 남은 현장 지도: 미점검 현장을 건물별 핀으로, 내 위치에서 가까운 순, 길안내 원터치 ----------
@@ -2140,6 +2246,18 @@ $("view").addEventListener("click", async e=>{
   if (mf){ setMapFull(mf.dataset.mapfull === "1"); return; }
   if (e.target.closest("[data-mapcard]")){ showMapCard(null); return; }
   if (cardTap(e)) return;                                   // 현장 카드 빈 곳: 한 번 = 눌린 칸(지도 목록이면 지도로), 두 번 = 정보 전체
+  const isc = e.target.closest("[data-iscope]");            // 일정 목록 범위: 내 현장 / 인천·김포 전체
+  if (isc){ state.inspScope = isc.dataset.iscope; try { localStorage.setItem("elv-inspscope", state.inspScope); } catch(_){} render(); return; }
+  const iv = e.target.closest("[data-iview]");              // 정기검사: 달력 / 일정 목록. 이번 달 목록으로 바꾸면 오늘(또는 다음 일정) 날짜로
+  if (iv){
+    state.inspView = iv.dataset.iview; try { localStorage.setItem("elv-inspview", state.inspView); } catch(_){}
+    render();
+    if (state.inspView === "list" && isThisMonth()){
+      const next = [...document.querySelectorAll('#view [data-fold="ilist"][id]')].find(h=>+h.id.slice(1) >= TODAY.getDate());
+      next?.scrollIntoView({behavior:"smooth", block:"start"});
+    }
+    return;
+  }
   const lv = e.target.closest("[data-lview]");
   if (lv){ state.leftView = lv.dataset.lview; try { localStorage.setItem("elv-leftview", state.leftView); } catch(_){} render(); return; }
   const rd = e.target.closest("[data-radius]");
@@ -2598,7 +2716,39 @@ function fillSettings(){
     : "팀 공용 설정입니다. 저장하면 승인된 팀원 모두가 이 인증키와 현장 목록을 씁니다.";
   if (team && Team.isAdmin) Team.renderMembers($("members")); else $("members").innerHTML = "";
   paintApiCount();
+  paintElvLogin();
 }
+/* 정보센터 검사일정 자동 조회: 로그인 정보 (팀 관리자만). 저장하면 GitHub 서버가 30분 안에 로그인해 보고 결과를 남긴다 */
+async function paintElvLogin(){
+  const box = $("elvLoginBox"), on = !!(window.Team?.user && Team.isAdmin && Team.readElvLogin);
+  box.hidden = !on; if (!on) return;
+  const st = $("elvLoginState"), save = $("elvLoginSave"), set = (t, c="")=>{ st.textContent = t; st.className = "status" + (c ? " "+c : ""); };
+  const when = ms => new Date(ms).toLocaleString("ko-KR", {month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit"});
+  try {
+    const x = await Team.readElvLogin();
+    $("elvLoginDel").hidden = !x.saved;
+    save.disabled = !x.pub;
+    if (!x.pub) return set("자동 조회를 준비하고 있습니다(처음 한 번, 몇 분). 잠시 뒤 설정을 다시 열어 주세요.");
+    if (!x.saved) return set("아직 저장된 로그인 정보가 없습니다.");
+    const head = `저장됨 ${when(x.saved.at)} · 아이디 ${x.saved.idHint}${x.saved.byName ? ` · ${x.saved.byName}` : ""}. `;
+    if (x.credAt !== x.saved.at) return set(head + "로그인 확인 대기 중입니다(30분 안에 GitHub 서버가 로그인해 봅니다)." + (x.status && x.ok == null && x.status !== "wait" ? ` 지난번: ${x.status}` : ""));
+    if (x.ok) return set(head + `${x.status} (${when(x.statusAt)})`, "ok");
+    set(head + `로그인 실패: ${x.status} (${when(x.statusAt)}). 아이디·비밀번호를 확인해 다시 저장해 주세요. 계정이 잠기지 않게, 다시 저장할 때까지 재시도하지 않습니다.`, "err");
+  } catch(e){ set("상태를 읽지 못했습니다: " + (e.message||e), "err"); }
+}
+$("elvLoginSave").onclick = async ()=>{
+  const id = $("elvId").value.trim(), pw = $("elvPw").value, st = $("elvLoginState");
+  if (!id || !pw){ st.textContent = "아이디와 비밀번호를 모두 넣어 주세요."; st.className = "status err"; return; }
+  $("elvLoginSave").disabled = true;
+  try { await Team.saveElvLogin(id, pw); $("elvId").value = ""; $("elvPw").value = ""; toast("암호화해서 저장했습니다. 30분 안에 로그인을 확인합니다."); }
+  catch(e){ st.textContent = "저장하지 못했습니다: " + (e.message||e); st.className = "status err"; $("elvLoginSave").disabled = false; return; }
+  paintElvLogin();
+};
+$("elvLoginDel").onclick = async ()=>{
+  if (!confirm("저장된 정보센터 로그인 정보를 지울까요? 검사일정 자동 조회가 멈춥니다.")) return;
+  try { await Team.clearElvLogin(); } catch(e){ toast("지우지 못했습니다: " + (e.message||e)); }
+  paintElvLogin();
+};
 /* 오늘 이 기기에서 보낸 조회 수: 처음 전체 조회는 현장 수에 따라 1천 건 넘게 나가므로 일일 한도를 가늠하는 데 쓴다 */
 function paintApiCount(){
   const n = apiCountToday();
