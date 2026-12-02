@@ -161,7 +161,7 @@
   function badges(){
     const me = teamSiteOf(cur.no); if (!me) return "";
     const c = state.checks.find(x=>String(x.siteId) === String(me.id)), mon = `${state.m + 1}월`;
-    const chk = !c ? "" : c.manual ? `<span class="badge d">${mon} 직접 완료 ${fmtDate(c.manualDate)}</span>`
+    const chk = !c ? "" : c.manual ? `<span class="badge m">${mon} 직접 완료 ${fmtDate(c.manualDate)} · 정보센터 미입력</span>`
       : c.done ? `<span class="badge d">${mon} 점검완료${c.date ? " " + fmtDate(c.date) : ""}${timeRange(c) ? " " + timeRange(c) : ""}</span>`
       : `<span class="badge t">${mon} 미점검</span>`;
     let rest = ""; try { rest = expireBadge(me) + riskBadge(me) + ageBadge(me); } catch(_){}
