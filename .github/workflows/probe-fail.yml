@@ -1,0 +1,19 @@
+# 임시 확인용 (PR 전에 지움)
+name: 부적합 내역 API 확인
+on:
+  push:
+    branches: [claude/project-thread-j8g8rl]
+    paths: [scripts/probe-fail.mjs, .github/workflows/probe-fail.yml]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install --no-save --no-package-lock firebase-admin@12
+      - env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node scripts/probe-fail.mjs
