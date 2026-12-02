@@ -161,6 +161,8 @@ for (const rg of REGIONS) {
   catch (e) { errs.push(hide(e.message)); console.log("search", rg.name, "error:", hide(e.message)); }
 }
 await browser.close();
+const dom = k => [...new Set(items.map(x => x[k]))].slice(0, 12).map(hide).join("/");    // 값의 종류만 (개인 정보 아님: 검사종류·확정여부 등)
+console.log("values: kind", dom("kind"), "| fix", dom("fix"), "| sup", dom("sup"), "| type", dom("type"), "| time", [...new Set(items.map(x => x.time.replace(/\d/g, "9")))].slice(0, 8).join("/"));
 console.log("rows:", Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(", ") || "-", "| errors:", errs.length);
 const countTxt = Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(" · ");
 if (Object.keys(counts).length) {
