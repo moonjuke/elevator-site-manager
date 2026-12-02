@@ -112,6 +112,11 @@
     const idHint = id.slice(0, 2) + "*".repeat(Math.max(2, id.length - 2));
     await db.doc("settings/app").set({ elvLogin: { c: btoa(b), idHint, at: ts(), by: T.user.uid, byName: T.me?.name || "" } }, { merge: true });
   };
+  // GitHub Actions가 정보센터 '검사일정 조회(유지관리업체)'에서 가져온 인천·김포 검사일정 (cache/elvschedule)
+  T.readElvSchedule = async () => {
+    const d = await db.doc("cache/elvschedule").get(), x = d.exists ? d.data() : {};
+    return { at: x.at?.toMillis?.() || 0, from: x.from || "", to: x.to || "", counts: x.counts || {}, items: x.items || [] };
+  };
   T.clearElvLogin = () => db.doc("settings/app").update({ elvLogin: firebase.firestore.FieldValue.delete() });
 
   // 매일 새벽·낮에 GitHub Actions가 미리 조회해 둔 기록 (cache/{yyyymm}, cache/sites)
