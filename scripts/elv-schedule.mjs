@@ -71,8 +71,12 @@ page.on("response", async r => {
   if (!process.env.PROBE) return;
   const t = r.request().resourceType(); if (t !== "xhr" && t !== "fetch") return;
   let info = "";
-  try { const j = await r.json(), rm = j?.resultMap, list = rm?.list || j?.list, k = o => o && typeof o === "object" ? Object.keys(o) : [];
-    info = `top[${k(j)}] resultMap[${k(rm)}] list ${Array.isArray(list) ? list.length : "-"} item[${k(Array.isArray(list) ? list[0] : null)}]`; } catch (_) { info = "(not json)"; }
+  try { const j = await r.json(), rm = j?.resultMap, list = rm?.list || j?.list || j?.ds_list, k = o => o && typeof o === "object" ? Object.keys(o) : [];
+    info = `top[${k(j)}] resultMap[${k(rm)}] list ${Array.isArray(list) ? list.length : "-"} item[${k(Array.isArray(list) ? list[0] : null)}]`;
+    if (/opensql/.test(r.url())) {
+      const req = r.request(), pd = req.postData() || "";
+      info += ` | ErrorCode=${j.ErrorCode} | req ${req.headers()["content-type"] || ""} len ${pd.length}: ${pd.slice(0, 600)}`;
+    } } catch (_) { info = "(not json)"; }
   calls.push(`${r.request().method()} ${new URL(r.url()).pathname} ${r.status()} ${info}`);
 });
 const path = () => new URL(page.url()).pathname;
@@ -142,9 +146,29 @@ await setStatus(netErr ? null : ok, hide(msg), netErr ? { credAt: lastCred } : {
 
 // 4) (확인용) 검사일정 화면 구조만 찍기 — 내용은 찍지 않음
 if (ok && process.env.PROBE) {
-  await describe("schedule page");
-  const btn = page.locator("button, a, input[type=button]").filter({ hasText: /^\s*(조회|검색)\s*$/ }).first();
-  if (await btn.count()) { await btn.click().catch(e => console.log("click", hide(e.message))); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(4000); await describe("after search"); }
+  const form = async label => console.log(`-- ${label} form:`, hide(JSON.stringify(await page.evaluate(() => ({
+    sido: document.querySelector("[name=sido]")?.value, sigungu: document.querySelector("[name=sigungu]")?.value,
+    sgOpts: [...(document.querySelector("[name=sigungu]")?.options || [])].map(o => o.value + "=" + o.text.trim()).slice(0, 30).join("/"),
+    strLen: document.querySelector("[name=strDate]")?.value.length, endLen: document.querySelector("[name=endDate]")?.value.length,
+    company: (document.querySelector("#companyNm,[name=companyNm]")?.value || "").length,
+    radios: [...document.querySelectorAll("input[type=radio][name=ElvtrSchDiv],input[type=radio][name=schFixDiv]")].map(r => `${r.name}:${r.value}${r.checked ? "*" : ""}:${(r.labels?.[0]?.innerText || "").trim()}`).join(" "),
+    total: [...document.querySelectorAll("*")].filter(e => e.children.length === 0 && /총\s*[\d,]+\s*건|전체\s*[\d,]+/.test(e.textContent)).map(e => e.textContent.trim().replace(/\d/g, "9")).slice(0, 3),
+    pager: [...document.querySelectorAll(".paging a, .pagination a, [class*=pag] a")].map(a => (a.innerText || a.title || "").trim()).slice(0, 15).join(","),
+    tables: [...document.querySelectorAll("table")].map(t => `${t.id || t.className}:${t.querySelectorAll("tbody tr").length}`).join(" "),
+  })))));
+  await form("initial");
+  const search = async label => { calls.length = 0; await page.evaluate(() => srchRepSpt()); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(4000);
+    await form(label); if (calls.length) { console.log("-- calls:\n  " + calls.map(hide).join("\n  ")); calls.length = 0; } };
+  await search("default search");
+  // 인천으로 바꿔 보기 (시/군/구 목록이 바뀌는지도)
+  await page.selectOption("[name=sido]", "03").catch(e => console.log("sido", hide(e.message)));
+  await page.waitForTimeout(2500);
+  await search("sido=인천");
+  await page.selectOption("[name=sido]", "11").catch(() => {});
+  await page.waitForTimeout(2500);
+  const gimpo = await page.evaluate(() => [...(document.querySelector("[name=sigungu]")?.options || [])].find(o => /김포/.test(o.text))?.value || "");
+  console.log("-- gimpo option:", gimpo ? "found" : "none");
+  if (gimpo) { await page.selectOption("[name=sigungu]", gimpo); await search("경기 김포"); }
   if (dialogs.length) console.log("dialogs:", dialogs.join(" / "));
 }
 await browser.close();
