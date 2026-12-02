@@ -311,6 +311,8 @@ html.map-full,html.map-full body{overflow:hidden}
 .settings-actions button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
 .status{font-size:calc(12.5px * var(--fs,1));margin:4px 0 0;white-space:pre-line}
 .status.err{color:var(--risk)} .status.ok{color:var(--done)}
+.elv-login{display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--line);padding-top:12px;margin-top:6px}
+.elv-login .status{margin:2px 0 0}
 .gated{display:none!important}
 .gate{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 18px;display:flex;flex-direction:column;gap:12px;text-align:center}
 .gate h2{margin:0;font-size:calc(17px * var(--fs,1))}
@@ -542,6 +544,16 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
       <button id="closeSettings">닫기</button>
     </div>
     <p class="status" id="connStatus" role="status"></p>
+    <div id="elvLoginBox" class="elv-login" hidden>
+      <h2>정보센터 검사일정 자동 조회</h2>
+      <p class="hint">정보센터 로그인 화면의 검사일정을 GitHub 서버가 대신 로그인해서 가져옵니다. 아이디·비밀번호는 이 화면에서 바로 암호화되어 저장되고, 자동 조회만 풀어 쓸 수 있습니다. 팀원 화면과 실행 기록에는 나오지 않습니다. 정보센터에서 비밀번호를 바꾸면 여기서 다시 저장해 주세요.</p>
+      <p class="status" id="elvLoginState" role="status"></p>
+      <label for="elvId">정보센터 아이디</label>
+      <input id="elvId" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <label for="elvPw">정보센터 비밀번호</label>
+      <input id="elvPw" type="password" autocomplete="new-password">
+      <div class="settings-actions"><button id="elvLoginSave" class="primary">암호화해서 저장</button><button id="elvLoginDel" hidden>지우기</button></div>
+    </div>
     <div id="members"></div>
   </section>
 
@@ -2468,7 +2480,39 @@ function fillSettings(){
     : "팀 공용 설정입니다. 저장하면 승인된 팀원 모두가 이 인증키와 현장 목록을 씁니다.";
   if (team && Team.isAdmin) Team.renderMembers($("members")); else $("members").innerHTML = "";
   paintApiCount();
+  paintElvLogin();
 }
+/* 정보센터 검사일정 자동 조회: 로그인 정보 (팀 관리자만). 저장하면 GitHub 서버가 30분 안에 로그인해 보고 결과를 남긴다 */
+async function paintElvLogin(){
+  const box = $("elvLoginBox"), on = !!(window.Team?.user && Team.isAdmin && Team.readElvLogin);
+  box.hidden = !on; if (!on) return;
+  const st = $("elvLoginState"), save = $("elvLoginSave"), set = (t, c="")=>{ st.textContent = t; st.className = "status" + (c ? " "+c : ""); };
+  const when = ms => new Date(ms).toLocaleString("ko-KR", {month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit"});
+  try {
+    const x = await Team.readElvLogin();
+    $("elvLoginDel").hidden = !x.saved;
+    save.disabled = !x.pub;
+    if (!x.pub) return set("자동 조회를 준비하고 있습니다(처음 한 번, 몇 분). 잠시 뒤 설정을 다시 열어 주세요.");
+    if (!x.saved) return set("아직 저장된 로그인 정보가 없습니다.");
+    const head = `저장됨 ${when(x.saved.at)} · 아이디 ${x.saved.idHint}${x.saved.byName ? ` · ${x.saved.byName}` : ""}. `;
+    if (x.credAt !== x.saved.at) return set(head + "로그인 확인 대기 중입니다(30분 안에 GitHub 서버가 로그인해 봅니다)." + (x.status && x.ok == null && x.status !== "wait" ? ` 지난번: ${x.status}` : ""));
+    if (x.ok) return set(head + `${x.status} (${when(x.statusAt)})`, "ok");
+    set(head + `로그인 실패: ${x.status} (${when(x.statusAt)}). 아이디·비밀번호를 확인해 다시 저장해 주세요. 계정이 잠기지 않게, 다시 저장할 때까지 재시도하지 않습니다.`, "err");
+  } catch(e){ set("상태를 읽지 못했습니다: " + (e.message||e), "err"); }
+}
+$("elvLoginSave").onclick = async ()=>{
+  const id = $("elvId").value.trim(), pw = $("elvPw").value, st = $("elvLoginState");
+  if (!id || !pw){ st.textContent = "아이디와 비밀번호를 모두 넣어 주세요."; st.className = "status err"; return; }
+  $("elvLoginSave").disabled = true;
+  try { await Team.saveElvLogin(id, pw); $("elvId").value = ""; $("elvPw").value = ""; toast("암호화해서 저장했습니다. 30분 안에 로그인을 확인합니다."); }
+  catch(e){ st.textContent = "저장하지 못했습니다: " + (e.message||e); st.className = "status err"; $("elvLoginSave").disabled = false; return; }
+  paintElvLogin();
+};
+$("elvLoginDel").onclick = async ()=>{
+  if (!confirm("저장된 정보센터 로그인 정보를 지울까요? 검사일정 자동 조회가 멈춥니다.")) return;
+  try { await Team.clearElvLogin(); } catch(e){ toast("지우지 못했습니다: " + (e.message||e)); }
+  paintElvLogin();
+};
 /* 오늘 이 기기에서 보낸 조회 수: 처음 전체 조회는 현장 수에 따라 1천 건 넘게 나가므로 일일 한도를 가늠하는 데 쓴다 */
 function paintApiCount(){
   const n = apiCountToday();

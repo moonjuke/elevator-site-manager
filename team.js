@@ -89,6 +89,28 @@
     window.TEAM_CFG = { ...(window.TEAM_CFG || {}), ...data };
   };
 
+  /* 정보센터(로그인 화면) 검사일정 자동 조회용 아이디·비밀번호.
+     GitHub Actions가 만든 공개키(cache/elvlogin.pub)로 이 기기에서 암호화해 settings/app.elvLogin 에 넣는다.
+     푸는 개인키는 서비스 계정만 읽는 곳(vault/elv)에 있어 팀원·이 앱은 다시 볼 수 없다. 로그인 결과는 cache/elvlogin.status */
+  T.readElvLogin = async () => {
+    const [c, s] = await Promise.all([db.doc("cache/elvlogin").get(), db.doc("settings/app").get()]);
+    const x = c.exists ? c.data() : {}, l = (s.exists ? s.data() : {}).elvLogin;
+    const ms = v => v?.toMillis?.() || 0;
+    return { pub: x.pub || "", ok: x.ok, status: x.status || "", statusAt: ms(x.statusAt), credAt: x.credAt || 0,
+             saved: l?.c ? { at: ms(l.at), idHint: l.idHint || "", byName: l.byName || "" } : null };
+  };
+  T.saveElvLogin = async (id, pw) => {
+    const { pub } = await T.readElvLogin();
+    if (!pub) throw new Error("자동 조회 준비가 아직 안 됐습니다. 몇 분 뒤 다시 저장해 주세요.");
+    const der = Uint8Array.from(atob(pub.replace(/-----[^-]+-----|\s/g, "")), ch => ch.charCodeAt(0));
+    const key = await crypto.subtle.importKey("spki", der, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, key, new TextEncoder().encode(JSON.stringify({ id, pw }))));
+    let b = ""; ct.forEach(x => b += String.fromCharCode(x));
+    const idHint = id.slice(0, 2) + "*".repeat(Math.max(2, id.length - 2));
+    await db.doc("settings/app").set({ elvLogin: { c: btoa(b), idHint, at: ts(), by: T.user.uid, byName: T.me?.name || "" } }, { merge: true });
+  };
+  T.clearElvLogin = () => db.doc("settings/app").update({ elvLogin: firebase.firestore.FieldValue.delete() });
+
   // 매일 새벽·낮에 GitHub Actions가 미리 조회해 둔 기록 (cache/{yyyymm}, cache/sites)
   T.readShared = async ym => {
     const [c, s] = await Promise.all([db.doc("cache/" + ym).get(), db.doc("cache/sites").get()]);
