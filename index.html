@@ -1635,7 +1635,7 @@ function renderInsp(){
 }
 /* 정보센터 검사일정에서 온 정보: 검사자 도착시간·확정 여부·검사자·검사지원 */
 const fixLabel = v => /^y$/i.test(v) ? "확정" : /^n$/i.test(v) ? "예정(미확정)" : v;
-const centerInfo = it => it.src ? `${it.time ? `<span>도착 ${esc(it.time)}</span>` : ""}${it.fix ? `<span>${esc(fixLabel(it.fix))}</span>` : ""}${it.inspector ? `<span>검사자 ${esc(it.inspector)}</span>` : ""}${it.sup ? `<span>검사지원 ${esc(it.sup)}</span>` : ""}<span class="tag">정보센터</span>` : "";
+const centerInfo = it => it.src ? `${it.time ? `<span>도착 ${esc(it.time)}</span>` : ""}${it.fix ? `<span>${esc(fixLabel(it.fix))}</span>` : ""}${it.inspector ? `<span>검사자 ${esc(it.inspector)}</span>` : ""}${it.sup ? `<span>${esc(it.sup)}</span>` : ""}<span class="tag">정보센터</span>` : "";
 /* 일정 목록 범위: 내 현장 / 인천·김포 전체(정보센터에서 가져온 것 전부) */
 const inspScopeChips = ()=> state.center?.items?.length ? `<div class="chips-row" role="group" aria-label="범위" style="margin:0 0 8px">${[["mine", "내 현장"], ["all", `인천·김포 전체 ${state.center.items.length}`]]
   .map(([k, l])=>`<button class="rchip" data-iscope="${k}" aria-pressed="${(state.inspScope||"mine")===k}">${l}</button>`).join("")}</div>` : "";

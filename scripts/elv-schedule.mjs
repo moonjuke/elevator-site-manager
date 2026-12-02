@@ -35,7 +35,8 @@ async function ensureKey() {
   return privateKey;
 }
 const priv = await ensureKey();
-const login = ((await db.doc("settings/app").get()).data() || {}).elvLogin;
+const appCfg = (await db.doc("settings/app").get()).data() || {}, login = appCfg.elvLogin;
+const myNos = new Set((appCfg.nos || []).map(n => String(n).replace(/\D/g, "").replace(/^0+/, "")).filter(Boolean));
 const st = (await statusRef.get()).data() || {};
 const credAt = login?.at?.toMillis?.() || 0, lastCred = st.credAt || 0;
 const setStatus = (ok, status, extra = {}) => statusRef.set({ ok, status, statusAt: TS(), credAt, ...extra }, { merge: true });
@@ -168,8 +169,10 @@ const countTxt = Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(" · "
 if (Object.keys(counts).length) {
   // 같은 승강기·같은 날·같은 종류는 하나로
   const seen = new Set(), uniq = items.filter(x => { const k = x.no + x.d + x.kind; if (seen.has(k)) return false; seen.add(k); return true; });
-  await schedRef.set({ at: TS(), from: ymd(from, ""), to: ymd(to, ""), counts, items: uniq });
-  await setStatus(true, `로그인 성공 · 검사일정 ${uniq.length}건 (${countTxt})${errs.length ? " · 일부 지역 실패" : ""}`, { scrapeAt: TS() });
+  const mine = uniq.filter(x => myNos.has(x.no)).length;
+  console.log("mine:", mine);
+  await schedRef.set({ at: TS(), from: ymd(from, ""), to: ymd(to, ""), counts, mine, items: uniq });
+  await setStatus(true, `로그인 성공 · 검사일정 ${uniq.length}건 (${countTxt}), 그중 내 현장 ${mine}건${errs.length ? " · 일부 지역 실패" : ""}`, { scrapeAt: TS() });
 } else {
   await setStatus(true, "로그인 성공 · 검사일정을 가져오지 못했습니다(다음 실행 때 다시)", { scrapeAt: TS() });   // 실패해도 4시간 뒤에 (자주 로그인하지 않게)
 }
