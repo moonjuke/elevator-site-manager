@@ -1,4 +1,4 @@
-# 임시: GitHub 서버에서 승강기정보센터(www.elevator.go.kr)에 접속되는지, 로그인 화면이 어떤 방식인지 확인 (로그인은 하지 않음)
+# 임시: GitHub 서버에서 승강기정보센터(www.elevator.go.kr) 로그인 화면이 어떤 방식인지 확인 (로그인은 하지 않음)
 name: elv-probe
 on:
   push:
@@ -15,14 +15,10 @@ jobs:
         run: |
           set +e
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-          curl -s https://ipinfo.io/country; echo
-          for u in https://www.elevator.go.kr/ https://www.elevator.go.kr/mng/ins/schdl/RepInspctSchdulL.do; do
-            echo "== $u"
-            curl -sS -A "$UA" -L -c jar.txt -b jar.txt -o page.html -w "code %{http_code} final %{url_effective}\n" --max-time 30 "$u"
-            echo "-- title"; grep -oiE '<title>[^<]*' page.html | head -3
-            echo "-- forms"; grep -oiE '<form[^>]*>' page.html | head -10
-            echo "-- inputs"; grep -oiE '<input[^>]*name="[^"]*"[^>]*>' page.html | grep -oiE '(type|name|id)="[^"]*"' | paste -sd' ' | head -c 3000; echo
-            echo "-- scripts"; grep -oiE '<script[^>]*src="[^"]*"' page.html | head -30
-            echo "-- keywords"; grep -oiE '(captcha|자동입력|인증서|공동인증|간편인증|휴대폰|otp|keypad|nprotect|transkey|wcc[a-z]*|rsa[a-z]*|encrypt[a-z]*|login[a-z]*\.do)' page.html | sort | uniq -c | head -40
-          done
-          echo "== login links"; curl -sS -A "$UA" --max-time 30 https://www.elevator.go.kr/ | grep -oiE 'href="[^"]*"' | grep -iE 'login|lgn|mng|member|mbr' | sort -u | head -30
+          curl -sS -A "$UA" -c jar.txt -b jar.txt -o login.html --max-time 30 https://www.elevator.go.kr/wini/login/LoginPage.do
+          echo "== login script (id/pw part)"
+          grep -nE 'frmIdPw|userPwd|LoginProc|LoginCheck|sha256|SHA256|AES|encrypt|2차|휴대폰|문자|OTP|otp|인증번호|간편인증|jobCode|userGubun|fn_login|function fn' login.html | cut -c1-220 | head -80
+          echo "== around LoginProc"
+          n=$(grep -nE 'LoginProc|LoginCheck\.do' login.html | head -1 | cut -d: -f1); [ -n "$n" ] && sed -n "$((n-40)),$((n+40))p" login.html | cut -c1-220
+          echo "== wcc in common js"
+          curl -sS -A "$UA" --max-time 30 https://www.elevator.go.kr/js/wini/wini.js | grep -nE 'wccPrm|wccParam|function wcc|encrypt|AES' | cut -c1-220 | head -30
