@@ -1,18 +1,23 @@
-// 정보센터(www.elevator.go.kr) 검사일정 자동 조회 — 1단계: 암호 키 준비 + 로그인 확인
+// 정보센터(www.elevator.go.kr) 검사일정 자동 조회: 정보센터 '검사일정 조회(유지관리업체)' 화면에서 인천·김포 검사일정을 가져와 cache/elvschedule 에 넣는다.
 // - 관리자가 앱 설정에 넣은 정보센터 아이디·비밀번호는 앱에서 이 스크립트의 공개키로 암호화되어 settings/app.elvLogin 에 저장된다.
 //   개인키는 Firestore vault/elv (앱에서는 읽을 수 없는 곳, 서비스 계정만)에 있다. 공개키는 cache/elvlogin.pub
-// - 저장소가 공개라 실행 기록(로그)은 누구나 본다 → 아이디·비밀번호·일정 내용은 절대 찍지 않는다.
+// - 저장소가 공개라 실행 기록(로그)은 누구나 본다 → 아이디·비밀번호·세션 값·일정 내용은 절대 찍지 않는다(건수만).
 // - 틀린 비밀번호로 여러 번 로그인하면 계정이 잠길 수 있어, 같은 로그인 정보로는 실패 뒤 다시 시도하지 않는다(앱에서 다시 저장해야 시도).
-// 실행: GATE=1 → 할 일이 있는지만 보고 GITHUB_OUTPUT 에 go=1/0 (Playwright 설치 전), 아니면 로그인 확인. PROBE=1 → 검사일정 화면 '구조'만 로그에
+// - 검사일정 화면은 주소를 바로 열면 권한 오류가 나서(화면 이동 값이 암호화됨) 로그인 뒤 메뉴 링크를 눌러 들어간다.
+// 실행: GATE=1 → 할 일이 있는지만 보고 GITHUB_OUTPUT 에 go=1/0 (Playwright 설치 전). 그 밖에는 로그인 → 조회 → 저장
 import admin from "firebase-admin";
 import crypto from "node:crypto";
 import fs from "node:fs";
 
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
 const db = admin.firestore();
+const TS = () => admin.firestore.FieldValue.serverTimestamp();
 const BASE = "https://www.elevator.go.kr";
-const statusRef = db.doc("cache/elvlogin"), vaultRef = db.doc("vault/elv");
+const statusRef = db.doc("cache/elvlogin"), vaultRef = db.doc("vault/elv"), schedRef = db.doc("cache/elvschedule");
 const out = (k, v) => { if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `${k}=${v}\n`); };
+const EVERY_H = 4;                                   // 낮(06~21시)에 4시간마다 새로 가져옴
+// 조회 지역 (사용자 요청: 인천시·김포시). sido 값은 정보센터 화면의 시/도 코드, gu 는 시/군/구 이름(빈칸이면 시/도 전체)
+const REGIONS = [{ name: "인천", sido: "03", gu: "" }, { name: "김포", sido: "11", gu: "김포" }];
 
 // 1) 암호 키: 없으면 만든다 (한 번만)
 async function ensureKey() {
@@ -24,8 +29,8 @@ async function ensureKey() {
   }
   const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048,
     publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
-  await vaultRef.set({ priv: privateKey, pub: publicKey, at: admin.firestore.FieldValue.serverTimestamp() });
-  await statusRef.set({ pub: publicKey, keyAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+  await vaultRef.set({ priv: privateKey, pub: publicKey, at: TS() });
+  await statusRef.set({ pub: publicKey, keyAt: TS() }, { merge: true });
   console.log("암호 키를 새로 만들었습니다");
   return privateKey;
 }
@@ -33,7 +38,7 @@ const priv = await ensureKey();
 const login = ((await db.doc("settings/app").get()).data() || {}).elvLogin;
 const st = (await statusRef.get()).data() || {};
 const credAt = login?.at?.toMillis?.() || 0, lastCred = st.credAt || 0;
-const setStatus = (ok, status, extra = {}) => statusRef.set({ ok, status, statusAt: admin.firestore.FieldValue.serverTimestamp(), credAt, ...extra }, { merge: true });
+const setStatus = (ok, status, extra = {}) => statusRef.set({ ok, status, statusAt: TS(), credAt, ...extra }, { merge: true });
 
 if (!login?.c) {
   console.log("앱 설정에 정보센터 아이디·비밀번호가 아직 없습니다");
@@ -44,7 +49,9 @@ if (!login?.c) {
 const failedBefore = credAt === lastCred && st.ok === false;
 if (process.env.GATE) {
   const manual = ["push", "workflow_dispatch"].includes(process.env.EVENT || "");
-  const go = !failedBefore && (credAt !== lastCred || manual || process.env.PROBE);
+  const kstH = (new Date().getUTCHours() + 9) % 24, last = st.scrapeAt?.toMillis?.() || 0;
+  const due = kstH >= 6 && kstH <= 21 && Date.now() - last > EVERY_H * 3600e3 - 10 * 60e3;
+  const go = !failedBefore && (credAt !== lastCred || manual || !!process.env.PROBE || due);
   console.log(go ? "할 일 있음" : failedBefore ? "같은 로그인 정보로 실패한 적이 있어 건너뜀 (앱에서 다시 저장하면 시도)" : "새로 할 일 없음");
   out("go", go ? 1 : 0); process.exit(0);
 }
@@ -66,63 +73,30 @@ const ctx = await browser.newContext({ locale: "ko-KR", timezoneId: "Asia/Seoul"
 const page = await ctx.newPage();
 const dialogs = [];
 page.on("dialog", d => { dialogs.push(hide(d.message())); d.accept().catch(() => {}); });
-const calls = [];
+// 검색 결과는 /opensql/opensql 응답(JSON ds_list)으로 온다. 한 번 검색에 두 번 오는데, 한글 열 이름(승강기고유번호 등) 쪽을 쓴다
+let grab = null;
 page.on("response", async r => {
-  if (!process.env.PROBE) return;
-  const t = r.request().resourceType(); if (t !== "xhr" && t !== "fetch") return;
-  let info = "";
-  try { const j = await r.json(), rm = j?.resultMap, list = rm?.list || j?.list || j?.ds_list, k = o => o && typeof o === "object" ? Object.keys(o) : [];
-    info = `top[${k(j)}] resultMap[${k(rm)}] list ${Array.isArray(list) ? list.length : "-"} item[${k(Array.isArray(list) ? list[0] : null)}]`;
-    if (/opensql/.test(r.url())) {
-      const req = r.request(), pd = req.postData() || "";
-      info += ` | ErrorCode=${j.ErrorCode} | req ${req.headers()["content-type"] || ""} len ${pd.length}: ${pd.slice(0, 600)}`;
-    } } catch (_) { info = "(not json)"; }
-  calls.push(`${r.request().method()} ${new URL(r.url()).pathname} ${r.status()} ${info}`);
+  if (!grab || !/\/opensql\//.test(r.url())) return;
+  try { const j = await r.json(); if (Array.isArray(j?.ds_list)) grab.push(j.ds_list); } catch (_) {}
 });
 const path = () => new URL(page.url()).pathname;
 const errPage = async () => /페이지를 찾을 수 없습니다|권한이 없는 요청/.test(await page.locator("body").innerText().catch(() => ""));
-// 검사일정 화면은 주소를 바로 열면 권한 오류 화면이 나온다(화면 이동에 암호화된 값이 붙음) → 메뉴의 링크를 찾아 누른다
 async function openSchedule() {
-  const target = await page.evaluate(() => {
+  const found = await page.evaluate(() => {
     const els = [...document.querySelectorAll("a,button,li,span")];
     const code = e => (e.getAttribute("href") || "") + (e.getAttribute("onclick") || "");
-    const byCode = els.find(e => /RepInspctSchdulL/.test(code(e)));
-    const byText = els.find(e => /^검사\s*일정/.test((e.innerText || "").trim()) && (e.tagName === "A" || e.getAttribute("onclick")));
-    const el = byCode || byText; if (!el) return null;
-    el.setAttribute("data-elv-go", "1");
-    return (byCode ? "code:" : "text:") + (el.innerText || "").trim().replace(/\s+/g, " ").slice(0, 30);
+    const el = els.find(e => /RepInspctSchdulL\.do/.test(code(e))) || els.find(e => /^검사\s*일정\s*조회/.test((e.innerText || "").trim()) && (e.tagName === "A" || e.getAttribute("onclick")));
+    if (!el) return false;
+    el.setAttribute("data-elv-go", "1"); return true;
   });
-  if (!target) return null;
+  if (!found) return false;
   await Promise.all([page.waitForNavigation({ timeout: 30000 }).catch(() => {}), page.evaluate(() => document.querySelector("[data-elv-go]").click())]);
   await page.waitForLoadState("networkidle").catch(() => {});
-  await page.waitForTimeout(3000);
-  return target;
+  await page.waitForTimeout(2500);
+  return !/\/login\//i.test(path()) && !(await errPage());
 }
-async function describe(label, menu = false) {
-  console.log(`\n== ${label}: ${path()} | ${hide(await page.title())}`);
-  const d = await page.evaluate(menu => {
-    const txt = e => (e.innerText || e.value || "").trim().replace(/\s+/g, " ").slice(0, 40);
-    const at = e => (e.getAttribute("href") || "").split("?")[0].slice(0, 60) + " {" + (e.getAttribute("onclick") || "").slice(0, 90) + "}";
-    if (menu) return {
-      menu: [...document.querySelectorAll("a,button,li[onclick],span[onclick]")].filter(e => /검사|일정|schdl|inspct/i.test(txt(e) + at(e))).map(e => `${txt(e)} -> ${at(e)}`).slice(0, 40),
-      ctx: (document.documentElement.outerHTML.match(/.{0,100}(RepInspctSchdul|schdl).{0,100}/gi) || []).slice(0, 6),
-      menuFns: (document.documentElement.outerHTML.match(/function\s+\w*(menu|Menu|move|Move|go|Go)\w*/g) || []).slice(0, 20),
-    };
-    return {
-      h: [...document.querySelectorAll("h1,h2,h3,h4,.tit,.title")].map(txt).filter(Boolean).slice(0, 15),
-      selects: [...document.querySelectorAll("select")].map(s => `${s.name || s.id}: ${[...s.options].map(o => `${o.value}=${o.text.trim()}`).slice(0, 30).join("/")}`),
-      inputs: [...document.querySelectorAll("input:not([type=hidden])")].map(i => `${i.type}:${i.name || i.id}`).slice(0, 40),
-      hidden: [...document.querySelectorAll("input[type=hidden]")].map(i => i.name || i.id).slice(0, 40),
-      buttons: [...document.querySelectorAll("button,a.btn,a[class*=btn],input[type=button]")].map(b => `${txt(b)}${b.getAttribute("onclick") ? " {" + b.getAttribute("onclick").slice(0, 60) + "}" : ""}`).filter(Boolean).slice(0, 40),
-      th: [...document.querySelectorAll("th")].map(txt).filter(Boolean).slice(0, 40),
-      rows: document.querySelectorAll("tbody tr").length,
-      fns: [...document.scripts].map(s => s.textContent).join("\n").match(/function\s+fn_?\w+|rcvQry\s*=\s*'[^']{0,8}|wcc_\w+\(/g)?.slice(0, 40) || [],
-    };
-  }, menu);
-  for (const [k, v] of Object.entries(d)) console.log(`-- ${k}:`, Array.isArray(v) ? v.map(hide).join(" | ") : v);
-  if (calls.length) { console.log("-- calls:\n  " + calls.map(hide).join("\n  ")); calls.length = 0; }
-}
-let ok = false, msg = "", netErr = false, landing = "";
+
+let ok = false, msg = "", netErr = false, opened = false;
 try {
   await page.goto(`${BASE}/wini/login/LoginPage.do`, { waitUntil: "networkidle", timeout: 60000 });
   await page.fill("#userId", ID);
@@ -132,43 +106,68 @@ try {
   await page.waitForTimeout(3000);
   const stillLogin = /\/login\//i.test(path()) && (await page.locator("#userPwd").count()) > 0;
   if (stillLogin) msg = dialogs.at(-1) || "로그인 화면에서 넘어가지 않았습니다";
-  else {
-    ok = true; landing = path();
-    if (process.env.PROBE) await describe("after login", true);
-    const how = await openSchedule();
-    const opened = how && !/\/login\//i.test(path()) && !(await errPage());
-    console.log("schedule:", how || "menu link not found", "|", opened ? "opened" : "not opened", "|", path());
-    msg = opened ? "로그인 성공 · 검사일정 화면 열림" : "로그인 성공 (검사일정 화면 연결은 준비 중)";
-  }
+  else { ok = true; opened = await openSchedule(); msg = opened ? "로그인 성공" : "로그인 성공 (검사일정 화면을 열지 못함)"; }
 } catch (e) { netErr = true; msg = "정보센터 접속 오류(다음 실행 때 다시 시도): " + hide(e.message).slice(0, 80); }
-console.log("login:", ok ? "ok" : "fail", "|", hide(msg), "| dialogs:", dialogs.length);
-await setStatus(netErr ? null : ok, hide(msg), netErr ? { credAt: lastCred } : {});   // 접속 오류는 실패로 치지 않고 다음에 다시
+console.log("login:", ok ? "ok" : "fail", "| schedule page:", opened ? "opened" : "no", "| dialogs:", dialogs.length);
+if (!ok || !opened) {
+  await setStatus(netErr ? null : ok, hide(msg), netErr ? { credAt: lastCred } : {});   // 접속 오류는 실패로 치지 않고 다음에 다시
+  await browser.close(); process.exit(0);
+}
 
-// 4) (확인용) 검사일정 화면 구조만 찍기 — 내용은 찍지 않음
-if (ok && process.env.PROBE) {
-  const form = async label => console.log(`-- ${label} form:`, hide(JSON.stringify(await page.evaluate(() => ({
-    sido: document.querySelector("[name=sido]")?.value, sigungu: document.querySelector("[name=sigungu]")?.value,
-    sgOpts: [...(document.querySelector("[name=sigungu]")?.options || [])].map(o => o.value + "=" + o.text.trim()).slice(0, 30).join("/"),
-    strLen: document.querySelector("[name=strDate]")?.value.length, endLen: document.querySelector("[name=endDate]")?.value.length,
-    company: (document.querySelector("#companyNm,[name=companyNm]")?.value || "").length,
-    radios: [...document.querySelectorAll("input[type=radio][name=ElvtrSchDiv],input[type=radio][name=schFixDiv]")].map(r => `${r.name}:${r.value}${r.checked ? "*" : ""}:${(r.labels?.[0]?.innerText || "").trim()}`).join(" "),
-    total: [...document.querySelectorAll("*")].filter(e => e.children.length === 0 && /총\s*[\d,]+\s*건|전체\s*[\d,]+/.test(e.textContent)).map(e => e.textContent.trim().replace(/\d/g, "9")).slice(0, 3),
-    pager: [...document.querySelectorAll(".paging a, .pagination a, [class*=pag] a")].map(a => (a.innerText || a.title || "").trim()).slice(0, 15).join(","),
-    tables: [...document.querySelectorAll("table")].map(t => `${t.id || t.className}:${t.querySelectorAll("tbody tr").length}`).join(" "),
-  })))));
-  await form("initial");
-  const search = async label => { calls.length = 0; await page.evaluate(() => srchRepSpt()); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(4000);
-    await form(label); if (calls.length) { console.log("-- calls:\n  " + calls.map(hide).join("\n  ")); calls.length = 0; } };
-  await search("default search");
-  // 인천으로 바꿔 보기 (시/군/구 목록이 바뀌는지도)
-  await page.selectOption("[name=sido]", "03").catch(e => console.log("sido", hide(e.message)));
-  await page.waitForTimeout(2500);
-  await search("sido=인천");
-  await page.selectOption("[name=sido]", "11").catch(() => {});
-  await page.waitForTimeout(2500);
-  const gimpo = await page.evaluate(() => [...(document.querySelector("[name=sigungu]")?.options || [])].find(o => /김포/.test(o.text))?.value || "");
-  console.log("-- gimpo option:", gimpo ? "found" : "none");
-  if (gimpo) { await page.selectOption("[name=sigungu]", gimpo); await search("경기 김포"); }
-  if (dialogs.length) console.log("dialogs:", dialogs.join(" / "));
+// 4) 인천·김포 검사일정 검색 (지난 30일 ~ 앞으로 120일)
+const kst = new Date(Date.now() + 9 * 3600e3);
+const ymd = (d, sep) => [d.getUTCFullYear(), String(d.getUTCMonth() + 1).padStart(2, "0"), String(d.getUTCDate()).padStart(2, "0")].join(sep);
+const from = new Date(kst.getTime() - 30 * 864e5), to = new Date(kst.getTime() + 120 * 864e5);
+const digits = v => String(v ?? "").replace(/\D/g, "");
+const clean = v => String(v ?? "").replace(/\s+/g, " ").trim();
+async function searchRegion(rg) {
+  await page.selectOption("select[name=sido] >> nth=0", rg.sido);
+  // 시/군/구 목록은 시/도를 고르면 새로 불러온다
+  let gu = "";
+  for (let i = 0; i < 20; i++) {
+    gu = await page.evaluate(name => {
+      const s = document.querySelector("select[name=sigungu]"); if (!s || s.options.length < 2) return null;
+      return name ? ([...s.options].find(o => o.text.includes(name))?.value || "") : "";
+    }, rg.gu);
+    if (gu !== null) break;
+    await page.waitForTimeout(500);
+  }
+  if (rg.gu && !gu) throw new Error(`${rg.name}: 시/군/구 목록에서 찾지 못함`);
+  await page.selectOption("select[name=sigungu] >> nth=0", gu || "");
+  await page.evaluate(([a, b]) => {
+    const s = document.querySelector("[name=strDate]"), e = document.querySelector("[name=endDate]");
+    const sep = (s.value.match(/\d{4}(\D)\d{2}/) || [])[1] ?? "-";
+    s.value = a.replaceAll("-", sep); e.value = b.replaceAll("-", sep);
+  }, [ymd(from, "-"), ymd(to, "-")]);
+  grab = [];
+  await page.evaluate(() => srchRepSpt());
+  await page.waitForLoadState("networkidle").catch(() => {});
+  for (let i = 0; i < 20 && !grab.some(l => l.length && "승강기고유번호" in l[0]); i++) await page.waitForTimeout(500);
+  const lists = grab; grab = null;
+  const rows = lists.find(l => l.length && "승강기고유번호" in l[0]) || [];
+  if (!lists.length) throw new Error(`${rg.name}: 검색 결과 응답이 없음`);
+  const mapped = rows.map(r => ({
+    no: digits(r["승강기고유번호"]).replace(/^0+/, ""), d: digits(r["검사시작일"]).slice(0, 8), time: clean(r["검사자 도착시간"]),
+    kind: clean(r["검사종류"]), fix: clean(r["검사확정여부"]), sup: clean(r["검사지원"]), bld: clean(r["건물명"]), addr: clean(r["소재지"]),
+    unit: clean(r["호기"]), place: clean(r["설치장소"]), type: clean(r["종류"]), insp: clean(r["검사자"]), rg: rg.name,
+  }));
+  const good = mapped.filter(x => x.no && x.d);
+  if (good.length < mapped.length) console.log(rg.name, "dropped (no number/date):", mapped.length - good.length);
+  return good;
+}
+const items = [], counts = {}, errs = [];
+for (const rg of REGIONS) {
+  try { const rows = await searchRegion(rg); counts[rg.name] = rows.length; items.push(...rows); }
+  catch (e) { errs.push(hide(e.message)); console.log("search", rg.name, "error:", hide(e.message)); }
 }
 await browser.close();
+console.log("rows:", Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(", ") || "-", "| errors:", errs.length);
+const countTxt = Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(" · ");
+if (Object.keys(counts).length) {
+  // 같은 승강기·같은 날·같은 종류는 하나로
+  const seen = new Set(), uniq = items.filter(x => { const k = x.no + x.d + x.kind; if (seen.has(k)) return false; seen.add(k); return true; });
+  await schedRef.set({ at: TS(), from: ymd(from, ""), to: ymd(to, ""), counts, items: uniq });
+  await setStatus(true, `로그인 성공 · 검사일정 ${uniq.length}건 (${countTxt})${errs.length ? " · 일부 지역 실패" : ""}`, { scrapeAt: TS() });
+} else {
+  await setStatus(true, "로그인 성공 · 검사일정을 가져오지 못했습니다(다음 실행 때 다시)", { scrapeAt: TS() });   // 실패해도 4시간 뒤에 (자주 로그인하지 않게)
+}
