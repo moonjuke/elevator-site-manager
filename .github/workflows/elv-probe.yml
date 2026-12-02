@@ -1,24 +1,22 @@
-# 임시: GitHub 서버에서 승강기정보센터(www.elevator.go.kr) 로그인 화면이 어떤 방식인지 확인 (로그인은 하지 않음)
+# 임시: GitHub 서버에서 승강기정보센터(www.elevator.go.kr)에 로그인해 검사일정 화면 '구조'만 확인 (일정 내용은 찍지 않음). 병합 전에 지움
 name: elv-probe
 on:
   push:
     branches: [claude/project-thread-pievdv]
-    paths: [.github/workflows/elv-probe.yml]
+    paths: [.github/workflows/elv-probe.yml, scripts/elv-probe.mjs]
 permissions:
   contents: read
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - name: probe
-        run: |
-          set +e
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-          curl -sS -A "$UA" -c jar.txt -b jar.txt -o login.html --max-time 30 https://www.elevator.go.kr/wini/login/LoginPage.do
-          echo "== login script (id/pw part)"
-          grep -nE 'frmIdPw|userPwd|LoginProc|LoginCheck|sha256|SHA256|AES|encrypt|2차|휴대폰|문자|OTP|otp|인증번호|간편인증|jobCode|userGubun|fn_login|function fn' login.html | cut -c1-220 | head -80
-          echo "== around LoginProc"
-          n=$(grep -nE 'LoginProc|LoginCheck\.do' login.html | head -1 | cut -d: -f1); [ -n "$n" ] && sed -n "$((n-40)),$((n+40))p" login.html | cut -c1-220
-          echo "== wcc in common js"
-          curl -sS -A "$UA" --max-time 30 https://www.elevator.go.kr/js/wini/wini.js | grep -nE 'wccPrm|wccParam|function wcc|encrypt|AES' | cut -c1-220 | head -30
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+      - run: node scripts/elv-probe.mjs
+        env:
+          ELEVATOR_ID: ${{ secrets.ELEVATOR_ID }}
+          ELEVATOR_PW: ${{ secrets.ELEVATOR_PW }}
