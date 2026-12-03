@@ -63,8 +63,9 @@ let cred;
 try { cred = JSON.parse(crypto.privateDecrypt({ key: priv, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(login.c, "base64")).toString("utf8")); }
 catch (e) { await setStatus(false, "저장된 로그인 정보를 풀지 못했습니다. 앱 설정에서 다시 저장해 주세요."); console.log("decrypt failed"); process.exit(0); }
 const ID = String(cred.id || ""), PW = String(cred.pw || "");
-const hide = s => String(s ?? "").split(ID.length >= 3 ? ID : "\u0000").join("<ID>").split(PW.length >= 3 ? PW : "\u0000").join("<PW>")
-  .replace(/\d{3,}/g, m => "#".repeat(m.length)).replace(/[가-힣]{2,4}\s*님/g, "<이름>님").replace(/\s+/g, " ").trim().slice(0, 200);
+const mask = s => String(s ?? "").split(ID.length >= 3 ? ID : "\u0000").join("<ID>").split(PW.length >= 3 ? PW : "\u0000").join("<PW>")
+  .replace(/\d{3,}/g, m => "#".repeat(m.length)).replace(/[가-힣]{2,4}\s*님/g, "<이름>님").replace(/\s+/g, " ").trim();
+const hide = s => mask(s).slice(0, 200);
 
 // 3) 로그인
 const { chromium } = await import("playwright");
@@ -107,9 +108,15 @@ try {
   await page.waitForTimeout(3000);
   const stillLogin = /\/login\//i.test(path()) && (await page.locator("#userPwd").count()) > 0;
   if (stillLogin) msg = dialogs.at(-1) || "로그인 화면에서 넘어가지 않았습니다";
+  else if (process.env.PROBE_SPEC) {                 // (임시 확인) 유지관리 현장 관리 화면 구조만 찍기
+    ok = true; msg = "로그인 성공";
+    const { probeSpec } = await import("./elv-spec.mjs");
+    await probeSpec(page, { mask, no: String((appCfg.nos || [])[0] || "").replace(/\D/g, "") });
+  }
   else { ok = true; opened = await openSchedule(); msg = opened ? "로그인 성공" : "로그인 성공 (검사일정 화면을 열지 못함)"; }
 } catch (e) { netErr = true; msg = "정보센터 접속 오류(다음 실행 때 다시 시도): " + hide(e.message).slice(0, 80); }
 console.log("login:", ok ? "ok" : "fail", "| schedule page:", opened ? "opened" : "no", "| dialogs:", dialogs.length);
+if (process.env.PROBE_SPEC) { if (!ok && !netErr) await setStatus(false, hide(msg)); await browser.close(); process.exit(0); }
 if (!ok || !opened) {
   await setStatus(netErr ? null : ok, hide(msg), netErr ? { credAt: lastCred } : {});   // 접속 오류는 실패로 치지 않고 다음에 다시
   await browser.close(); process.exit(0);
