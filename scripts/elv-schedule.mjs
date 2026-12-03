@@ -111,7 +111,7 @@ try {
   else if (process.env.PROBE_SPEC) {                 // (임시 확인) 유지관리 현장 관리 화면 구조만 찍기
     ok = true; msg = "로그인 성공";
     const { probeSpec } = await import("./elv-spec.mjs");
-    await probeSpec(page, { mask, no: String((appCfg.nos || [])[0] || "").replace(/\D/g, "") });
+    await probeSpec(page, { mask, secrets: [ID, PW], no: String((appCfg.nos || [])[0] || "").replace(/\D/g, "") });
   }
   else { ok = true; opened = await openSchedule(); msg = opened ? "로그인 성공" : "로그인 성공 (검사일정 화면을 열지 못함)"; }
 } catch (e) { netErr = true; msg = "정보센터 접속 오류(다음 실행 때 다시 시도): " + hide(e.message).slice(0, 80); }
