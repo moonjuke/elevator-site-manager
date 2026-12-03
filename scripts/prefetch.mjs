@@ -72,8 +72,12 @@ function hhmm(v) {
 const ymd = v => { const d = String(v ?? "").replace(/\D/g, ""); return d.length >= 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : ""; };
 
 // 승강기 정보 (하루 한 번이면 충분: 새벽 4시 실행 때만. 매달 1일 0시 실행은 새 달 점검 기록만)
+// GitHub 예약 실행은 몇 시간씩 늦거나 빠질 때가 있어, 새벽 실행을 놓쳐 하루(22시간) 넘게 묵었으면 낮 실행에서 받는다.
 const kstHour = (new Date().getUTCHours() + 9) % 24;
-if ((kstHour >= 3 && kstHour < 6) || process.env.FORCE_SITES) {
+const sitesAt = (await db.doc("cache/sites").get()).get("at")?.toMillis?.() || 0;
+const sitesStale = kstHour >= 6 && Date.now() - sitesAt > 22 * 3600e3;
+if ((kstHour >= 3 && kstHour < 6) || sitesStale || process.env.FORCE_SITES) {
+  if (sitesStale) console.log("새벽 실행을 놓쳐 승강기 정보를 지금 받습니다");
   const sites = {};
   await mapLimit(NOS, CONC, async no => {
     const [it] = (await call("ElevatorInformationService/getElevatorViewM", { elevator_no: no })) || [];

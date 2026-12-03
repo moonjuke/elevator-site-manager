@@ -944,15 +944,15 @@ async function callApi(cfg, path, params){
 const SITE_KEY = "elv-site", CHK_KEY = "elv-chk";
 const jget = k=>{ try{ return JSON.parse(localStorage.getItem(k)||"{}"); }catch(e){ return {}; } };
 const jset = (k,v)=>{ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
-/* 팀 미리 조회(GitHub Actions) 일정, 한국 시각: 매일 4시, 8~20시 2시간마다, 매달 1일 0시 5분 (.github/workflows/prefetch.yml)
+/* 팀 미리 조회(GitHub Actions) 일정, 한국 시각: 매일 4시, 8~20시 2시간마다, 매달 1일 0시 — 모두 17분 (.github/workflows/prefetch.yml)
    t 뒤에 처음 돌 미리 조회 시각 */
-const TEAM_RUN_H = [4, 8, 10, 12, 14, 16, 18, 20], TEAM_RUN_LATE = 40*60e3;   // 예약 실행이 늦게 시작하거나 오래 걸릴 여유
+const TEAM_RUN_H = [4, 8, 10, 12, 14, 16, 18, 20], TEAM_RUN_MIN = 17, TEAM_RUN_LATE = 40*60e3;   // 예약 실행이 늦게 시작하거나 오래 걸릴 여유
 function nextTeamRun(t){
   const KST = 9*3600e3, k = new Date(t + KST);
   for (let d = 0; d < 3; d++){
     const mid = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate() + d) - KST;   // 그날 한국 자정
-    const hs = (new Date(mid + KST).getUTCDate() === 1 ? [5/60] : []).concat(TEAM_RUN_H);
-    for (const h of hs){ const at = mid + h*3600e3; if (at > t) return at; }
+    const hs = (new Date(mid + KST).getUTCDate() === 1 ? [0] : []).concat(TEAM_RUN_H);
+    for (const h of hs){ const at = mid + h*3600e3 + TEAM_RUN_MIN*60e3; if (at > t) return at; }
   }
   return t + 2*3600e3;
 }

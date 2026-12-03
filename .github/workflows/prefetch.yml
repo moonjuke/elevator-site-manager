@@ -2,10 +2,12 @@
 # 저장소 Settings > Secrets and variables > Actions 에 FIREBASE_SERVICE_ACCOUNT 를 넣어야 동작한다.
 name: 점검 기록 미리 조회
 on:
+  # 정각·30분은 GitHub 예약 실행이 몰려 몇 시간씩 늦거나 빠지기 쉬워(GitHub 안내) 17분에 돈다.
+  # 시각을 바꾸면 index.html 의 TEAM_RUN_H·TEAM_RUN_MIN 도 같이 바꾼다.
   schedule:
-    - cron: "0 19 * * *"          # 04:00 KST (승강기 정보 포함)
-    - cron: "0 23,1,3,5,7,9,11 * * *"   # 08~20시 KST, 2시간마다
-    - cron: "5 15 28-31 * *"      # 매달 1일 00:05 KST: 새 달 점검 기록을 바로 만들어 둠 (한국 날짜가 1일이 아니면 건너뜀)
+    - cron: "17 19 * * *"         # 04:17 KST (승강기 정보 포함)
+    - cron: "17 23,1,3,5,7,9,11 * * *"  # 08~20시 KST, 2시간마다
+    - cron: "17 15 28-31 * *"     # 매달 1일 00:17 KST: 새 달 점검 기록을 바로 만들어 둠 (한국 날짜가 1일이 아니면 건너뜀)
   workflow_dispatch:
   push:                           # 이 기능을 바꾸면 바로 한 번 실행 (승강기 정보 포함)
     branches: [main]
@@ -21,7 +23,7 @@ jobs:
         env:
           SCHEDULE: ${{ github.event.schedule }}
         run: |
-          if [ "$SCHEDULE" = "5 15 28-31 * *" ] && [ "$(TZ=Asia/Seoul date +%d)" != "01" ]; then
+          if [ "$SCHEDULE" = "17 15 28-31 * *" ] && [ "$(TZ=Asia/Seoul date +%d)" != "01" ]; then
             echo "오늘은 1일이 아니라 건너뜁니다"; echo "go=0" >> "$GITHUB_OUTPUT"
           else
             echo "go=1" >> "$GITHUB_OUTPUT"
