@@ -351,6 +351,8 @@ html.map-full,html.map-full body{overflow:hidden}
 .member{display:flex;align-items:center;gap:8px;font-size:calc(13px * var(--fs,1));border-top:1px solid var(--line);padding-top:8px}
 .member .nm{flex:1;min-width:0}
 .member small{display:block;color:var(--muted);overflow-wrap:anywhere}
+.member small.seen{color:var(--fg)}
+.member small.seen.old{color:var(--todo)}
 .member button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 10px;font-size:calc(12.5px * var(--fs,1));font-weight:600}
 .member button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:calc(100% - 32px);background:var(--fg);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:calc(13px * var(--fs,1));z-index:40}

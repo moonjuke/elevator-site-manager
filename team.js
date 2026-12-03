@@ -63,12 +63,24 @@
     }
   }
 
+  /* 최종 접속: 앱을 열거나 (켜 둔 앱으로) 다시 돌아올 때 seen/{uid} 에 서버 시각만 남긴다.
+     members 는 승인된 팀원 모두가 읽으므로 따로 두고, 규칙에서 관리자만 읽게 한다. 10분 안에 다시 오면 쓰지 않는다 */
+  const SEEN_GAP = 10 * 60 * 1000;
+  let seenAt = 0;
+  function markSeen(){
+    if (!T.user || !T.me || Date.now() - seenAt < SEEN_GAP) return;
+    seenAt = Date.now();
+    db.doc("seen/" + T.user.uid).set({ at: ts() }).catch(() => { seenAt = 0; });
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") markSeen(); });
+
   T.boot = () => new Promise(resolve => {
     auth.onAuthStateChanged(async user => {
       T.user = user; chip();
       if (!user){ show(loginHtml); bindLogin(); return; }
       try { await enter(user); }
       catch(e){ show(`<h2>연결 오류</h2><p>${esc(e.message||e)}</p><button id="gRetry">다시 시도</button>`); document.getElementById("gRetry").onclick = () => location.reload(); return; }
+      seenAt = 0; markSeen();
       chip();
       if (T.me.status !== "active"){
         forgetMemos();                                  // 내보낸 팀원 기기에 남은 팀 메모(출입 비밀번호 등)를 지운다
@@ -203,13 +215,34 @@
   };
   function forgetMemos(){ try { window.memoForget?.(); } catch(e){} }
 
+  /* 최종 접속 표시: 방금 전 / N분 전 / 오늘 14:32 / 어제 09:10 / 12월 1일 (2일 전). 7일 넘게 안 들어오면 색을 바꾼다 */
+  function seenText(ms, now = Date.now()){
+    if (!ms) return { t:"기록 없음", old:false };
+    const d = new Date(ms), hm = `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+    const day = x => { const y = new Date(x); y.setHours(0,0,0,0); return y.getTime(); };
+    const days = Math.round((day(now) - day(ms)) / 864e5), min = Math.floor((now - ms) / 6e4);
+    const t = min < 5 ? "방금 전" : min < 60 ? `${min}분 전`
+      : days <= 0 ? `오늘 ${hm}` : days === 1 ? `어제 ${hm}`
+      : `${d.getFullYear() !== new Date(now).getFullYear() ? d.getFullYear() + "년 " : ""}${d.getMonth()+1}월 ${d.getDate()}일 (${days}일 전)`;
+    return { t, old: days >= 7 };
+  }
+  T.seenText = seenText;
+
   T.renderMembers = async box => {
     box.innerHTML = `<h3>팀원 관리</h3><p class="hint">불러오는 중…</p>`;
-    const q = await db.collection("members").get();
-    const rows = []; q.forEach(d => rows.push({ id:d.id, ...d.data() }));
-    rows.sort((a,b) => (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1));
-    box.innerHTML = `<h3>팀원 관리</h3>` + rows.map(m => `
-      <div class="member"><div class="nm">${esc(m.name)}${m.id === T.user.uid ? " (나)" : ""}<small>${esc(m.email)} · ${m.status === "active" ? "승인됨" : "승인 대기"}</small></div>
+    const [q, seen] = await Promise.all([
+      db.collection("members").get(),
+      db.collection("seen").get().then(s => { const o = {}; s.forEach(d => o[d.id] = d.data().at?.toMillis?.() || 0); return o; }, () => null)
+    ]);
+    const rows = []; q.forEach(d => rows.push({ id:d.id, ...d.data(), seen: seen?.[d.id] || 0 }));
+    // 승인 대기 먼저, 그다음 최근에 들어온 순
+    rows.sort((a,b) => ((a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1)) || (b.seen - a.seen));
+    const seenLine = m => { if (!seen) return ""; const s = seenText(m.seen); return `<small class="seen${s.old ? " old" : ""}">최종 접속 ${s.t}</small>`; };
+    box.innerHTML = `<h3>팀원 관리</h3>`
+      + (seen ? `<p class="hint">최종 접속은 관리자인 나에게만 보입니다.</p>`
+              : `<p class="hint">최종 접속을 보려면 Firebase 콘솔에서 새 Firestore 규칙을 게시해 주세요.</p>`)
+      + rows.map(m => `
+      <div class="member"><div class="nm">${esc(m.name)}${m.id === T.user.uid ? " (나)" : ""}<small>${esc(m.email)} · ${m.status === "active" ? "승인됨" : "승인 대기"}</small>${seenLine(m)}</div>
       ${m.id === T.user.uid ? "" : m.status === "active"
         ? `<button data-m="${m.id}" data-op="off">내보내기</button>`
         : `<button data-m="${m.id}" data-op="del">거절</button><button class="primary" data-m="${m.id}" data-op="on">승인</button>`}</div>`).join("");
@@ -219,7 +252,7 @@
       const ref = db.doc("members/" + b.dataset.m);
       if (b.dataset.op === "on") await ref.update({ status:"active" });
       else if (b.dataset.op === "off") await ref.update({ status:"pending" });
-      else await ref.delete();
+      else { await ref.delete(); db.doc("seen/" + b.dataset.m).delete().catch(() => {}); }
       T.renderMembers(box);
     };
   };
