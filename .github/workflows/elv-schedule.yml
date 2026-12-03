@@ -1,21 +1,22 @@
 # 정보센터(로그인 화면) '검사일정 조회(유지관리업체)'에서 인천·김포 검사일정을 가져와 Firestore cache/elvschedule 에 넣는다 → 앱 정기검사 탭
+# 같은 로그인으로 '유지관리 현장 관리'에서 팀 현장 승강기 제원도 가져온다(cache/elvspec, 아직 없거나 두 달 지난 호기만) → 앱 현장 정보 전체
 # 아이디·비밀번호는 앱 설정 > '정보센터 검사일정 자동 조회'에서 관리자가 넣는다(암호화되어 저장, 여기서만 풀어 씀).
 # 저장소가 공개라 실행 기록은 누구나 본다 → 스크립트는 아이디·비밀번호·일정 내용을 찍지 않는다.
 name: 정보센터 검사일정 조회
 on:
   schedule:
-    - cron: "*/30 * * * *"        # 30분마다 할 일만 본다: 로그인 정보를 새로 저장했거나, 낮(06~21시) 마지막 조회가 4시간 지났으면 로그인해 가져옴
+    - cron: "*/30 * * * *"        # 30분마다 할 일만 본다: 로그인 정보를 새로 저장했거나, 낮(06~21시) 마지막 조회가 4시간 지났거나, 못 가져온 제원이 남았으면(2시간마다) 로그인해 가져옴
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [scripts/elv-schedule.mjs, .github/workflows/elv-schedule.yml]
+    paths: [scripts/elv-schedule.mjs, scripts/elv-spec.mjs, .github/workflows/elv-schedule.yml]
 concurrency: elv-schedule
 permissions:
   contents: read
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,7 +33,7 @@ jobs:
       - name: 브라우저 준비
         if: steps.gate.outputs.go == '1'
         run: npm install --no-save --no-package-lock firebase-admin@12 playwright@1.49.1 && npx playwright install --with-deps chromium
-      - name: 정보센터 검사일정 가져오기
+      - name: 정보센터 검사일정·제원 가져오기
         if: steps.gate.outputs.go == '1'
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

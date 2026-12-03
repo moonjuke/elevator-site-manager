@@ -8,6 +8,7 @@
 import admin from "firebase-admin";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { fetchSpecs, pendingNos, teamNos } from "./elv-spec.mjs";
 
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
 const db = admin.firestore();
@@ -52,7 +53,12 @@ if (process.env.GATE) {
   const manual = ["push", "workflow_dispatch"].includes(process.env.EVENT || "");
   const kstH = (new Date().getUTCHours() + 9) % 24, last = st.scrapeAt?.toMillis?.() || 0;
   const due = kstH >= 6 && kstH <= 21 && Date.now() - last > EVERY_H * 3600e3 - 10 * 60e3;
-  const go = !failedBefore && (credAt !== lastCred || manual || !!process.env.PROBE || due);
+  // 팀 현장 제원(유지관리 현장 관리 화면): 아직 못 가져온 호기가 있으면 낮에 2시간마다 이어서
+  const specItems = (await db.doc("cache/elvspec").get()).data()?.items || {};
+  const specTodo = pendingNos(teamNos(appCfg.nos), specItems).length;
+  const specDue = specTodo > 0 && kstH >= 6 && kstH <= 21 && Date.now() - (st.specAt?.toMillis?.() || 0) > 2 * 3600e3 - 10 * 60e3;
+  console.log("spec to fetch:", specTodo);
+  const go = !failedBefore && (credAt !== lastCred || manual || !!process.env.PROBE || due || specDue);
   console.log(go ? "할 일 있음" : failedBefore ? "같은 로그인 정보로 실패한 적이 있어 건너뜀 (앱에서 다시 저장하면 시도)" : "새로 할 일 없음");
   out("go", go ? 1 : 0); process.exit(0);
 }
@@ -108,16 +114,10 @@ try {
   await page.waitForTimeout(3000);
   const stillLogin = /\/login\//i.test(path()) && (await page.locator("#userPwd").count()) > 0;
   if (stillLogin) msg = dialogs.at(-1) || "로그인 화면에서 넘어가지 않았습니다";
-  else if (process.env.PROBE_SPEC) {                 // (임시 확인) 유지관리 현장 관리 화면 구조만 찍기
-    ok = true; msg = "로그인 성공";
-    const { probeSpec } = await import("./elv-spec.mjs");
-    await probeSpec(page, { mask, secrets: [ID, PW], no: String((appCfg.nos || [])[0] || "").replace(/\D/g, "") });
-  }
   else { ok = true; opened = await openSchedule(); msg = opened ? "로그인 성공" : "로그인 성공 (검사일정 화면을 열지 못함)"; }
 } catch (e) { netErr = true; msg = "정보센터 접속 오류(다음 실행 때 다시 시도): " + hide(e.message).slice(0, 80); }
 console.log("login:", ok ? "ok" : "fail", "| schedule page:", opened ? "opened" : "no", "| dialogs:", dialogs.length);
-if (process.env.PROBE_SPEC) { if (!ok && !netErr) await setStatus(false, hide(msg)); await browser.close(); process.exit(0); }
-if (!ok || !opened) {
+if (!ok) {
   await setStatus(netErr ? null : ok, hide(msg), netErr ? { credAt: lastCred } : {});   // 접속 오류는 실패로 치지 않고 다음에 다시
   await browser.close(); process.exit(0);
 }
@@ -164,11 +164,10 @@ async function searchRegion(rg) {
   return good;
 }
 const items = [], counts = {}, errs = [];
-for (const rg of REGIONS) {
+for (const rg of opened ? REGIONS : []) {
   try { const rows = await searchRegion(rg); counts[rg.name] = rows.length; items.push(...rows); }
   catch (e) { errs.push(hide(e.message)); console.log("search", rg.name, "error:", hide(e.message)); }
 }
-await browser.close();
 const dom = k => [...new Set(items.map(x => x[k]))].slice(0, 12).map(hide).join("/");    // 값의 종류만 (개인 정보 아님: 검사종류·확정여부 등)
 console.log("values: kind", dom("kind"), "| fix", dom("fix"), "| sup", dom("sup"), "| type", dom("type"), "| time", [...new Set(items.map(x => x.time.replace(/\d/g, "9")))].slice(0, 8).join("/"));
 console.log("rows:", Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(", ") || "-", "| errors:", errs.length);
@@ -181,5 +180,18 @@ if (Object.keys(counts).length) {
   await schedRef.set({ at: TS(), from: ymd(from, ""), to: ymd(to, ""), counts, mine, items: uniq });
   await setStatus(true, `로그인 성공 · 검사일정 ${uniq.length}건 (${countTxt}), 그중 내 현장 ${mine}건${errs.length ? " · 일부 지역 실패" : ""}`, { scrapeAt: TS() });
 } else {
-  await setStatus(true, "로그인 성공 · 검사일정을 가져오지 못했습니다(다음 실행 때 다시)", { scrapeAt: TS() });   // 실패해도 4시간 뒤에 (자주 로그인하지 않게)
+  await setStatus(true, opened ? "로그인 성공 · 검사일정을 가져오지 못했습니다(다음 실행 때 다시)" : hide(msg), { scrapeAt: TS() });   // 실패해도 4시간 뒤에 (자주 로그인하지 않게)
 }
+
+// 5) 팀 현장 승강기 제원: 같은 로그인으로 '유지관리 현장 관리' 화면에서 (가져올 것이 있을 때만, 시간 예산 안에서. scripts/elv-spec.mjs)
+if (!process.env.SKIP_SPEC) {
+  try {
+    const r = await fetchSpecs(page, { db, nos: appCfg.nos || [], log: (...a) => console.log(hide(a.join(" "))) });
+    const txt = `제원 ${r.have}/${r.total}대${r.left ? ` · 남은 ${r.left}대는 다음 실행에서` : ""}${r.missAll ? ` · 유지관리 현장 목록에 없는 번호 ${r.missAll}대` : ""}`;
+    await statusRef.set({ specAt: TS(), specStatus: txt, specLeft: r.left }, { merge: true });
+  } catch (e) {
+    console.log("spec step error:", hide(String(e.message || e).split("\n")[0]).slice(0, 90));
+    await statusRef.set({ specAt: TS(), specStatus: "제원을 가져오지 못했습니다(다음 실행 때 다시)" }, { merge: true });
+  }
+}
+await browser.close();

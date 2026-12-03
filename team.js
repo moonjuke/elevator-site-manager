@@ -111,7 +111,7 @@
     const [c, s] = await Promise.all([db.doc("cache/elvlogin").get(), db.doc("settings/app").get()]);
     const x = c.exists ? c.data() : {}, l = (s.exists ? s.data() : {}).elvLogin;
     const ms = v => v?.toMillis?.() || 0;
-    return { pub: x.pub || "", ok: x.ok, status: x.status || "", statusAt: ms(x.statusAt), credAt: x.credAt || 0,
+    return { pub: x.pub || "", ok: x.ok, status: x.status || "", specStatus: x.specStatus || "", specAt: ms(x.specAt), statusAt: ms(x.statusAt), credAt: x.credAt || 0,
              saved: l?.c ? { at: ms(l.at), idHint: l.idHint || "", byName: l.byName || "" } : null };
   };
   T.saveElvLogin = async (id, pw) => {

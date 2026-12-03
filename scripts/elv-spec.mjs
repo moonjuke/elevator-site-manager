@@ -1,145 +1,186 @@
-// 정보센터(로그인 화면) 업체관리 > 유지관리업체관리 > 유지관리 현장 관리 에서 승강기 기본사항(제원)을 가져온다.
-// elv-schedule.mjs 가 로그인한 같은 브라우저 화면(page)을 넘겨받아 쓴다.
-// 저장소가 공개라 실행 기록(로그)은 누구나 본다 → 건물명·주소·전화·사람 이름·세션 값은 찍지 않는다.
+// 정보센터(로그인 화면) 업체관리 > 유지관리업체관리 > 유지관리 현장 관리 에서 팀 현장 승강기의 '승강기 제원' 표를 가져온다.
+// elv-schedule.mjs 가 로그인한 같은 브라우저 화면(page)을 넘겨받아 쓴다. 결과는 Firestore cache/elvspec
+//   items.{승강기번호} = { at: 가져온 시각(ms), f: ["항목\t값", …](해당없음 뺌), na: 해당없음 항목 수 }  또는  { at, miss: 1 }(현장 목록에서 못 찾음)
+// 화면 흐름 (2026-12-03 확인):
+//   메뉴 링크(gfn_moveMenu) → /mng/cmp/rep/MendngrSptBldL.do → #elevatorNo 에 번호 넣고 fn_search() → /comm/wcc/selectData.do 응답 resultMap.list[].buldMgtNo1·2
+//   → fnSelectBuldR(관리번호1, 관리번호2) → /mng/elv/bld/AdmBuldR.do (건물 한 곳). #selectElvtr 에 그 건물 호기가 모두 있고("[2125-471][1호기]…", 값은 "m1,m2"),
+//   고르면 change() 가 /opensql/opensql 로 기본정보·제원·안전관리자·보험을 받아 표를 다시 그린다. 제원 응답은 ds_list[].SPEC_ITEM_NAME
+// 사이트를 두드리지 않게: 한 번에 한 화면씩, 호기마다 쉬고, 같은 건물 호기는 건물 화면 하나에서 모두. 시간 예산이 끝나면 다음 실행에서 이어서.
+// 저장소가 공개라 실행 기록(로그)은 누구나 본다 → 건수만 찍는다(번호·건물명·값은 찍지 않음).
+import admin from "firebase-admin";
 
-// 로그에 값을 찍을 때: 숫자는 9로, 한글은 아래 낱말만 그대로(나머지는 <한N>), 긴 값·토큰 모양은 길이만
-const WORDS = new Set(("해당없음 없음 있음 유 무 인승 가닥 쐐기 소켓 호기 장소 종류 승객용 화물용 소방구조용 장애인용 비상용 피난용 침대용 자동차용 승용 " +
-  "로프식 유압식 기계실 교류 직류 전동기 덤웨이터 에스컬레이터 무빙워크 휠체어리프트 소형엘리베이터 엘리베이터 층 지상 지하 합격 불합격 " +
-  "조건부합격 정기 수시 정밀 운행중 운행정지 휴지 폐지 해당 없음 기타 일반 전체 선택 검색 조회 인천 경기 김포시 시 군 구 년 월 일 개 대 " +
-  "관리 현장 유지관리 업체 건물 정보 기본사항 승강기 번호 검사이력 목록 닫기 이전 다음 처음 마지막 페이지 건 총").split(" "));
-const PRIVATE = /요청자|신청자|작성자|등록자|검사자|점검자|기술자|req|rqst|writer|regist|insp.*nm|건물명|건물주|전화|연락|주소|소재지|성명|이름|담당|관리주체|소유|관리자|대표|휴대|팩스|이메일|메일|tel|phone|fax|mail|addr|owner|buld.*nm|bldg.*nm|user|mngr|charger|rprsnt|nm$/i;
-const SECRET = /token|auth|sess|pw|pass|cookie|csrf|key|user|enc|crypt|sign/i;
-let SECRETS = [];                                     // 로그인 아이디·비밀번호: 무엇보다 먼저 가린다
-export function shape(v) {
-  let s = String(v ?? "").replace(/\s+/g, " ").trim();
-  for (const x of SECRETS) if (x && x.length >= 3) s = s.split(x).join("<ID>");
-  s = s.replace(/[A-Za-z][A-Za-z0-9._@-]{3,}/g, w => /^(null|true|false|http|https|kg|mm|kW|CWT|BWT|VVVF|MRL|K\(T\))$/i.test(w) ? w : "‹영문›");
-  if (s.length > 60 || (/[A-Za-z]/.test(s) && /\d/.test(s) && s.length > 12) || /[A-Za-z0-9+/=_-]{20,}/.test(s)) return `<len${s.length}>`;
-  return s.replace(/\d/g, "9").replace(/[가-힣]+/g, w => WORDS.has(w) ? w : `<한${w.length}>`);
-}
-const kv = (k, v) => SECRET.test(k) ? `${k}=<hidden>` : PRIVATE.test(k) ? `${k}=<가림>` : `${k}=${shape(v)}`;
-const flat = (x, p = "") => x && typeof x === "object" && !Array.isArray(x) ? Object.entries(x).flatMap(([k, v]) => flat(v, p ? `${p}.${k}` : k)) : [[p, x]];
-function reqShape(req) {
-  const pd = req.postData() || ""; if (!pd) return "";
-  let o = null;
-  try { o = JSON.parse(pd); } catch (_) { try { o = Object.fromEntries(new URLSearchParams(pd)); } catch (_) {} }
-  if (!o || typeof o !== "object") return `body len ${pd.length}`;
-  return flat(o).slice(0, 40).map(([k, v]) => SECRET.test(k) ? `${k}=<hidden>` : Array.isArray(v) ? `${k}=[${v.length}]` : kv(k, v)).join("&");
-}
-function resShape(j) {
-  if (!j || typeof j !== "object") return typeof j;
-  const out = [`top[${Object.keys(j).slice(0, 20)}]`];
-  for (const [k, v] of Object.entries(j)) {
-    if (Array.isArray(v)) {
-      out.push(`${k}:${v.length}`);
-      if (v[0] && typeof v[0] === "object") out.push(`  ${k}[0] ${Object.entries(v[0]).slice(0, 80).map(([a, b]) => kv(a, b)).join(" | ")}`);
-    } else if (v && typeof v === "object") out.push(`${k}⟨${Object.keys(v).slice(0, 30)}⟩\n      ` + resShape(v).replace(/\n/g, "\n  "));
-    else if (!SECRET.test(k)) out.push(kv(k, v));
-  }
-  return out.join("\n    ");
-}
-// 따옴표 안 값(암호화된 화면 이동 값 등)은 길이만
-const code = s => String(s || "").replace(/\?[^'"\s)]*/g, "?<q>").replace(/(['"])(.*?)\1/g, (m, q, t) => /^[\w#.\-\s:=\[\]$/>,*()]*$/.test(t) && !/\d{3,}/.test(t) ? m : `${q}${shape(t)}${q}`)
-  .replace(/[A-Za-z0-9+/=_%-]{20,}/g, m => /\d/.test(m) && /[A-Za-z]/.test(m) ? `<len${m.length}>` : m).slice(0, 140);
+const DAY = 864e5;
+export const SPEC = {
+  refresh: 60 * DAY,          // 가져온 제원은 두 달마다 새로 (제원은 거의 안 바뀜)
+  missRetry: 7 * DAY,         // 현장 목록에서 못 찾은 번호는 일주일 뒤 다시
+  budget: 11 * 60e3,          // 한 번 실행에 쓰는 시간 (넘으면 다음 실행에서 이어서)
+  pauseUnit: 1500,            // 호기 하나 받고 쉬는 시간
+  pauseBuld: 1200,            // 건물 화면을 바꾸기 전 쉬는 시간
+};
+const digits = v => String(v ?? "").replace(/\D/g, "");
+export const normNo = v => digits(v).replace(/^0+/, "");
+const mgt = v => String(v ?? "").split(",").map(s => s.trim()).join(",");
 
-/* 확인용: 화면 구조만 찍는다 (PROBE_SPEC=1). no 는 팀 현장 번호 하나 */
-export async function probeSpec(page, opt) {
-  try { await probeSpec0(page, opt); } catch (e) { console.log("probe error:", String(e.message).replace(/\d{3,}/g, "###").slice(0, 200)); }
+/* 가져올 번호: 아직 없거나, 두 달 지났거나, 못 찾은 지 일주일 지난 것. 없는 것부터 */
+export function pendingNos(nos, items, now = Date.now()) {
+  const due = no => { const x = items[no]; return !x ? 0 : x.miss ? (now - (x.at || 0) > SPEC.missRetry ? 2 : -1) : now - (x.at || 0) > SPEC.refresh ? 1 : -1; };
+  return nos.map(no => [no, due(no)]).filter(([, d]) => d >= 0).sort((a, b) => a[1] - b[1]).map(([no]) => no);
 }
-async function probeSpec0(page, { mask, no, secrets = [] }) {
-  SECRETS = secrets.filter(Boolean);
-  const hide = s => { let t = String(s ?? ""); for (const x of SECRETS) if (x.length >= 3) t = t.split(x).join("<ID>"); return t.split("\n").map(l => mask(l)).join("\n"); };
-  const ctx = page.context();
-  const calls = [];
-  const onRes = async r => {
-    const t = r.request().resourceType(); if (t !== "xhr" && t !== "fetch" && t !== "document") return;
-    let info = "";
-    if (t !== "document") { try { info = resShape(await r.json()); } catch (_) { info = "(not json)"; } }
-    calls.push(`${t} ${r.request().method()} ${new URL(r.url()).pathname} ${r.status() === 200 ? "ok" : "status " + String(r.status()).split("").join(".")} req[${reqShape(r.request())}]\n    ${info}`);
-  };
-  ctx.on("response", onRes);
-  const pages = [];
-  ctx.on("page", p => { pages.push(p); calls.push(`NEW PAGE opened`); });
-  const flush = () => { if (calls.length) console.log("-- calls:\n  " + calls.splice(0).map(c => hide(c)).join("\n  ")); };
-  const settle = async (pg = page, ms = 2500) => { await pg.waitForLoadState("networkidle").catch(() => {}); await pg.waitForTimeout(ms); };
-  // 페이지 함수 소스 (공통 코드라 개인 정보 없음. 한글 문구·긴 값은 가림)
-  async function fnSrc(pg, names) {
-    const src = await pg.evaluate(ns => ns.map(n => [n, typeof window[n] === "function" ? window[n].toString() : "(none)"]), names);
-    for (const [n, t] of src) console.log(hide(`\n-- fn ${n}:\n` + t.replace(/(['"])((?:\\.|(?!\1).)*)\1/g, (m, q, x) => /^[\w#.\-\s:=\[\]$/>,*()]*$/.test(x) && !/\d{3,}/.test(x) ? m : `${q}${shape(x)}${q}`).replace(/[가-힣]+/g, w => WORDS.has(w) ? w : `<한${w.length}>`).slice(0, 2500)));
+export const teamNos = nos => [...new Set((nos || []).map(normNo).filter(n => n.length >= 5))];
+
+/* 같은 항목이 두 번 나오기도 한다(예: 승강로구획). 같은 값이면 하나만, 한쪽이 해당없음이면 값 있는 쪽만 */
+export function slimSpec(pairs) {
+  const NA = v => !v || /^(해당\s*없음|-+)$/.test(v);
+  const clean = s => String(s ?? "").replace(/\s+/g, " ").trim();
+  const seen = new Map(), out = [];
+  let na = 0;
+  for (const [k0, v0] of pairs) {
+    const k = clean(k0), v = clean(v0); if (!k) continue;
+    if (NA(v)) { if (!seen.has(k)) { seen.set(k, null); na++; } continue; }
+    if (seen.get(k) === v) continue;
+    if (seen.get(k) === null) na--;              // 앞에서 해당없음으로 센 같은 항목에 값이 있었다
+    seen.set(k, v); out.push(`${k}\t${v}`);
   }
-  async function tables(pg, label) {
-    const d = await pg.evaluate(() => {
-      const txt = e => (e.innerText || "").trim().replace(/\s+/g, " ");
-      return [...document.querySelectorAll("table")].map((t, ti) => {
-        const vis = !!(t.offsetWidth || t.offsetHeight);
-        const pairs = [];
-        t.querySelectorAll("tr").forEach(tr => { const c = [...tr.children]; for (let i = 0; i < c.length; i++) if (c[i].tagName === "TH" && c[i + 1]?.tagName === "TD") pairs.push([txt(c[i]).slice(0, 30), txt(c[i + 1]).slice(0, 80)]); });
-        const sel = [...t.querySelectorAll("select")].map(s => ({ n: s.name || s.id, ch: s.getAttribute("onchange") || "", len: s.options.length, o: [...s.options].slice(0, 4).map(o => o.text.trim()) }));
-        const thead = [...t.querySelectorAll("thead th")].map(txt);
-        const body = [...t.querySelectorAll("tbody tr")].slice(0, 2).map(tr => tr.outerHTML.replace(/>[^<]*</g, "><").replace(/\s(class|style|scope)="[^"]*"/g, "").slice(0, 400));
-        return { ti, id: t.id, cap: (t.querySelector("caption")?.innerText || "").trim().slice(0, 40), vis, rows: t.querySelectorAll("tbody tr").length, thead, pairs, sel, body };
-      });
-    });
-    console.log(`\n== ${label}: ${new URL(pg.url()).pathname}`);
-    for (const t of d) {
-      if (/엑셀|다운로드/.test(t.cap)) continue;
-      console.log(hide(`-- table ${t.ti} #${t.id} vis ${t.vis} rows ${t.rows} cap[${shape(t.cap)}] head[${t.thead.join(",")}]`));
-      for (const s of t.sel) console.log(hide(`   select ${s.n} (${s.len}) ch⟨${code(s.ch)}⟩: ${s.o.map(shape).join(" / ")}`));
-      for (const [k, v] of t.pairs) console.log(hide(`   ${k} = ${PRIVATE.test(k) ? "<가림>" : shape(v)}`));
-      for (const b of t.body) console.log(hide(`   row ${code(b).slice(0, 400)}`));
+  return { f: out, na: Math.max(0, na) };
+}
+
+/* 화면 표에서 항목·값 짝 읽기: 기본정보 표(승강기번호·모델 …)와 제원 표(정격전류·매다는장치 …) */
+const readTables = () => {
+  const txt = e => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
+  const pairsOf = t => { const out = []; t.querySelectorAll("tr").forEach(tr => { const c = [...tr.children]; for (let i = 0; i < c.length; i++) if (c[i].tagName === "TH" && c[i + 1] && c[i + 1].tagName === "TD") out.push([txt(c[i]), txt(c[i + 1])]); }); return out; };
+  const all = [...document.querySelectorAll("table")].map(pairsOf);
+  const basic = all.find(p => p.some(([k]) => /^승강기모델$|^검사유효일자$/.test(k))) || [];
+  const spec = all.filter(p => p.length >= 10 && p.some(([k]) => /정격전류|전동기용량|매다는장치/.test(k))).sort((a, b) => b.length - a.length)[0] || [];
+  return { no: (basic.find(([k]) => k === "승강기번호") || [])[1] || "", spec };
+};
+
+export async function fetchSpecs(page, { db, nos, log = console.log }) {
+  const ref = db.doc("cache/elvspec");
+  const doc = (await ref.get()).data() || {}, items = doc.items || {};
+  const want = teamNos(nos), wantSet = new Set(want);
+  const todo = pendingNos(want, items);
+  const stale = Object.keys(items).filter(k => !wantSet.has(k));                    // 팀 현장에서 빠진 번호는 지운다
+  const t0 = Date.now(), left = () => SPEC.budget - (Date.now() - t0);
+  const stat = { done: 0, miss: 0, err: 0, bld: 0 };
+  const put = {};                                                                    // 이번에 바뀐 것만 합쳐 쓴다
+  let exists = !!doc.at;
+  const save = async () => {
+    const keys = Object.keys(put);
+    if (!keys.length && !stale.length && exists) return;
+    if (!exists) { await ref.set({ at: admin.firestore.FieldValue.serverTimestamp(), items: { ...put } }); exists = true; stale.length = 0; }
+    else {
+      const args = [];
+      for (const k of keys) args.push(new admin.firestore.FieldPath("items", k), put[k]);
+      for (const k of stale.splice(0)) args.push(new admin.firestore.FieldPath("items", k), admin.firestore.FieldValue.delete());
+      await ref.update("at", admin.firestore.FieldValue.serverTimestamp(), ...args);
     }
-    flush();
+    for (const k of keys) delete put[k];
+  };
+  log(`spec: team ${want.length}, cached ${want.filter(n => items[n] && !items[n].miss).length}, to fetch ${todo.length}`);
+  if (!todo.length) { await save(); return { ...stat, left: 0, total: want.length, have: want.filter(n => items[n] && !items[n].miss).length, missAll: want.filter(n => items[n]?.miss).length }; }
+
+  // 그림·글꼴은 받지 않는다 (사이트 부담·시간 줄이기)
+  await page.route(/\.(png|jpe?g|gif|svg|webp|ico|woff2?|ttf|eot|mp4)(\?|$)/i, r => r.abort()).catch(() => {});
+  // 제원 응답(관리번호 → 받은 시각)을 기억해 두고, 표가 그 호기로 바뀌었는지 확인하는 데 쓴다
+  const got = new Map();
+  const onRes = async r => {
+    if (!/\/opensql\/opensql/.test(r.url())) return;
+    try {
+      const j = await r.json(), row = j?.ds_list?.[0]; if (!row || !("SPEC_ITEM_NAME" in row)) return;
+      const q = new URLSearchParams(r.request().postData() || "");
+      got.set(mgt(`${q.get("ds_cond.elvtr_mgt_no1")},${q.get("ds_cond.elvtr_mgt_no2")}`), Date.now());
+    } catch (_) {}
+  };
+  page.on("response", onRes);
+  const path = () => new URL(page.url()).pathname;
+  const loggedOut = () => /\/login\//i.test(path());
+
+  async function openList() {
+    const ok = await page.evaluate(() => {
+      const el = [...document.querySelectorAll("a")].find(e => /^유지관리\s*현장\s*관리$/.test((e.textContent || "").trim()) && /moveMenu/i.test((e.getAttribute("onclick") || "") + (e.getAttribute("href") || "")));
+      document.querySelectorAll("[data-elv-spec]").forEach(x => x.removeAttribute("data-elv-spec"));
+      if (el) el.setAttribute("data-elv-spec", "1"); return !!el;
+    }).catch(() => false);
+    if (!ok) throw new Error("유지관리 현장 관리 메뉴를 찾지 못함");
+    await Promise.all([page.waitForURL(/MendngrSptBldL\.do/, { timeout: 40000 }), page.evaluate(() => document.querySelector("[data-elv-spec]").click())]);
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForSelector("#elevatorNo", { state: "attached", timeout: 20000 });
+  }
+  // 번호로 건물을 찾아 건물 화면을 연다. 유지관리 현장 목록에 없으면 false
+  async function openBuilding(no) {
+    if (!/MendngrSptBldL\.do/.test(page.url())) await openList();
+    await page.fill("#elevatorNo", no.padStart(7, "0"));
+    const resp = page.waitForResponse(async r => {
+      if (!/\/comm\/wcc\/selectData\.do/.test(r.url())) return false;
+      const j = await r.json().catch(() => null);
+      return !!j?.resultMap && Array.isArray(j.resultMap.list) && ("totalCount" in j.resultMap || "paging" in j.resultMap);
+    }, { timeout: 30000 });
+    await page.evaluate(() => fn_search());
+    const list = (await (await resp).json()).resultMap.list || [];
+    const b = list.find(x => x.buldMgtNo1 && x.buldMgtNo2);
+    if (!b) return false;
+    await page.waitForTimeout(SPEC.pauseBuld);
+    await Promise.all([page.waitForURL(/AdmBuldR\.do/, { timeout: 40000 }), page.evaluate(([a, c]) => fnSelectBuldR(a, c), [String(b.buldMgtNo1), String(b.buldMgtNo2)])]);
+    await page.waitForFunction(() => (document.querySelector("#selectElvtr")?.options.length || 0) > 0, null, { timeout: 30000 });
+    stat.bld++;
+    return true;
+  }
+  // 지금 건물 화면의 호기 목록: 번호 → 관리번호("m1,m2")
+  const unitsHere = () => !/AdmBuldR\.do/.test(page.url()) ? Promise.resolve([]) : page.evaluate(() => {
+    const s = document.querySelector("#selectElvtr"); if (!s) return [];
+    return [...s.options].map(o => { const m = o.text.match(/\[(\d{4})-?(\d{3})\]/); return m ? [(m[1] + m[2]).replace(/^0+/, ""), o.value] : null; }).filter(Boolean);
+  }).catch(() => []);
+  // 호기 하나: 고르고(이미 그 호기면 그대로) 제원 표가 그 호기로 바뀔 때까지 기다려 읽는다
+  async function readUnit(no, val) {
+    const key = mgt(val), since = Date.now();
+    const sel = mgt(await page.evaluate(() => document.querySelector("#selectElvtr").value));
+    const switched = sel !== key;
+    if (switched) await page.selectOption("#selectElvtr", val);
+    for (let i = 0; i < 60; i++) {
+      await page.waitForTimeout(400);
+      if (!switched && i === 20 && !got.has(key)) await page.selectOption("#selectElvtr", val);   // 화면을 열 때 받은 것을 놓쳤으면 다시 고른다
+      if (!got.has(key) || (switched && got.get(key) < since)) continue;
+      const t = await page.evaluate(readTables);
+      if (normNo(t.no) === no && t.spec.length >= 10) { await page.waitForTimeout(300); return (await page.evaluate(readTables)).spec; }
+    }
+    throw new Error("제원 표가 바뀌지 않음");
   }
 
-  // 1) 메뉴 '유지관리 현장 관리'
-  const ok = await page.evaluate(() => {
-    const el = [...document.querySelectorAll("a")].find(e => /^유지관리\s*현장\s*관리$/.test((e.textContent || "").trim()) && /moveMenu/i.test(e.getAttribute("onclick") || e.getAttribute("href") || ""));
-    if (el) el.setAttribute("data-elv-spec", "1"); return !!el;
-  });
-  if (!ok) { console.log("menu link not found"); return; }
-  await Promise.all([page.waitForNavigation({ timeout: 30000 }).catch(() => {}), page.evaluate(() => document.querySelector("[data-elv-spec]").click())]);
-  await settle();
-  // 2) 승강기번호로 건물 검색
-  await page.fill("#elevatorNo", no).catch(e => console.log("fill", hide(e.message)));
-  await page.evaluate(() => fn_search());
-  await settle();
-  calls.length = 0;
-  // 모든 요청(그림·글꼴·스타일 제외)과 화면 오류도 본다
-  const reqs = [];
-  ctx.on("request", r => { const t = r.resourceType(); if (!/image|stylesheet|font|media/.test(t)) reqs.push(`${t} ${r.method()} ${new URL(r.url()).pathname}`); });
-  const errs = [];
-  page.on("pageerror", e => errs.push("pageerror " + String(e.message).slice(0, 150)));
-  page.on("console", m => { if (m.type() === "error" || m.type() === "warning") errs.push(`console.${m.type()} ${m.text().slice(0, 150)}`); });
-  // 3) 건물 열기 (AdmBuldR.do)
-  const t0 = Date.now();
-  const has = await page.evaluate(() => { const a = document.querySelector("#buld_tblList tbody tr a[onclick*=fnSelectBuldR]"); a?.setAttribute("data-elv-b", "1"); return !!a; });
-  console.log("building link:", has);
-  await Promise.all([page.waitForURL(/AdmBuldR\.do/, { timeout: 30000 }).catch(e => console.log("waitForURL", hide(e.message).slice(0, 80))), page.evaluate(() => document.querySelector("[data-elv-b]")?.click())]);
-  await page.waitForLoadState("domcontentloaded").catch(() => {});
-  console.log("building page:", new URL(page.url()).pathname, Date.now() - t0, "ms");
-  let n = 0;
-  for (let i = 0; i < 40; i++) { n = await page.evaluate(() => document.querySelector("#selectElvtr")?.options.length || 0).catch(() => 0); if (n) break; await page.waitForTimeout(500); }
-  console.log("selectElvtr options:", n, "after", Date.now() - t0, "ms");
-  await settle(page, 2000);
-  console.log(hide("-- requests:\n  " + reqs.splice(0).join("\n  ")));
-  console.log(hide("-- errors:\n  " + errs.splice(0).map(shape).join("\n  ")));
-  flush();
-  const names = await page.evaluate(() => ([...document.scripts].map(s => s.textContent).join("\n").match(/function\s+\w+/g) || []).map(x => x.replace("function ", "")));
-  console.log("-- fns:", names.join(" "));
-  await fnSrc(page, names.filter(x => /^(change|fn_?init|fnInit|fn_?search|fnSearch|fnSelect|fnElvtr|fnBuld|fnSet|fnGet|fn_?select|fn_?detail|fnDetail|setData|bind)/i.test(x)).slice(0, 12));
-  // 문서가 열릴 때 도는 코드
-  const ready = await page.evaluate(() => { const t = [...document.scripts].map(s => s.textContent).join("\n"); const i = t.search(/\$\(\s*(document\s*\)\s*\.ready|function\s*\()/); return i < 0 ? "" : t.slice(i, i + 3000); });
-  console.log(hide("-- ready:\n" + ready.replace(/(['"])((?:\\.|(?!\1).)*)\1/g, (m, q, x) => /^[\w#.\-\s:=\[\]$/>,*()]*$/.test(x) && !/\d{3,}/.test(x) ? m : `${q}${shape(x)}${q}`).replace(/[가-힣]+/g, w => WORDS.has(w) ? w : `<한${w.length}>`)));
-  await tables(page, "building page");
-  // 4) 다른 호기 고르기
-  if (n > 1) {
-    const before = page.url(), cur = await page.evaluate(() => document.querySelector("#selectElvtr").selectedIndex);
-    await Promise.all([page.waitForNavigation({ timeout: 12000 }).catch(() => {}), page.selectOption("#selectElvtr", { index: cur === 0 ? 1 : 0 })]);
-    await settle(page, 3000);
-    console.log("switch navigated:", page.url() !== before);
-    console.log(hide("-- requests:\n  " + reqs.splice(0).join("\n  ")));
-    console.log(hide("-- errors:\n  " + errs.splice(0).map(shape).join("\n  ")));
-    await tables(page, "after unit switch");
+  let errRun = 0;
+  const queue = [...todo], doneSet = new Set(), missSet = new Set(want.filter(n => items[n]?.miss));
+  while (queue.length && left() > 30e3) {
+    const no = queue[0];
+    try {
+      if (loggedOut()) throw Object.assign(new Error("로그인이 풀림"), { stop: true });
+      let here = new Map(await unitsHere());
+      if (!here.has(no)) {
+        const found = await openBuilding(no);
+        here = new Map(found ? await unitsHere() : []);
+        if (!here.has(no)) { put[no] = { at: Date.now(), miss: 1 }; stat.miss++; missSet.add(no); queue.shift(); errRun = 0; continue; }
+      }
+      // 이 건물에서 가져올 호기를 모두 (지금 번호 먼저)
+      for (const n of [no, ...queue.filter(x => x !== no && here.has(x))]) {
+        if (left() < 15e3) break;
+        const pairs = await readUnit(n, here.get(n));
+        put[n] = { at: Date.now(), ...slimSpec(pairs) }; stat.done++; doneSet.add(n); missSet.delete(n);
+        queue.splice(queue.indexOf(n), 1);
+        await page.waitForTimeout(SPEC.pauseUnit);
+      }
+      errRun = 0;
+      if (Object.keys(put).length >= 20) await save();                               // 중간중간 저장 (도중에 멈춰도 받은 건 남게)
+    } catch (e) {
+      stat.err++; errRun++;
+      log("spec error: " + String(e.message || e).split("\n")[0].replace(/\d{3,}/g, "###").slice(0, 90));
+      if (e.stop || errRun >= 3) break;                                               // 연달아 실패하면 이번엔 그만 (다음 실행에서)
+      queue.push(queue.shift());                                                     // 이 번호는 뒤로 미루고
+      await page.waitForTimeout(3000);
+      await openList().catch(() => {});
+    }
   }
-  ctx.off("response", onRes);
+  page.off("response", onRes);
+  await save();
+  const have = want.filter(n => doneSet.has(n) || (items[n] && !items[n].miss)).length;
+  const res = { ...stat, left: queue.length, total: want.length, have, missAll: missSet.size, sec: Math.round((Date.now() - t0) / 1000) };
+  log(`spec: done ${res.done}, not found ${res.miss}, errors ${res.err}, buildings ${res.bld}, left ${res.left}, ${res.sec}s`);
+  return res;
 }
