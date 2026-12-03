@@ -9,6 +9,12 @@ const db = admin.firestore();
 const cfg = (await db.doc("settings/app").get()).data() || {};
 const KEY = cfg.key, NOS = [...new Set((cfg.nos || []).map(String))];
 if (!KEY || !NOS.length) { console.log("settings/app 에 인증키나 현장 목록이 없습니다"); process.exit(0); }
+// GitHub 예약 실행(몇 시간씩 늦게 오기도 함)과 밖에서 깨운 실행이 겹치면 포털 하루 한도(API별 10,000건)를 넘을 수 있어
+// 90분 안에 이미 돌았으면 건너뛴다. 코드를 올리거나 손으로 돌린 실행(FORCE_SITES)은 그대로 돈다.
+if (!process.env.FORCE_SITES) {
+  const lastAt = (await db.doc("cache/recptn").get()).get("at")?.toMillis?.() || 0;
+  if (Date.now() - lastAt < 90 * 60e3) { console.log("90분 안에 이미 미리 조회해서 건너뜁니다"); process.exit(0); }
+}
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // 공용 속도 제한기: 모든 요청이 한 줄로 서서 초당 RATE건까지만 나간다(앱과 같은 인증키를 쓰므로 앱보다 낮게).

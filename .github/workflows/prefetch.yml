@@ -9,6 +9,11 @@ on:
     - cron: "17 23,1,3,5,7,9,11 * * *"  # 08~20시 KST, 2시간마다
     - cron: "17 15 28-31 * *"     # 매달 1일 00:17 KST: 새 달 점검 기록을 바로 만들어 둠 (한국 날짜가 1일이 아니면 건너뜀)
   workflow_dispatch:
+    inputs:
+      auto:
+        description: "밖(구글 앱스 스크립트)에서 예약 대신 깨운 실행이면 true: 예약 실행처럼 승강기 정보는 새벽에만"
+        type: boolean
+        default: false
   push:                           # 이 기능을 바꾸면 바로 한 번 실행 (승강기 정보 포함)
     branches: [main]
     paths: [scripts/prefetch.mjs, .github/workflows/prefetch.yml]
@@ -40,5 +45,5 @@ jobs:
         if: steps.gate.outputs.go == '1'
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          FORCE_SITES: ${{ github.event_name != 'schedule' && '1' || '' }}
+          FORCE_SITES: ${{ github.event_name != 'schedule' && !inputs.auto && '1' || '' }}
         run: node scripts/prefetch.mjs
