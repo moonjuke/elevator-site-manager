@@ -8,7 +8,7 @@
 import admin from "firebase-admin";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { fetchSpecs, pendingNos, teamNos } from "./elv-spec.mjs";
+import { fetchSpecs, pendingNos, teamNos, readSpecItems } from "./elv-spec.mjs";
 
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
 const db = admin.firestore();
@@ -54,7 +54,7 @@ if (process.env.GATE) {
   const kstH = (new Date().getUTCHours() + 9) % 24, last = st.scrapeAt?.toMillis?.() || 0;
   const due = kstH >= 6 && kstH <= 21 && Date.now() - last > EVERY_H * 3600e3 - 10 * 60e3;
   // 팀 현장 제원(유지관리 현장 관리 화면): 아직 못 가져온 호기가 있으면 낮에 2시간마다 이어서
-  const specItems = (await db.doc("cache/elvspec").get()).data()?.items || {};
+  const { items: specItems } = await readSpecItems(db);
   const specTodo = pendingNos(teamNos(appCfg.nos), specItems).length;
   const specDue = specTodo > 0 && kstH >= 6 && kstH <= 21 && Date.now() - (st.specAt?.toMillis?.() || 0) > 2 * 3600e3 - 10 * 60e3;
   console.log("spec to fetch:", specTodo);

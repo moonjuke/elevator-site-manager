@@ -9,7 +9,7 @@
    - 조건부합격·불합격 내용(누를 때만): 승강기안전검사이력 getInspectsafeList(번호 + 자료생성일 7일 창)로 부적합내역조회코드를 찾고
      getInspectFailList로 검사 항목·부적합 내역·검사자 의견. 보완 기한·다음 검사는 검사이력에서
    - 상세 제원(로프·레일·전동기·전압 등): 정보센터 로그인 화면 '유지관리 현장 관리'의 제원 표를 GitHub Actions가 팀 현장만 가져와 둔 것
-     (scripts/elv-spec.mjs → Firestore cache/elvspec, 팀 공용·두 달마다 새로). 공공데이터 API에는 없는 항목들이다
+     (scripts/elv-spec.mjs → Firestore cache/elvspec0~9, 팀 공용·두 달마다 새로). 공공데이터 API에는 없는 항목들이다
    요청은 모두 앱 공용 속도 제한기(callApi → apiSlot)를 지난다. 한 번 받은 정보는 이 기기에 보관해 다시 묻지 않는다
    (승강기·검사·관리자 6시간, 이번 달 점검 2시간, 지난 달 점검 7일, 최근 본 15대까지). '새로 조회'를 누르면 다시 묻는다.
    index.html 본문 스크립트의 전역(state, Data, callApi, loadCfg, esc, ymdStr, openMemo …)을 쓴다. 그 스크립트(와 qr.js) 다음에 불러야 한다. */

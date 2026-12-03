@@ -1,5 +1,6 @@
 // 정보센터(로그인 화면) 업체관리 > 유지관리업체관리 > 유지관리 현장 관리 에서 팀 현장 승강기의 '승강기 제원' 표를 가져온다.
-// elv-schedule.mjs 가 로그인한 같은 브라우저 화면(page)을 넘겨받아 쓴다. 결과는 Firestore cache/elvspec
+// elv-schedule.mjs 가 로그인한 같은 브라우저 화면(page)을 넘겨받아 쓴다. 결과는 Firestore cache/elvspec0 ~ cache/elvspec9
+//   (팀 현장이 600대가 넘어 문서 하나(1MB 한도)에 다 안 들어가므로 승강기번호 끝자리로 열 개로 나눈다)
 //   items.{승강기번호} = { at: 가져온 시각(ms), f: ["항목\t값", …](해당없음 뺌), na: 해당없음 항목 수 }  또는  { at, miss: 1 }(현장 목록에서 못 찾음)
 // 화면 흐름 (2026-12-03 확인):
 //   메뉴 링크(gfn_moveMenu) → /mng/cmp/rep/MendngrSptBldL.do → #elevatorNo 에 번호 넣고 fn_search() → /comm/wcc/selectData.do 응답 resultMap.list[].buldMgtNo1·2
@@ -54,27 +55,38 @@ const readTables = () => {
   return { no: (basic.find(([k]) => k === "승강기번호") || [])[1] || "", spec };
 };
 
+export const SHARDS = 10, shardOf = no => `cache/elvspec${Number(String(no).slice(-1)) % SHARDS}`;
+/* 열 개 문서를 합쳐 읽기 → {items, exists: Set(문서 경로)} */
+export async function readSpecItems(db) {
+  const docs = await Promise.all(Array.from({ length: SHARDS }, (_, i) => db.doc(`cache/elvspec${i}`).get()));
+  const items = {}, exists = new Set();
+  docs.forEach((d, i) => { const x = d.data(); if (x) { exists.add(`cache/elvspec${i}`); Object.assign(items, x.items || {}); } });
+  return { items, exists };
+}
+
 export async function fetchSpecs(page, { db, nos, log = console.log }) {
-  const ref = db.doc("cache/elvspec");
-  const doc = (await ref.get()).data() || {}, items = doc.items || {};
+  const { items, exists } = await readSpecItems(db);
   const want = teamNos(nos), wantSet = new Set(want);
   const todo = pendingNos(want, items);
   const stale = Object.keys(items).filter(k => !wantSet.has(k));                    // 팀 현장에서 빠진 번호는 지운다
   const t0 = Date.now(), left = () => SPEC.budget - (Date.now() - t0);
   const stat = { done: 0, miss: 0, err: 0, bld: 0 };
   const put = {};                                                                    // 이번에 바뀐 것만 합쳐 쓴다
-  let exists = !!doc.at;
   const save = async () => {
-    const keys = Object.keys(put);
-    if (!keys.length && !stale.length && exists) return;
-    if (!exists) { await ref.set({ at: admin.firestore.FieldValue.serverTimestamp(), items: { ...put } }); exists = true; stale.length = 0; }
-    else {
-      const args = [];
-      for (const k of keys) args.push(new admin.firestore.FieldPath("items", k), put[k]);
-      for (const k of stale.splice(0)) args.push(new admin.firestore.FieldPath("items", k), admin.firestore.FieldValue.delete());
-      await ref.update("at", admin.firestore.FieldValue.serverTimestamp(), ...args);
+    const by = {};
+    for (const k of Object.keys(put)) (by[shardOf(k)] ||= []).push([k, put[k]]);
+    for (const k of stale.splice(0)) (by[shardOf(k)] ||= []).push([k, admin.firestore.FieldValue.delete()]);
+    for (const [path, list] of Object.entries(by)) {
+      const ref = db.doc(path);
+      if (!exists.has(path)) {
+        await ref.set({ at: admin.firestore.FieldValue.serverTimestamp(), items: Object.fromEntries(list.filter(([, v]) => !(v instanceof admin.firestore.FieldValue))) });
+        exists.add(path);
+      } else {
+        const args = list.flatMap(([k, v]) => [new admin.firestore.FieldPath("items", k), v]);
+        await ref.update("at", admin.firestore.FieldValue.serverTimestamp(), ...args);
+      }
     }
-    for (const k of keys) delete put[k];
+    for (const k of Object.keys(put)) delete put[k];
   };
   log(`spec: team ${want.length}, cached ${want.filter(n => items[n] && !items[n].miss).length}, to fetch ${todo.length}`);
   if (!todo.length) { await save(); return { ...stat, left: 0, total: want.length, have: want.filter(n => items[n] && !items[n].miss).length, missAll: want.filter(n => items[n]?.miss).length }; }
@@ -82,14 +94,10 @@ export async function fetchSpecs(page, { db, nos, log = console.log }) {
   // 그림·글꼴은 받지 않는다 (사이트 부담·시간 줄이기)
   await page.route(/\.(png|jpe?g|gif|svg|webp|ico|woff2?|ttf|eot|mp4)(\?|$)/i, r => r.abort()).catch(() => {});
   // 제원 응답(관리번호 → 받은 시각)을 기억해 두고, 표가 그 호기로 바뀌었는지 확인하는 데 쓴다
-  const got = new Map();
+  let specAt = 0, bldAt = 0, debugged = false;                                       // 마지막 제원 응답 시각, 건물 화면을 연 시각
   const onRes = async r => {
     if (!/\/opensql\/opensql/.test(r.url())) return;
-    try {
-      const j = await r.json(), row = j?.ds_list?.[0]; if (!row || !("SPEC_ITEM_NAME" in row)) return;
-      const q = new URLSearchParams(r.request().postData() || "");
-      got.set(mgt(`${q.get("ds_cond.elvtr_mgt_no1")},${q.get("ds_cond.elvtr_mgt_no2")}`), Date.now());
-    } catch (_) {}
+    try { const j = await r.json(), row = j?.ds_list?.[0]; if (row && "SPEC_ITEM_NAME" in row) specAt = Date.now(); } catch (_) {}
   };
   page.on("response", onRes);
   const path = () => new URL(page.url()).pathname;
@@ -120,6 +128,7 @@ export async function fetchSpecs(page, { db, nos, log = console.log }) {
     const b = list.find(x => x.buldMgtNo1 && x.buldMgtNo2);
     if (!b) return false;
     await page.waitForTimeout(SPEC.pauseBuld);
+    bldAt = Date.now();
     await Promise.all([page.waitForURL(/AdmBuldR\.do/, { timeout: 40000 }), page.evaluate(([a, c]) => fnSelectBuldR(a, c), [String(b.buldMgtNo1), String(b.buldMgtNo2)])]);
     await page.waitForFunction(() => (document.querySelector("#selectElvtr")?.options.length || 0) > 0, null, { timeout: 30000 });
     stat.bld++;
@@ -134,14 +143,18 @@ export async function fetchSpecs(page, { db, nos, log = console.log }) {
   async function readUnit(no, val) {
     const key = mgt(val), since = Date.now();
     const sel = mgt(await page.evaluate(() => document.querySelector("#selectElvtr").value));
-    const switched = sel !== key;
+    let switched = sel !== key, from = switched ? since : bldAt, t = null;
     if (switched) await page.selectOption("#selectElvtr", val);
     for (let i = 0; i < 60; i++) {
       await page.waitForTimeout(400);
-      if (!switched && i === 20 && !got.has(key)) await page.selectOption("#selectElvtr", val);   // 화면을 열 때 받은 것을 놓쳤으면 다시 고른다
-      if (!got.has(key) || (switched && got.get(key) < since)) continue;
-      const t = await page.evaluate(readTables);
-      if (normNo(t.no) === no && t.spec.length >= 10) { await page.waitForTimeout(300); return (await page.evaluate(readTables)).spec; }
+      if (!switched && i === 20 && specAt < from) { from = Date.now(); switched = true; await page.selectOption("#selectElvtr", val); }   // 화면을 열 때 받은 것을 놓쳤으면 다시 고른다
+      if (specAt < from) continue;
+      t = await page.evaluate(readTables);
+      if (normNo(t.no) === no && t.spec.length >= 10) { await page.waitForTimeout(400); return (await page.evaluate(readTables)).spec; }
+    }
+    if (!debugged) {                                                                   // 한 번만: 무엇이 안 맞았는지 모양만 (숫자는 9)
+      debugged = true; const sh = v => String(v ?? "").replace(/\d/g, "9").slice(0, 30);
+      log(`spec debug: sel ${sh(sel)} val ${sh(val)} switched ${switched} specSeen ${specAt >= from} tableNo ${sh(t?.no)} match ${normNo(t?.no) === no} pairs ${t?.spec.length ?? "-"}`);
     }
     throw new Error("제원 표가 바뀌지 않음");
   }

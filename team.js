@@ -129,10 +129,13 @@
     const d = await db.doc("cache/elvschedule").get(), x = d.exists ? d.data() : {};
     return { at: x.at?.toMillis?.() || 0, from: x.from || "", to: x.to || "", counts: x.counts || {}, items: x.items || [] };
   };
-  // GitHub Actions가 정보센터(로그인 화면) '유지관리 현장 관리'에서 가져온 팀 현장 승강기 기본사항(제원) (cache/elvspec)
+  // GitHub Actions가 정보센터(로그인 화면) '유지관리 현장 관리'에서 가져온 팀 현장 승강기 제원
+  // (cache/elvspec0~9: 팀 현장이 많아 승강기번호 끝자리로 열 문서에 나눠 둠)
   T.readElvSpec = async () => {
-    const d = await db.doc("cache/elvspec").get(), x = d.exists ? d.data() : {};
-    return { at: x.at?.toMillis?.() || 0, items: x.items || {} };
+    const ds = await Promise.all(Array.from({ length: 10 }, (_, i) => db.doc("cache/elvspec" + i).get()));
+    const items = {}; let at = 0;
+    ds.forEach(d => { if (!d.exists) return; const x = d.data(); Object.assign(items, x.items || {}); at = Math.max(at, x.at?.toMillis?.() || 0); });
+    return { at, items };
   };
   T.clearElvLogin = () => db.doc("settings/app").update({ elvLogin: firebase.firestore.FieldValue.delete() });
 
