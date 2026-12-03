@@ -129,6 +129,11 @@
     const d = await db.doc("cache/elvschedule").get(), x = d.exists ? d.data() : {};
     return { at: x.at?.toMillis?.() || 0, from: x.from || "", to: x.to || "", counts: x.counts || {}, items: x.items || [] };
   };
+  // GitHub Actions가 정보센터(로그인 화면) '유지관리 현장 관리'에서 가져온 팀 현장 승강기 기본사항(제원) (cache/elvspec)
+  T.readElvSpec = async () => {
+    const d = await db.doc("cache/elvspec").get(), x = d.exists ? d.data() : {};
+    return { at: x.at?.toMillis?.() || 0, items: x.items || {} };
+  };
   T.clearElvLogin = () => db.doc("settings/app").update({ elvLogin: firebase.firestore.FieldValue.delete() });
 
   // 매일 새벽·낮에 GitHub Actions가 미리 조회해 둔 기록 (cache/{yyyymm}, cache/sites)

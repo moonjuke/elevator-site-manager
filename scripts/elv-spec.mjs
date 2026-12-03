@@ -78,10 +78,10 @@ export async function probeSpec(page, { mask, no }) {
     console.log(`\n== ${label}: ${path()} | ${hide(d.title)}`);
     log("-- h:", d.h.join(" | "));
     log("-- forms:", d.forms.join(" | "));
-    for (const s of d.selects) console.log(hide(`-- select ${s.n} (${s.len}, sel ${s.sel}) onchange{${code(s.ch)}}: ${s.o.map(([v, t]) => `${shape(v)}=${shape(t)}`).join(" / ")}`));
+    for (const s of d.selects) console.log(hide(`-- select ${s.n} (${s.len}, sel ${s.sel}) onchange⟨${code(s.ch)}⟩: ${s.o.map(([v, t]) => `${shape(v)}=${shape(t)}`).join(" / ")}`));
     log("-- inputs:", d.inputs.join(" | "));
     log("-- hidden:", d.hidden.join(" "));
-    console.log(hide("-- buttons: " + d.buttons.map(([t, c]) => `${shape(t)}{${code(c)}}`).join(" | ")));
+    console.log(hide("-- buttons: " + d.buttons.map(([t, c]) => `${shape(t)}⟨${code(c)}⟩`).join(" | ")));
     log("-- tables:", d.tables.join(" | "));
     console.log("-- pairs:\n  " + d.pairs.map(([ti, k, v]) => hide(`${ti} ${k} = ${PRIVATE.test(k) ? "<가림>" : shape(v)}`)).join("\n  "));
     log("-- fns:", d.fns.join(" "));
@@ -93,8 +93,9 @@ export async function probeSpec(page, { mask, no }) {
     const els = [...document.querySelectorAll("a,button,li,span")];
     const c = e => (e.getAttribute("href") || "") + " " + (e.getAttribute("onclick") || "");
     const byCode = els.filter(e => /AdmBu/i.test(c(e)));
-    const byText = els.filter(e => /^유지관리\s*현장\s*관리$/.test((e.innerText || "").trim()));
-    const el = byCode[0] || byText[0]; if (el) el.setAttribute("data-elv-spec", "1");
+    const byText = els.filter(e => /^유지관리\s*현장\s*관리$/.test((e.textContent || "").trim()));
+    const el = byCode[0] || byText.find(e => e.tagName === "A" && /moveMenu/i.test(c(e))) || byText.find(e => e.tagName === "A") || byText[0];
+    if (el) el.setAttribute("data-elv-spec", "1");
     return { byCode: byCode.map(e => `${e.tagName}:${(e.innerText || "").trim().slice(0, 20)}:${c(e)}`).slice(0, 5), byText: byText.map(e => `${e.tagName}:${c(e)}`).slice(0, 5), ok: !!el };
   });
   console.log(hide("-- menu byCode: " + found.byCode.map(code).join(" || ")));
@@ -115,7 +116,7 @@ export async function probeSpec(page, { mask, no }) {
     if (btn) btn.setAttribute("data-elv-search", "1");
     return { inp: inp ? `${inp.name || inp.id}` : "", btn: btn ? (btn.getAttribute("onclick") || btn.tagName) : "" };
   });
-  console.log(hide(`-- search plan: input ${plan.inp} | button {${code(plan.btn)}}`));
+  console.log(hide(`-- search plan: input ${plan.inp} | button ⟨${code(plan.btn)}⟩`));
   if (!plan.inp || !plan.btn) { page.off("response", onRes); return; }
   // 시/도 '전체' 고르기 (첫 select 가 시/도라고 보고, 값이 빈 옵션이 있으면)
   await page.evaluate(() => {
@@ -138,7 +139,7 @@ export async function probeSpec(page, { mask, no }) {
       const a = tr.querySelector("a,[onclick]") || tr; a.setAttribute("data-elv-row", "1");
       return { n: trs.length, cells: tr.children.length, tag: a.tagName, click: a.getAttribute("onclick") || a.getAttribute("href") || "", empty: /없습니다/.test(tr.innerText) };
     });
-    console.log(hide(`-- result rows ${rows.n} cells ${rows.cells} empty ${rows.empty} click ${rows.tag}{${code(rows.click)}}`));
+    console.log(hide(`-- result rows ${rows.n} cells ${rows.cells} empty ${rows.empty} click ${rows.tag}⟨${code(rows.click)}⟩`));
     if (rows.n && !rows.empty) break;
   }
   // 3) 첫 결과 열기 → 건물·승강기 기본사항
