@@ -8,6 +8,8 @@
    - 자체점검 getSelfCheckList: 고른 달의 점검 항목별 결과(처음엔 보고 있는 달). 달 버튼의 완료 표시는 기기에 이미 있는 기록으로
    - 조건부합격·불합격 내용(누를 때만): 승강기안전검사이력 getInspectsafeList(번호 + 자료생성일 7일 창)로 부적합내역조회코드를 찾고
      getInspectFailList로 검사 항목·부적합 내역·검사자 의견. 보완 기한·다음 검사는 검사이력에서
+   - 상세 제원(로프·레일·전동기·전압 등): 정보센터 로그인 화면 '유지관리 현장 관리'의 제원 표를 GitHub Actions가 팀 현장만 가져와 둔 것
+     (scripts/elv-spec.mjs → Firestore cache/elvspec0~9, 팀 공용·두 달마다 새로). 공공데이터 API에는 없는 항목들이다
    요청은 모두 앱 공용 속도 제한기(callApi → apiSlot)를 지난다. 한 번 받은 정보는 이 기기에 보관해 다시 묻지 않는다
    (승강기·검사·관리자 6시간, 이번 달 점검 2시간, 지난 달 점검 7일, 최근 본 15대까지). '새로 조회'를 누르면 다시 묻는다.
    index.html 본문 스크립트의 전역(state, Data, callApi, loadCfg, esc, ymdStr, openMemo …)을 쓴다. 그 스크립트(와 qr.js) 다음에 불러야 한다. */
@@ -60,6 +62,21 @@
     try { localStorage.setItem(KEY, JSON.stringify(all)); }
     catch(_){ try { localStorage.setItem(KEY, JSON.stringify({[no]: all[no]})); } catch(__){} }                       // 저장 공간이 모자라면 이것만
   }
+
+  /* ---------- 정보센터 로그인 제원 (팀 공용, cache/elvspec) ----------
+     문서 하나에 팀 현장 전부가 들어 있어 한 번 읽어 30분 동안 쓴다. '새로 조회'를 누르면 다시 읽는다 */
+  let LSPEC = {at: 0, read: 0, items: {}}, lspecFly = null;
+  const normNo = v => String(v ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  function loadLSpec(force){
+    if (!window.Team?.user || !Team.readElvSpec) return;
+    if (lspecFly || (!force && Date.now() - LSPEC.read < 30*60e3)) return;
+    lspecFly = Team.readElvSpec()
+      .then(x=>{ LSPEC = {at: x.at, items: x.items || {}, read: Date.now()}; })
+      .catch(()=>{ LSPEC = {...LSPEC, read: Date.now(), err: true}; })
+      .finally(()=>{ lspecFly = null; if (cur) paint(); });
+  }
+  const lspecOf = no => LSPEC.items[normNo(no)] || null;
+  const lspecMap = no => { const x = lspecOf(no); return new Map((x?.f || []).map(t=>String(t).split("\t")).filter(([k, v])=>k && v)); };
 
   /* ---------- 조회 ---------- */
   const live = ()=>{ const c = loadCfg(); return Data === ApiSource && !!(c.key || c.proxy); };
@@ -304,9 +321,10 @@
     const s = teamSiteOf(cur.no) || cur.site || {};
     if (!x?.rows && !d.p.units?.rows && !xs?.rows){
       const st = partState(x, "정보센터에 이 승강기 정보가 없습니다.");
-      return `<section class="dt-sec">${secH("승강기 제원", x)}${s.kind ? kv([["종류", esc(s.kind)]]) : ""}${st}</section>`;
+      return `<section class="dt-sec">${secH("승강기 제원", x)}${s.kind ? kv([["종류", esc(s.kind)]]) : ""}${st}${lspecBlock(true)}</section>`;
     }
     const pause = has(v.pauseAblDe) && ymdStr(v.pauseAblDe) ? day(v.pauseAblDe) : "";
+    const L = lspecMap(cur.no), mm = k => (L.get(k) || "").replace(/\s*mm$/i, "");     // 정보센터 로그인 제원 (값에 단위가 붙어 옴)
     const n = (t, u2)=> t ? unit(t, u2) : "";
     const rows = [
       ["승강기 구분", esc(first(v.elvtrDivNm, u.elvtrDivNm, sp.elvtrDiv))],
@@ -315,15 +333,15 @@
       ["승강기 종류", esc(first(v.elvtrKindNm, u.elvtrKindNm, sp.elvtrKindNm))],
       ["모델명", esc(first(v.elvtrModel, sp.elvtrModel))],
       ["제조 업체", withTel(first(v.manufacturerName, sp.mnfcturCpnyNm), v.manufacturerTelno)],
-      ["정격 속도", esc(first(v.ratedSpeed))],
-      ["최대 정원", n(first(v.ratedCap, u.ratedCap, sp.ratedCap), "명")],
-      ["적재 하중", n(first(v.liveLoad, u.liveLoad, sp.liveLoad), "kg")],
+      ["정격 속도", esc(first(L.get("정격속도"), v.ratedSpeed))],
+      ["최대 정원", n(first(v.ratedCap, u.ratedCap, sp.ratedCap), "명") || esc(L.get("최대정원") || "")],
+      ["적재 하중", n(first(v.liveLoad, u.liveLoad, sp.liveLoad), "kg") || esc(L.get("적재하중") || "")],
       ["운행 구간", esc(first(v.shuttleSection, u.shuttleSection, sp.shuttleSection))],
       ["운행 층수", n(first(v.shuttleFloorCnt, u.shuttleFloorCnt, sp.shuttleFloorCnt), "개 층")],
       ["지상 운행층", n(first(v.divGroundFloorCnt, sp.drvGroundFloorCnt), "개 층")],
       ["지하 운행층", n(first(v.divUndgrndFloorCnt, sp.drvUndgrndFloorCnt), "개 층")],
-      ["카 치수", size(first(sp.carWidth), first(sp.carInLength), "폭", "안길이")],
-      ["카 출입구", size(first(sp.doorWidth), first(sp.doorHeight), "폭", "높이")],
+      ["카 치수", size(first(sp.carWidth, mm("카치수(폭)")), first(sp.carInLength, mm("카치수(안길이)")), "폭", "안길이")],
+      ["카 출입구", size(first(sp.doorWidth, mm("카출입구치수(폭)")), first(sp.doorHeight, mm("카출입구치수(높이)")), "폭", "높이")],
       ["기계실", has(v.mrYn) ? yn(v.mrYn, "있음", "없음 (MRL)") : ""],
       ["설치 장소", esc(first(v.installationPlace, u.installationPlace, sp.installationPlace))],
       ["승강기 상태", esc(first(v.elvtrStts, u.elvtrSttsNm, sp.elvtrSttsNm))],
@@ -332,7 +350,7 @@
       ["운행 재개일", day(first(v.elvtrResmptDe))],
       ["휴·폐지", [pause, esc(val(v.pauseAbleResn))].filter(Boolean).join(" · ")],
     ].map(([k, t])=>[k, t || dash]);
-    const noSpec = xs?.noreg ? msg(`카 치수·출입구 치수는 공공데이터포털 <a href="${SPEC_PAGE}" target="_blank" rel="noopener">건물별승강기제원정보</a> 활용신청이 승인되면 함께 보입니다.`, "small")
+    const noSpec = L.size && !xs?.rows?.length ? "" : xs?.noreg ? msg(`카 치수·출입구 치수는 공공데이터포털 <a href="${SPEC_PAGE}" target="_blank" rel="noopener">건물별승강기제원정보</a> 활용신청이 승인되면 함께 보입니다.`, "small")
       : xs?.err && !xs.rows ? msg("카 치수: " + esc(xs.err), "err small") : "";
     // 설명서에 없는 칸이 오면 그것도 빠짐없이
     const known = new Set([...VIEW_KNOWN, "elevatorNo", "elvtrUniqueNo", "elvtrAsignNo", "buldNm", "address", "address1", "address2", "sido", "sigungu", "areaNm", "sigunguNm", "buldMgtNo1", "buldMgtNo2",
@@ -349,7 +367,31 @@
       ...extra.map(([k, t])=>[esc(k), esc(val(t))]),
     ]);
     const ld = x?.loading ? x : d.p.units?.loading ? d.p.units : xs?.loading ? xs : (x?.err && x.rows ? x : null);
-    return `<section class="dt-sec">${secH("승강기 제원", ld)}${kv(rows)}${noSpec}${codes ? `<details class="dt-more"><summary>관리 번호 · 코드</summary>${codes}</details>` : ""}</section>`;
+    return `<section class="dt-sec">${secH("승강기 제원", ld)}${kv(rows)}${noSpec}${lspecBlock()}${codes ? `<details class="dt-more"><summary>관리 번호 · 코드</summary>${codes}</details>` : ""}</section>`;
+  }
+  /* 정보센터 상세 제원: 위 '승강기 제원'에 이미 쓴 항목은 빼고, 비슷한 것끼리 묶어서 */
+  const LS_USED = new Set(["정격속도", "최대정원", "적재하중", "카치수(폭)", "카치수(안길이)", "카출입구치수(폭)", "카출입구치수(높이)"]);
+  const LS_GROUPS = [
+    ["성능 · 전원", /하중|정원|속도|전동기|정격|전원|주파수|운행층수|운행거리/],
+    ["치수 · 완충", /치수|면적|런바이|완충|행정|무게|오버밸런스|전류차/],
+    ["로프 · 레일", /로프|매다는|현수|레일|체인|보상/],
+    ["구동 · 문", /구동기|기어|권상기|제어|기계실|풀리|문|도어/],
+  ];
+  function lspecBlock(all){
+    if (!window.Team?.user) return "";
+    const x = lspecOf(cur.no), me = teamSiteOf(cur.no);
+    if (!x){
+      if (!LSPEC.read) return lspecFly ? msg("정보센터 상세 제원을 읽는 중…", "small") : "";
+      return me && !me.custom ? msg("로프·레일·전동기 같은 상세 제원은 정보센터 자동 조회가 팀 현장부터 차례로 가져옵니다. 이 호기는 아직입니다.", "small") : "";
+    }
+    if (x.miss) return msg("정보센터 '유지관리 현장 관리'에서 이 번호를 찾지 못해 상세 제원이 없습니다. 우리 업체가 유지관리하는 승강기가 아닐 수 있습니다.", "small");
+    const groups = [...LS_GROUPS.map(([t])=>[t, []]), ["안전 · 기타", []]];
+    [...lspecMap(cur.no)].filter(([k])=>all || !LS_USED.has(k)).forEach(p=>{
+      const i = LS_GROUPS.findIndex(([, re])=>re.test(p[0])); groups[i < 0 ? groups.length - 1 : i][1].push(p);
+    });
+    const t = new Date(x.at || 0), when = x.at ? `${t.getFullYear() !== TODAY.getFullYear() ? t.getFullYear() + ". " : ""}${t.getMonth() + 1}/${t.getDate()}` : "";
+    const body = groups.filter(([, l])=>l.length).map(([h, l])=>`<div class="dt-lsg"><span class="dt-lsg-h">${h}</span>${kv(l.map(([k, v])=>[esc(k), esc(v)]))}</div>`).join("");
+    return `<h4>정보센터 상세 제원</h4>${msg(`${when ? `${when} 정보센터 로그인 화면(유지관리 현장 관리)에서 가져옴` : "정보센터 로그인 화면에서 가져옴"}${x.na ? ` · 해당없음 ${x.na}개 항목은 뺌` : ""}`, "small")}${body || msg("정보센터 제원 표에 값이 있는 항목이 없습니다.", "small")}`;
   }
   function orgSec(){
     const d = entry(cur.no), v = d.p.view?.rows?.[0] || {}, e = d.p.exp?.rows?.[0] || {};
@@ -527,7 +569,7 @@
       ["유지관리 업체", esc(s.company || "")],
       ["검사 유효기간", s.expire ? `~ ${esc(s.expire)} ${dTag(s.expire)}` : ""],
       ["최종 검사", esc([s.lastInsp, s.lastKind, s.lastResult].filter(Boolean).join(" · "))],
-    ])}</section>`;
+    ])}${lspecBlock(true)}</section>`;
   }
   function memoSec(){
     const me = teamSiteOf(cur.no); if (!me) return "";
@@ -598,6 +640,12 @@
 .dt-kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));column-gap:20px}
 .dt-kv > div{display:flex;gap:10px;padding:5px 0;border-bottom:1px dashed var(--line);font-size:calc(13.5px * var(--fs,1));min-width:0}
 .dt-kv > .w{grid-column:1/-1}
+.dt-lsg{display:flex;flex-direction:column;gap:2px;margin-top:4px}
+.dt-lsg-h{font-size:calc(12px * var(--fs,1));color:var(--muted);font-weight:700;padding-top:4px}
+.dt-lsg .dt-kv{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));column-gap:14px}
+.dt-lsg .dt-kv > div{flex-direction:column;gap:1px;padding:5px 0 6px}
+.dt-lsg .dt-kv .k{width:auto;font-size:calc(11.5px * var(--fs,1));line-height:1.3}
+.dt-lsg .dt-kv .v{font-weight:600}
 .dt-kv .k{flex:none;width:7.2em;color:var(--muted);font-size:calc(12.5px * var(--fs,1));padding-top:1px}
 .dt-kv .v{flex:1;min-width:0;overflow-wrap:anywhere}
 .dt-kv .v small{color:var(--muted)}
@@ -710,7 +758,7 @@ html[data-layout="cover"] .dt-body,html[data-layout="cover"] .dt-head{padding-le
       q("dtBody").innerHTML = "";
       requestAnimationFrame(()=>sheet.querySelector(".dt-x")?.focus({preventScroll: true}));
     }
-    paint(); fetchAll(false);
+    loadLSpec(false); paint(); fetchAll(false);
   }
   function close(fromHistory){
     if (!sheet || sheet.hidden) return;
@@ -734,7 +782,7 @@ html[data-layout="cover"] .dt-body,html[data-layout="cover"] .dt-head{padding-le
     const b = e.target.closest("[data-dt]"); if (!b) return;
     const a = b.dataset.dt, me = teamSiteOf(cur?.no);
     if (a === "close") close();
-    else if (a === "refresh"){ cur.calls = 0; fetchAll(true); paint(); }
+    else if (a === "refresh"){ cur.calls = 0; loadLSpec(true); fetchAll(true); paint(); }
     else if (a === "all"){ cur.all = !cur.all; paint(); }
     else if (a === "nav"){ const s = me || pseudo(); if (s.addr) openMapSheet(s); }
     else if (a === "memo" && me) openMemo(me);

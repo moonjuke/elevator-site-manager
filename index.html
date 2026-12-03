@@ -589,7 +589,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
     <p class="status" id="connStatus" role="status"></p>
     <div id="elvLoginBox" class="elv-login" hidden>
       <h2>정보센터 검사일정 자동 조회</h2>
-      <p class="hint">정보센터 로그인 화면의 검사일정을 GitHub 서버가 대신 로그인해서 가져옵니다. 아이디·비밀번호는 이 화면에서 바로 암호화되어 저장되고, 자동 조회만 풀어 쓸 수 있습니다. 팀원 화면과 실행 기록에는 나오지 않습니다. 정보센터에서 비밀번호를 바꾸면 여기서 다시 저장해 주세요.</p>
+      <p class="hint">정보센터 로그인 화면의 검사일정과 팀 현장 승강기 상세 제원(유지관리 현장 관리, 두 달마다)을 GitHub 서버가 대신 로그인해서 가져옵니다. 아이디·비밀번호는 이 화면에서 바로 암호화되어 저장되고, 자동 조회만 풀어 쓸 수 있습니다. 팀원 화면과 실행 기록에는 나오지 않습니다. 정보센터에서 비밀번호를 바꾸면 여기서 다시 저장해 주세요.</p>
       <p class="status" id="elvLoginState" role="status"></p>
       <label for="elvId">정보센터 아이디</label>
       <input id="elvId" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
@@ -2729,7 +2729,7 @@ async function paintElvLogin(){
     if (!x.saved) return set("아직 저장된 로그인 정보가 없습니다.");
     const head = `저장됨 ${when(x.saved.at)} · 아이디 ${x.saved.idHint}${x.saved.byName ? ` · ${x.saved.byName}` : ""}. `;
     if (x.credAt !== x.saved.at) return set(head + "로그인 확인 대기 중입니다(30분 안에 GitHub 서버가 로그인해 봅니다)." + (x.status && x.ok == null && x.status !== "wait" ? ` 지난번: ${x.status}` : ""));
-    if (x.ok) return set(head + `${x.status} (${when(x.statusAt)})`, "ok");
+    if (x.ok) return set(head + `${x.status} (${when(x.statusAt)})` + (x.specStatus ? ` · ${x.specStatus} (${when(x.specAt)})` : ""), "ok");
     set(head + `로그인 실패: ${x.status} (${when(x.statusAt)}). 아이디·비밀번호를 확인해 다시 저장해 주세요. 계정이 잠기지 않게, 다시 저장할 때까지 재시도하지 않습니다.`, "err");
   } catch(e){ set("상태를 읽지 못했습니다: " + (e.message||e), "err"); }
 }
