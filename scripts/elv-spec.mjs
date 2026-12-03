@@ -39,7 +39,7 @@ function resShape(j) {
   return out.join("\n    ");
 }
 // 따옴표 안 값(암호화된 화면 이동 값 등)은 길이만
-const code = s => String(s || "").replace(/\?[^'"\s)]*/g, "?<q>").replace(/(['"])(.*?)\1/g, (m, q, t) => `${q}${shape(t)}${q}`)
+const code = s => String(s || "").replace(/\?[^'"\s)]*/g, "?<q>").replace(/(['"])(.*?)\1/g, (m, q, t) => /^[\w#.\-\s:=\[\]$/>,*()]*$/.test(t) && !/\d{3,}/.test(t) ? m : `${q}${shape(t)}${q}`)
   .replace(/[A-Za-z0-9+/=_%-]{20,}/g, m => /\d/.test(m) && /[A-Za-z]/.test(m) ? `<len${m.length}>` : m).slice(0, 140);
 
 /* 확인용: 화면 구조만 찍는다 (PROBE_SPEC=1). no 는 팀 현장 번호 하나 */
@@ -96,59 +96,44 @@ export async function probeSpec(page, { mask, no, secrets = [] }) {
   if (!ok) { console.log("menu link not found"); return; }
   await Promise.all([page.waitForNavigation({ timeout: 30000 }).catch(() => {}), page.evaluate(() => document.querySelector("[data-elv-spec]").click())]);
   await settle();
-  calls.length = 0;
-  console.log("list page:", new URL(page.url()).pathname);
-  await fnSrc(page, ["fn_search", "srchBuld", "srchElv", "fnSelectBuldR", "fnSelectElvtrR", "fnSetBuldTab", "fnSetElvTab", "fnTableSet", "fnElvtrHist"]);
-
-  // 2) 승강기번호로 검색
-  await page.fill("#elevatorNo, input[name=elevatorNo]:not([type=hidden])", no).catch(e => console.log("fill", hide(e.message)));
+  // 2) 승강기번호로 건물 검색
+  await page.fill("#elevatorNo", no).catch(e => console.log("fill", hide(e.message)));
   await page.evaluate(() => fn_search());
   await settle();
-  console.log("\n## after search");
-  await tables(page, "after search");
-
-  // 3) 건물 목록 첫 줄의 칸 누르기
-  const clickCell = async (tblId, label) => {
-    const how = await page.evaluate(id => {
-      const tr = document.querySelector(`#${id} tbody tr`); if (!tr) return "no row";
-      const el = tr.querySelector("a,[onclick]") || tr.querySelector("td");
-      if (!el) return "no cell"; el.setAttribute("data-elv-click", id); return el.tagName + ":" + (el.getAttribute("onclick") || "");
-    }, tblId);
-    console.log(hide(`\n## click ${label}: ${code(how)}`));
-    if (/^no /.test(how)) return false;
-    const before = page.url();
-    await Promise.all([page.waitForNavigation({ timeout: 12000 }).catch(() => {}), page.evaluate(id => { const el = document.querySelector(`[data-elv-click="${id}"]`); el.removeAttribute("data-elv-click"); el.click(); }, tblId)]);
+  calls.length = 0;
+  // 모든 요청(그림·글꼴·스타일 제외)과 화면 오류도 본다
+  const reqs = [];
+  ctx.on("request", r => { const t = r.resourceType(); if (!/image|stylesheet|font|media/.test(t)) reqs.push(`${t} ${r.method()} ${new URL(r.url()).pathname}`); });
+  const errs = [];
+  page.on("pageerror", e => errs.push("pageerror " + String(e.message).slice(0, 150)));
+  page.on("console", m => { if (m.type() === "error" || m.type() === "warning") errs.push(`console.${m.type()} ${m.text().slice(0, 150)}`); });
+  // 3) 건물 열기 (AdmBuldR.do)
+  const t0 = Date.now();
+  await Promise.all([page.waitForNavigation({ timeout: 20000 }).catch(() => {}), page.evaluate(() => document.querySelector("#buld_tblList tbody tr a[onclick*=fnSelectBuldR]")?.click())]);
+  console.log("building page:", new URL(page.url()).pathname, Date.now() - t0, "ms");
+  let n = 0;
+  for (let i = 0; i < 30; i++) { n = await page.evaluate(() => document.querySelector("#selectElvtr")?.options.length || 0); if (n) break; await page.waitForTimeout(500); }
+  console.log("selectElvtr options:", n, "after", Date.now() - t0, "ms");
+  await settle(page, 2000);
+  console.log(hide("-- requests:\n  " + reqs.splice(0).join("\n  ")));
+  console.log(hide("-- errors:\n  " + errs.splice(0).map(shape).join("\n  ")));
+  flush();
+  const names = await page.evaluate(() => ([...document.scripts].map(s => s.textContent).join("\n").match(/function\s+\w+/g) || []).map(x => x.replace("function ", "")));
+  console.log("-- fns:", names.join(" "));
+  await fnSrc(page, names.filter(x => /^(change|fn_?init|fnInit|fn_?search|fnSearch|fnSelect|fnElvtr|fnBuld|fnSet|fnGet|fn_?select|fn_?detail|fnDetail|setData|bind)/i.test(x)).slice(0, 12));
+  // 문서가 열릴 때 도는 코드
+  const ready = await page.evaluate(() => { const t = [...document.scripts].map(s => s.textContent).join("\n"); const i = t.search(/\$\(\s*(document\s*\)\s*\.ready|function\s*\()/); return i < 0 ? "" : t.slice(i, i + 3000); });
+  console.log(hide("-- ready:\n" + ready.replace(/(['"])((?:\\.|(?!\1).)*)\1/g, (m, q, x) => /^[\w#.\-\s:=\[\]$/>,*()]*$/.test(x) && !/\d{3,}/.test(x) ? m : `${q}${shape(x)}${q}`).replace(/[가-힣]+/g, w => WORDS.has(w) ? w : `<한${w.length}>`)));
+  await tables(page, "building page");
+  // 4) 다른 호기 고르기
+  if (n > 1) {
+    const before = page.url(), cur = await page.evaluate(() => document.querySelector("#selectElvtr").selectedIndex);
+    await Promise.all([page.waitForNavigation({ timeout: 12000 }).catch(() => {}), page.selectOption("#selectElvtr", { index: cur === 0 ? 1 : 0 })]);
     await settle(page, 3000);
-    console.log("navigated:", page.url() !== before, new URL(page.url()).pathname, "| new pages:", pages.length);
-    return true;
-  };
-  if (await clickCell("buld_tblList", "building row")) {
-    const pg = pages.at(-1) || page;
-    if (pg !== page) await settle(pg, 3000);
-    await tables(pg, "after building click");
-    if (pg !== page || !/MendngrSptBldL/.test(page.url())) await fnSrc(pg, ["fnSelectElvtr", "fn_selectElvtr", "fnChangeElvtr", "fn_change", "fnElvtrChange", "fnSearchElvtr", "fn_search"]);
-    // 승강기 고르기를 바꿔 보기
-    const sw = await pg.evaluate(() => {
-      const s = [...document.querySelectorAll("select")].find(s => [...s.options].some(o => /호기|\[\d{4}-\d{3}\]/.test(o.text)));
-      if (!s) return null; s.setAttribute("data-elv-sel", "1");
-      return { n: s.name || s.id, ch: s.getAttribute("onchange") || "", len: s.options.length, next: s.options.length > 1 ? (s.selectedIndex === 0 ? 1 : 0) : -1 };
-    });
-    console.log(hide(`-- unit select: ${sw ? `${sw.n} len ${sw.len} ch⟨${code(sw.ch)}⟩` : "none"}`));
-    if (sw && sw.next >= 0) {
-      const before = pg.url();
-      await Promise.all([pg.waitForNavigation({ timeout: 12000 }).catch(() => {}), pg.selectOption("[data-elv-sel]", { index: sw.next })]);
-      await settle(pg, 3000);
-      console.log("switch navigated:", pg.url() !== before);
-      await tables(pg, "after unit switch");
-    }
-    if (pg !== page) await pg.close().catch(() => {});
-  }
-  // 4) 승강기 목록 탭
-  if (/MendngrSptBldL/.test(page.url())) {
-    await page.evaluate(() => { const b = [...document.querySelectorAll("a,button")].find(e => /^승강기 목록$/.test((e.textContent || "").trim()) && /fnSetElvTab|srchElv/.test(e.getAttribute("onclick") || "")); b?.click(); });
-    await settle();
-    await tables(page, "elevator tab");
-    if (await clickCell("elv_tblList", "elevator row")) { const pg = pages.at(-1) || page; if (pg !== page) await settle(pg, 3000); await tables(pg, "after elevator click"); }
+    console.log("switch navigated:", page.url() !== before);
+    console.log(hide("-- requests:\n  " + reqs.splice(0).join("\n  ")));
+    console.log(hide("-- errors:\n  " + errs.splice(0).map(shape).join("\n  ")));
+    await tables(page, "after unit switch");
   }
   ctx.off("response", onRes);
 }
