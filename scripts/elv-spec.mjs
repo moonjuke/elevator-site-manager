@@ -43,7 +43,10 @@ const code = s => String(s || "").replace(/\?[^'"\s)]*/g, "?<q>").replace(/(['"]
   .replace(/[A-Za-z0-9+/=_%-]{20,}/g, m => /\d/.test(m) && /[A-Za-z]/.test(m) ? `<len${m.length}>` : m).slice(0, 140);
 
 /* 확인용: 화면 구조만 찍는다 (PROBE_SPEC=1). no 는 팀 현장 번호 하나 */
-export async function probeSpec(page, { mask, no, secrets = [] }) {
+export async function probeSpec(page, opt) {
+  try { await probeSpec0(page, opt); } catch (e) { console.log("probe error:", String(e.message).replace(/\d{3,}/g, "###").slice(0, 200)); }
+}
+async function probeSpec0(page, { mask, no, secrets = [] }) {
   SECRETS = secrets.filter(Boolean);
   const hide = s => { let t = String(s ?? ""); for (const x of SECRETS) if (x.length >= 3) t = t.split(x).join("<ID>"); return t.split("\n").map(l => mask(l)).join("\n"); };
   const ctx = page.context();
@@ -109,10 +112,13 @@ export async function probeSpec(page, { mask, no, secrets = [] }) {
   page.on("console", m => { if (m.type() === "error" || m.type() === "warning") errs.push(`console.${m.type()} ${m.text().slice(0, 150)}`); });
   // 3) 건물 열기 (AdmBuldR.do)
   const t0 = Date.now();
-  await Promise.all([page.waitForNavigation({ timeout: 20000 }).catch(() => {}), page.evaluate(() => document.querySelector("#buld_tblList tbody tr a[onclick*=fnSelectBuldR]")?.click())]);
+  const has = await page.evaluate(() => { const a = document.querySelector("#buld_tblList tbody tr a[onclick*=fnSelectBuldR]"); a?.setAttribute("data-elv-b", "1"); return !!a; });
+  console.log("building link:", has);
+  await Promise.all([page.waitForURL(/AdmBuldR\.do/, { timeout: 30000 }).catch(e => console.log("waitForURL", hide(e.message).slice(0, 80))), page.evaluate(() => document.querySelector("[data-elv-b]")?.click())]);
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
   console.log("building page:", new URL(page.url()).pathname, Date.now() - t0, "ms");
   let n = 0;
-  for (let i = 0; i < 30; i++) { n = await page.evaluate(() => document.querySelector("#selectElvtr")?.options.length || 0); if (n) break; await page.waitForTimeout(500); }
+  for (let i = 0; i < 40; i++) { n = await page.evaluate(() => document.querySelector("#selectElvtr")?.options.length || 0).catch(() => 0); if (n) break; await page.waitForTimeout(500); }
   console.log("selectElvtr options:", n, "after", Date.now() - t0, "ms");
   await settle(page, 2000);
   console.log(hide("-- requests:\n  " + reqs.splice(0).join("\n  ")));
