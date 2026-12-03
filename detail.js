@@ -27,8 +27,10 @@
   /* 조건부합격·불합격 내용: 승강기안전검사이력 조회 서비스 (15151161, 자동승인) */
   const SAFE = "ElevatorInspectsafeService/getInspectsafeList", FAILS = "ElevatorInspectsafeService/getInspectFailList";
   const FAIL_PAGE = "https://www.data.go.kr/data/15151161/openapi.do";
-  /* 활용신청이 안 된 API는 하루 동안 다시 묻지 않는다 (현장을 열 때마다 헛조회가 쌓이지 않게) */
-  const NOREG_KEY = "elv-detail-noreg";
+  /* 활용신청이 안 된 API는 하루 동안 다시 묻지 않는다 (현장을 열 때마다 헛조회가 쌓이지 않게).
+     건물별승강기제원정보가 2026-12-03 승인됐으니, 그 전에 남은 '미승인' 표시(예전 이름 elv-detail-noreg)는 버리고 바로 다시 묻는다 */
+  const NOREG_KEY = "elv-detail-noreg2";
+  try { localStorage.removeItem("elv-detail-noreg"); } catch(_){}
   const noreg = path => { try { return Date.now() - (JSON.parse(localStorage.getItem(NOREG_KEY) || "{}")[path] || 0) < 24*H; } catch(_){ return false; } };
   const setNoreg = path => { try { const o = JSON.parse(localStorage.getItem(NOREG_KEY) || "{}"); o[path] = Date.now(); localStorage.setItem(NOREG_KEY, JSON.stringify(o)); } catch(_){} };
   const q = id => document.getElementById(id);
@@ -200,7 +202,7 @@
 
   /* ---------- 글자 만들기 ---------- */
   const val = v => String(v ?? "").trim();
-  const has = v => { const t = val(v); return t !== "" && t !== "-" && t !== "null"; };
+  const has = v => { const t = val(v); return t !== "" && !/^-+$/.test(t) && t !== "null"; };   // 정보센터는 빈 값을 "-"·"--"로도 준다
   const day = v => ymdStr(v) || val(v);
   const dtm = v => { const d = val(v).replace(/\D/g, ""); return d.length >= 12 && d.slice(8, 12) !== "0000" ? `${day(v)} ${d.slice(8,10)}:${d.slice(10,12)}` : day(v); };
   const wd = v => { const d = parseYmd(v); return d ? `${day(v)}(${WD[d.getDay()]})` : day(v); };
