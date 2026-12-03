@@ -23,6 +23,14 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // 최종 접속 시각: 본인이 앱을 열 때 서버 시각만 남기고, 읽기는 관리자만 (팀원끼리는 서로 안 보임)
+    match /seen/{uid} {
+      allow read, delete: if isAdmin();
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && exists(/databases/$(db)/documents/members/$(uid))
+        && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+    }
+
     // 인증키와 현장 목록: 승인된 팀원만 읽고, 관리자만 바꿈
     match /settings/{doc} {
       allow read: if isActive();
