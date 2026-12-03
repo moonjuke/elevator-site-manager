@@ -143,14 +143,16 @@ export async function fetchSpecs(page, { db, nos, log = console.log }) {
   async function readUnit(no, val) {
     const key = mgt(val), since = Date.now();
     const sel = mgt(await page.evaluate(() => document.querySelector("#selectElvtr").value));
-    let switched = sel !== key, from = switched ? since : bldAt, t = null;
+    let switched = sel !== key, from = switched ? since : bldAt, t = null, thin = 0;
     if (switched) await page.selectOption("#selectElvtr", val);
     for (let i = 0; i < 60; i++) {
       await page.waitForTimeout(400);
       if (!switched && i === 20 && specAt < from) { from = Date.now(); switched = true; await page.selectOption("#selectElvtr", val); }   // 화면을 열 때 받은 것을 놓쳤으면 다시 고른다
       if (specAt < from) continue;
       t = await page.evaluate(readTables);
-      if (normNo(t.no) === no && t.spec.length >= 10) { await page.waitForTimeout(400); return (await page.evaluate(readTables)).spec; }
+      if (normNo(t.no) !== no) { thin = 0; continue; }
+      if (t.spec.length >= 10) { await page.waitForTimeout(400); return (await page.evaluate(readTables)).spec; }
+      if (++thin >= 8) return t.spec;                                                  // 제원 응답은 왔는데 표가 비어 있다(정보센터에 제원이 없는 호기)
     }
     if (!debugged) {                                                                   // 한 번만: 무엇이 안 맞았는지 모양만 (숫자는 9)
       debugged = true; const sh = v => String(v ?? "").replace(/\d/g, "9").slice(0, 30);
