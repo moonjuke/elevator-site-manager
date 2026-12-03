@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "13,43 * * * *"       # 30분마다(정각·30분은 GitHub 예약이 몰려 늦거나 빠지기 쉬워 13·43분) 할 일만 본다: 로그인 정보를 새로 저장했거나, 낮(06~21시) 마지막 조회가 4시간 지났거나, 못 가져온 제원이 남았으면(2시간마다) 로그인해 가져옴
   workflow_dispatch:
+    inputs:
+      auto:
+        description: "밖(구글 앱스 스크립트)에서 예약 대신 깨운 실행이면 true: 할 일이 있을 때만 로그인"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: [scripts/elv-schedule.mjs, scripts/elv-spec.mjs, .github/workflows/elv-schedule.yml]
@@ -28,7 +33,7 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           GATE: "1"
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ inputs.auto && 'schedule' || github.event_name }}
         run: node scripts/elv-schedule.mjs
       - name: 브라우저 준비
         if: steps.gate.outputs.go == '1'
