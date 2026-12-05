@@ -959,9 +959,12 @@ async function callApi(cfg, path, params){
 const SITE_KEY = "elv-site", CHK_KEY = "elv-chk";
 const jget = k=>{ try{ return JSON.parse(localStorage.getItem(k)||"{}"); }catch(e){ return {}; } };
 const jset = (k,v)=>{ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
-/* 팀 미리 조회(GitHub Actions) 일정, 한국 시각: 매일 4시, 8~20시 2시간마다, 매달 1일 0시 — 모두 17분 (.github/workflows/prefetch.yml)
-   t 뒤에 처음 돌 미리 조회 시각 */
-const TEAM_RUN_H = [4, 8, 10, 12, 14, 16, 18, 20], TEAM_RUN_MIN = 17, TEAM_RUN_LATE = 40*60e3;   // 예약 실행이 늦게 시작하거나 오래 걸릴 여유
+/* 팀 미리 조회(GitHub Actions) 일정, 한국 시각: 매일 4시, 8~20시 2시간마다, 매달 1일 0시.
+   Claude 예약 작업이 10분에 깨워(보통 13분쯤 끝남) 돌고, GitHub 자체 예약(17분, .github/workflows/prefetch.yml)은 늦거나 빠지기 쉽다.
+   미리 조회는 90분 안에 이미 돌았으면 건너뛴다(scripts/prefetch.mjs) → 10분에 돈 뒤 17분 예약은 건너뜀.
+   nextTeamRun: t 뒤에 처음 오는 예정 시각 */
+const TEAM_RUN_H = [4, 8, 10, 12, 14, 16, 18, 20], TEAM_RUN_MIN = 10, TEAM_RUN_LATE = 40*60e3;   // 예약 실행이 늦게 시작하거나 오래 걸릴 여유
+const TEAM_SKIP = 90*60e3;
 function nextTeamRun(t){
   const KST = 9*3600e3, k = new Date(t + KST);
   for (let d = 0; d < 3; d++){
@@ -971,6 +974,9 @@ function nextTeamRun(t){
   }
   return t + 2*3600e3;
 }
+/* 팀 미리 조회가 t에 돌았을 때 다음으로 실제 도는 시각: 90분 안의 예정은 건너뛰므로 t+90분 뒤 첫 예정.
+   16:13에 돌았으면 16시 몫이고 다음은 18:10 (16:17 예약은 건너뜀). GitHub 예약이 늦게 15:50에 돌았어도 16시 몫은 건너뛰고 18:10 */
+const nextTeamAfter = t => nextTeamRun(t + TEAM_SKIP);
 function chkFresh(c, y, m){
   if (!c) return false;
   if (c.done) return c.st !== undefined;                  // 한 번 완료된 기록은 바뀌지 않음 (점검 시간을 받기 전에 저장한 것만 한 번 더)
@@ -979,7 +985,8 @@ function chkFresh(c, y, m){
   // 이번 달 미점검: 다음 팀 미리 조회가 돌 때까지는 기기에 있는 기록을 그대로 쓴다.
   // 낮에는 2시간마다 새로 받고, 밤(20시~4시)과 새 달 첫날 새벽에는 현장마다 포털에 다시 묻지 않는다.
   // 예약 실행이 늦어지거나 빠지면 그때는 이 기기가 직접 묻는다.
-  return Date.now() < nextTeamRun(c.at||0) + TEAM_RUN_LATE;
+  // 팀 공용 기록(tm)은 그 기록을 만든 실행 다음 실행까지, 이 기기가 직접 받은 기록은 그 뒤 첫 예정까지.
+  return Date.now() < (c.tm ? nextTeamAfter(c.at||0) : nextTeamRun(c.at||0)) + TEAM_RUN_LATE;
 }
 /* 팀 공용 미리 조회 기록을 기기 보관함에 합친다 → 포털에는 빠진 것만 묻는다 */
 async function mergeShared(y, m){
@@ -994,7 +1001,7 @@ async function mergeShared(y, m){
     const p = c[no], date = x.date ? +parseDate(x.date) : null;
     // 점검 시간이 없는 예전 공용 기록이면 기기에 있던 같은 날 시간은 살린다
     const keep = x.st === undefined && p?.date === date;
-    if (!p || (p.at||0) < sh.at) c[no] = {at: sh.at, done: !!x.done, date, inspector: x.inspector||"", result: x.result||null,
+    if (!p || (p.at||0) < sh.at) c[no] = {at: sh.at, tm: 1, done: !!x.done, date, inspector: x.inspector||"", result: x.result||null,
                                           st: keep ? p.st : x.st, en: keep ? p.en : x.en};
   });
   jset(CHK_KEY, store);
