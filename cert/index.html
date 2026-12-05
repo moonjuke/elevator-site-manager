@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f5e78">
+<title>공사완료 확인서 · 내 현장 점검 달력</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;700&display=swap">
+<style>
+/* 공사완료 확인서: 점검 달력 앱과 같은 색·글꼴. 출력물은 회사 양식(로고·1~5번 항목·10줄 표·좌우 서명란·하단 문구) 그대로.
+   폰: 작성 / 미리보기 탭, 아래 고정 단추. PC(1000px 이상): 왼쪽 작성, 오른쪽 A4 미리보기 */
+:root{
+  --bg:#f3f5f6; --surface:#ffffff; --fg:#17212b; --muted:#5f6b76; --line:#dde3e7; --field:#f7f9fa;
+  --accent:#0f5e78; --accent-soft:#e2eff4; --done:#1f8a5b; --done-soft:#e3f3ea; --risk:#c23b2f; --risk-soft:#fbe5e2; --todo:#c27200; --todo-soft:#fdf0dc;
+  --font-body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f1519; --surface:#172027; --fg:#e6ecef; --muted:#93a1ab; --line:#26323a; --field:#121b21;
+  --accent:#5fb7d4; --accent-soft:#16313b; --done:#52c48d; --done-soft:#123126; --risk:#f07a6e; --risk-soft:#3b1b18; --todo:#f0a63a; --todo-soft:#3a2a12; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0f1519; --surface:#172027; --fg:#e6ecef; --muted:#93a1ab; --line:#26323a; --field:#121b21;
+  --accent:#5fb7d4; --accent-soft:#16313b; --done:#52c48d; --done-soft:#123126; --risk:#f07a6e; --risk-soft:#3b1b18; --todo:#f0a63a; --todo-soft:#3a2a12; color-scheme:dark }
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 var(--font-body);overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 15px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:14.5px;white-space:nowrap;text-decoration:none;color:var(--fg)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.btn.ghost{background:transparent}
+.btn:disabled{opacity:.45;cursor:default}
+.mini{min-height:40px;padding:0 11px;border-radius:8px;border:1px solid var(--line);background:transparent;font-size:13.5px;font-weight:600}
+.mini:disabled{opacity:.35;cursor:default}
+input,select,textarea{display:block;width:100%;margin-top:5px;min-height:46px;padding:10px 12px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--field)}
+input:disabled,textarea:disabled{opacity:.6}
+textarea{min-height:64px;resize:vertical;line-height:1.5}
+label{display:block;margin-top:12px;font-size:13.5px;color:var(--muted);font-weight:600}
+label small{font-weight:400}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px}
+.hint{font-size:13px;color:var(--muted);margin:5px 0 0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.top{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px max(14px,env(safe-area-inset-right,0px)) 10px max(14px,env(safe-area-inset-left,0px));padding-top:max(10px,env(safe-area-inset-top,0px));background:var(--surface);border-bottom:1px solid var(--line)}
+.back{display:inline-flex;align-items:center;min-height:40px;padding:0 10px 0 6px;border-radius:9px;color:var(--accent);font-weight:600;text-decoration:none;font-size:14px;white-space:nowrap}
+.top h1{flex:1 1 auto;margin:0;font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-r{display:flex;gap:6px;margin-left:auto}
+.top-r .btn{min-height:40px;padding:0 12px;font-size:14px}
+.top-r .btn[aria-current="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.who{font-size:12.5px;color:var(--muted);width:100%;display:flex;gap:8px;flex-wrap:wrap}
+.who b{font-weight:600;color:var(--fg)}
+.who .warn{color:var(--risk);font-weight:600}
+.gate{max-width:520px;margin:40px auto;padding:24px 20px;background:var(--surface);border:1px solid var(--line);border-radius:14px;text-align:center}
+.gate h2{margin:0 0 8px;font-size:18px}.gate p{color:var(--muted);margin:0 0 14px}
+.gate .btn{margin:4px}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <a class="back" href="../">‹ 점검 달력</a>
+  <h1>공사완료 확인서</h1>
+  <div class="top-r">
+    <button class="btn" id="goList" type="button">목록</button>
+    <button class="btn primary" id="goNew" type="button">새로 작성</button>
+    <button class="btn" id="goSet" type="button">설정</button>
+  </div>
+  <div class="who" id="who"></div>
+</header>
+<section class="gate" id="gate" hidden></section>
+
+<style>
+.work{display:grid;grid-template-columns:minmax(0,470px) minmax(0,1fr);height:calc(100dvh - var(--hh,104px))}
+.form{background:var(--surface);border-right:1px solid var(--line);padding:16px clamp(16px,2.4vw,28px) 48px;overflow:auto}
+.form h2{font-size:16.5px;margin:28px 0 2px;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.form h2:first-of-type{margin-top:4px}
+.form h2 small{font-weight:400;color:var(--muted);font-size:13px}
+.banner{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:var(--accent-soft);border-radius:12px;padding:12px 14px;font-size:14px;margin-bottom:8px}
+.banner.warn{background:var(--todo-soft)}
+.banner p{margin:0;flex:1 1 220px}
+.banner .btn{min-height:40px;font-size:14px}
+.row{border-top:1px solid var(--line);padding:10px 0 14px;margin-top:8px}
+.rh{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.rh b{font-size:13px;min-width:26px;height:26px;border-radius:13px;background:var(--accent);color:var(--surface);display:inline-grid;place-items:center}
+.rh span{display:flex;gap:6px}
+.add{margin-top:10px;width:100%;border-style:dashed;color:var(--fg)}
+.ph{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;align-items:start;border-top:1px solid var(--line);padding:12px 0;margin-top:8px}
+.ph img{width:92px;height:92px;object-fit:cover;border-radius:8px;background:var(--field);display:block}
+.ph label:first-child{margin-top:0}
+.ph .mini{margin-top:8px}
+.sg{border-top:1px solid var(--line);padding:6px 0 14px;margin-top:10px}
+.sg h3{margin:6px 0 0;font-size:15px}
+.sigbox{margin-top:10px;height:88px;border:1px dashed var(--line);border-radius:10px;background:#fff;display:grid;place-items:center;color:#7a7f84;font-size:13px;text-align:center;padding:0 10px}
+.sigbox img{max-height:76px;max-width:92%}
+.sgb{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.meta{font-size:12.5px;color:var(--muted);margin-top:22px;border-top:1px solid var(--line);padding-top:10px}
+.side{display:flex;flex-direction:column;min-height:0}
+.acts{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px clamp(16px,3vw,40px);border-bottom:1px solid var(--line);background:var(--bg)}
+.st{margin-right:auto;font-size:13.5px;color:var(--muted)}
+.st.err{color:var(--risk);font-weight:600}
+.st.ok{color:var(--done)}
+.tabs{display:none}
+@media(max-width:999px){
+  .work{display:block;height:auto}
+  .form{overflow:visible;border-right:0;padding-bottom:150px}
+  .side{display:contents}
+  .tabs{display:flex;position:sticky;top:0;z-index:9;background:var(--bg);padding:8px 12px;gap:6px;border-bottom:1px solid var(--line)}
+  .tabs button{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:600}
+  .tabs button[aria-selected="true"]{background:var(--accent);color:var(--surface);border-color:var(--accent)}
+  .work[data-tab="form"] .prev{display:none}.work[data-tab="prev"] .form{display:none}
+  .acts{position:fixed;left:0;right:0;bottom:0;z-index:25;padding:8px max(10px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));background:var(--surface);border-top:1px solid var(--line);border-bottom:0;box-shadow:0 -6px 20px rgb(0 0 0/.08);gap:6px}
+  .st{width:100%;margin:0;font-size:12.5px;text-align:center}
+  .acts .btn{flex:1 1 0;padding:0 6px}
+}
+</style>
+<main class="work" id="vEdit" data-tab="form" hidden>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="form" aria-selected="true">작성</button>
+    <button type="button" role="tab" data-tab="prev" aria-selected="false">미리보기</button>
+  </div>
+
+  <form class="form" id="form" autocomplete="off" novalidate>
+    <div class="banner" id="banner" hidden></div>
+
+    <h2>공사 정보</h2>
+    <label>1. 현장명<input data-k="site" list="dlSite" placeholder="예: ○○빌딩"></label>
+    <label>2. 공사명<input data-k="title" list="dlTitle"></label>
+    <label>3. 완료일자<input type="date" data-k="end"></label>
+    <div class="g2">
+      <label>4. 공사금액 (원)<input data-k="amount" inputmode="numeric" placeholder="비워 두면 빈칸"></label>
+      <label>부가세<select data-k="vat"><option value="포함">포함</option><option value="별도">별도</option><option value="">표시 안 함</option></select></label>
+    </div>
+    <p class="hint" id="amtK"></p>
+
+    <h2>5. 공사내용 <small id="rowCount"></small></h2>
+    <p class="hint">한 장에 10줄까지 들어가고, 넘치면 별지가 붙습니다.</p>
+    <div id="rows"></div>
+    <button type="button" class="btn add" data-act="radd">한 줄 추가</button>
+
+    <h2>확인 문구</h2>
+    <label>표 아래 들어갈 문장<textarea data-k="confirm"></textarea></label>
+
+    <h2>서명</h2>
+    <div id="signers"></div>
+
+    <h2>공사 사진 <small id="phCount">선택</small></h2>
+    <p class="hint">사진을 넣으면 확인서 뒤에 ‘공사 사진대지’가 붙습니다. 한 장에 6장씩.</p>
+    <div id="photos"></div>
+    <label class="btn add" for="phIn">사진 추가</label>
+    <input id="phIn" type="file" accept="image/*" multiple hidden>
+
+    <p class="meta" id="recMeta"></p>
+  </form>
+
+  <div class="side">
+    <div class="acts">
+      <span class="st" id="st" aria-live="polite"></span>
+      <button type="button" class="btn" id="bSave">저장</button>
+      <button type="button" class="btn primary" id="bPrint">인쇄 · PDF</button>
+      <button type="button" class="btn" id="bSend">보내기</button>
+    </div>
+
+<style>
+.prev{flex:1;min-height:0;overflow:auto;padding:20px clamp(16px,3vw,40px) 48px}
+.ptip{font-size:13px;color:var(--muted);margin:0 auto 12px;max-width:794px}
+.sheet{width:calc(794px*var(--s,1));height:calc(1123px*var(--s,1));margin:0 auto 22px;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/.12),0 10px 30px rgb(0 0 0/.12);overflow:hidden;cursor:zoom-in}
+.sheet>.paper{transform:scale(var(--s,1));transform-origin:0 0}
+#pages.zoom{--s:1!important;overflow-x:auto}#pages.zoom .sheet{cursor:zoom-out}
+@media(max-width:999px){.prev{padding:14px 12px 150px}}
+.paper{width:794px;height:1123px;background:#fff;color:#111;padding:160px 87px 0;font:13.3px/1.4 "Malgun Gothic","맑은 고딕","Noto Sans KR","Apple SD Gothic Neo",sans-serif;position:relative;overflow:hidden}
+.paper.sub{padding-top:110px}
+.f-logo{position:absolute;left:586px;top:136px;width:92px;height:auto}
+.sub .f-logo{top:86px}
+.f-title{margin:0;height:42px;text-align:center;font-size:28.7px;font-weight:700;line-height:1}
+.f-title span{display:inline-block;padding:0 2px 3px;border-bottom:2px solid #111;line-height:1.15}
+.f-fld{margin-top:19px}
+.f-fld div{display:flex;align-items:center;height:26px;font-weight:700}
+.f-fld b{width:82px;flex:none}
+.f-fld .hl{display:inline-flex;align-items:center;justify-content:center;width:143px;height:26px;background:#efebe2}
+.f-tb,.f-sg{border-collapse:collapse;table-layout:fixed;border:1.5px solid #111}
+.f-tb{width:620px}
+.f-tb th,.f-tb td,.f-sg th,.f-sg td{border:1px solid #111;height:31px;padding:2px 8px;text-align:center;vertical-align:middle;word-break:keep-all;overflow-wrap:anywhere}
+.f-tb th{font-size:12px;font-weight:700}
+.f-tb td{font-size:13.3px}
+.f-tb td:first-child{font-size:12px;font-weight:700}
+.f-tb td.l{text-align:left}
+.f-tb td.mu{color:#666;font-size:12px}
+.f-conf{margin:36px 0 0;height:24px;line-height:24px;text-align:center;font-size:13px;color:#222;white-space:nowrap;overflow:hidden}
+.f-sg{width:538px;margin:34px 0 0 82px}
+.f-sg th{font-size:12px;font-weight:700}
+.f-sg tr:first-child th{height:26px}
+.f-sg td{font-size:13.3px}
+.f-sg tr.tall th,.f-sg tr.tall td{height:97px}
+.f-sg td img{max-width:118px;max-height:84px;display:block;margin:0 auto}
+.f-foot{position:absolute;left:0;right:0;top:1016px;text-align:center;line-height:1.3}
+.f-foot div{font-size:13px;color:#222}
+.f-foot .cls{font-size:11px;color:#8a8a8a;margin-top:2px}
+.f-sub{margin:22px 0 14px;font-size:15px;font-weight:700}
+.p-ph{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px;width:620px}
+.p-ph figure{margin:0;border:1px solid #111}
+.p-ph .im{height:236px;background:#f3f3f1 center/contain no-repeat}
+.p-ph figcaption{border-top:1px solid #111;padding:6px 10px;font-size:12.5px;min-height:34px}
+.p-ph b{margin-right:6px}
+.p-pn{position:absolute;bottom:22px;right:87px;font-size:11px;color:#888}
+#xhost{position:fixed;left:-12000px;top:0;width:794px;pointer-events:none}
+#printArea{display:none}
+@media print{
+  @page{size:A4 portrait;margin:0}
+  html,body{background:#fff!important;margin:0!important}
+  body>*:not(#printArea){display:none!important}
+  #printArea{display:block!important}
+  #printArea .paper{height:1122px;break-after:page;page-break-after:always}
+  #printArea .paper:last-child{break-after:auto;page-break-after:auto}
+  #printArea,#printArea *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+    <section class="prev" id="prev" aria-label="확인서 미리보기">
+      <p class="ptip">미리보기를 누르면 실제 크기로 확대됩니다.</p>
+      <div id="pages"></div>
+    </section>
+  </div>
+</main>
+
+<style>
+.list{max-width:980px;margin:0 auto;padding:22px max(16px,env(safe-area-inset-right,0px)) 60px max(16px,env(safe-area-inset-left,0px))}
+.lh{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between}
+.lh h2{font-size:clamp(22px,4vw,30px);line-height:1.15;margin:0}
+.lh p{margin:6px 0 0;color:var(--muted);font-size:13.5px}
+.items{margin-top:14px;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.it{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 16px;border-top:1px solid var(--line);cursor:pointer}
+.it:first-child{border-top:0}.it:hover{background:var(--field)}
+.dt{text-align:center;line-height:1.1}.dt b{display:block;font-size:20px;font-variant-numeric:tabular-nums}.dt span{font-size:12px;color:var(--muted)}
+.it h3{margin:0;font-size:16px;line-height:1.3}
+.it p{margin:2px 0 0;color:var(--muted);font-size:13.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{font-size:12px;padding:2px 9px;border-radius:99px;background:var(--field);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.chip.ok{background:var(--done-soft);color:var(--done);border-color:transparent;font-weight:600}
+.ia{display:flex;gap:6px}
+.empty{padding:48px 20px;text-align:center;color:var(--muted)}
+.empty .btn{margin-top:14px}
+@media(max-width:640px){.it{grid-template-columns:50px minmax(0,1fr)}.ia{grid-column:1/-1;justify-content:flex-end}}
+</style>
+<main class="list" id="vList" hidden>
+  <div class="lh">
+    <div><h2>확인서 목록</h2><p id="lnote">불러오는 중…</p></div>
+    <button class="btn primary" type="button" data-act="new">새로 작성</button>
+  </div>
+  <input type="search" id="q" placeholder="현장명, 공사명, 품명, 작성자로 찾기" aria-label="확인서 검색" style="margin-top:16px">
+  <div class="items" id="items"></div>
+</main>
+
+<style>
+dialog{border:0;border-radius:16px;padding:0;background:var(--surface);color:var(--fg);width:min(560px,calc(100vw - 20px));max-height:calc(100dvh - 20px);box-shadow:0 20px 60px rgb(0 0 0/.35)}
+dialog::backdrop{background:rgb(10 12 14/.55)}
+.dh{padding:18px 20px 0;font-size:17px;font-weight:700;margin:0}
+.dbd{padding:2px 20px 8px}
+.df{display:flex;gap:8px;justify-content:flex-end;padding:14px 20px 18px;flex-wrap:wrap}
+.dsec{font-size:14px;font-weight:700;margin:18px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+.padw{position:relative;margin-top:12px;background:#fff;border:1px solid var(--line);border-radius:12px;height:240px}
+.padw::after{content:"";position:absolute;left:22px;right:22px;top:72%;border-top:1px dashed #c9c9c4;pointer-events:none}
+.padw span{position:absolute;left:22px;top:calc(72% - 24px);font-size:13px;color:#a3a39e;pointer-events:none}
+#pad{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block;cursor:crosshair}
+.logo{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}
+.logo .lp{height:46px;min-width:120px;border:1px dashed var(--line);border-radius:8px;background:#fff;display:grid;place-items:center;padding:4px 8px;color:#888;font-size:12.5px}
+.logo .lp img{max-height:36px;max-width:160px}
+.choice{display:grid;gap:8px;margin-top:12px}
+.choice .btn{justify-content:flex-start;min-height:52px;text-align:left}
+.choice .btn small{font-weight:400;color:var(--muted);margin-left:auto;font-size:12.5px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:calc(100% - 32px);background:var(--fg);color:var(--bg);padding:10px 12px 10px 14px;border-radius:10px;font-size:13.5px;z-index:60;display:flex;gap:10px;align-items:center;width:max-content}
+.toast button{background:none;border:0;color:inherit;font-weight:700;text-decoration:underline;min-height:34px}
+@media(max-width:999px){.toast{bottom:calc(120px + env(safe-area-inset-bottom,0px))}}
+.busy{position:fixed;inset:0;z-index:70;background:rgb(10 12 14/.5);display:grid;place-items:center}
+.busy div{background:var(--surface);border-radius:14px;padding:22px 26px;min-width:220px;text-align:center}
+.busy b{display:block;font-size:16px}.busy span{color:var(--muted);font-size:14px}
+.imgs img{display:block;width:100%;margin-top:10px;border:1px solid var(--line)}
+</style>
+
+<dialog id="dSign">
+  <h3 class="dh" id="sgTitle">서명</h3>
+  <div class="dbd"><div class="padw"><span>이 칸 안에 손가락으로 서명하세요</span><canvas id="pad"></canvas></div></div>
+  <div class="df">
+    <button type="button" class="btn ghost" id="pClear">다시 쓰기</button>
+    <button type="button" class="btn" id="pCancel">취소</button>
+    <button type="button" class="btn primary" id="pOk">서명 넣기</button>
+  </div>
+</dialog>
+
+<dialog id="dSet">
+  <h3 class="dh">확인서 설정</h3>
+  <div class="dbd">
+    <p class="dsec" style="border:0;padding-top:4px;margin-top:8px">팀 양식 <small id="setTeamNote" class="hint" style="font-weight:400"></small></p>
+    <label>로고 이미지 <small>(오른쪽 위)</small></label>
+    <div class="logo"><div class="lp" id="sLogoP">없음</div><label class="btn" for="sLogoIn" id="sLogoPick" style="margin:0">이미지 선택</label><button type="button" class="btn ghost" id="sLogoDel">빼기</button></div>
+    <input id="sLogoIn" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    <label>회사명 <small>(서명란 왼쪽 머리글)</small><input id="sCompany" placeholder="예: ○○엘리베이터㈜"></label>
+    <label>기본 확인 문구<textarea id="sConfirm"></textarea></label>
+    <label>하단 문구 1줄<input id="sFoot1" placeholder="예: ○○엘리베이터(주)"></label>
+    <label>하단 문구 2줄 <small>(작은 회색 글씨)</small><input id="sFoot2" placeholder="예: 문서 보안 등급 표기"></label>
+    <p class="dsec">내 기본값 <small class="hint" style="font-weight:400">이 기기에만 저장</small></p>
+    <div class="g2"><label>소속<input id="sOrg" placeholder="예: 중부/인천"></label><label>이름<input id="sName"></label></div>
+  </div>
+  <div class="df">
+    <button type="button" class="btn" id="setCancel">닫기</button>
+    <button type="button" class="btn primary" id="setOk">저장</button>
+  </div>
+</dialog>
+
+<dialog id="dSend">
+  <h3 class="dh" id="sendT">보내기</h3>
+  <div class="dbd" id="sendB"></div>
+  <div class="df"><button type="button" class="btn" id="sendClose">닫기</button></div>
+</dialog>
+
+<dialog id="dAsk">
+  <h3 class="dh" id="askT"></h3>
+  <div class="df"><button type="button" class="btn" id="askNo">취소</button><button type="button" class="btn primary" id="askYes">확인</button></div>
+</dialog>
+
+<div class="busy" id="busy" hidden><div><b id="busyT">파일 만드는 중</b><span id="busyS"></span></div></div>
+<div id="xhost" aria-hidden="true"></div>
+<div id="printArea"></div>
+<datalist id="dlSite"></datalist><datalist id="dlTitle"></datalist><datalist id="dlName"></datalist><datalist id="dlSpec"></datalist><datalist id="dlQty"></datalist>
+
+<script src="../firebase-config.js"></script>
+<script>
+  if (window.FIREBASE_CONFIG) ["app","auth","firestore"].forEach(m=>
+    document.write(`<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-${m}-compat.js"><\/script>`));
+</script>
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const p2=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`};
+const hm=(d=new Date())=>`${p2(d.getHours())}:${p2(d.getMinutes())}`;
+const when=ms=>{if(!ms)return '';const d=new Date(ms);return `${d.getMonth()+1}/${d.getDate()} ${hm(d)}`};
+const ymd=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');return m?[+m[1],+m[2],+m[3]]:null};
+const kdate=s=>{const p=ymd(s);return p?`${p[0]}년 ${p[1]}월 ${p[2]}일`:''};
+const rid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const clone=o=>JSON.parse(JSON.stringify(o));
+const num=v=>String(v||'').replace(/[^\d]/g,'');
+const won=n=>Number(n).toLocaleString('ko-KR');
+
+const NAMES=['비상통화장치(주장치)','비상통화장치','카도어 연동로프','카도어 연동벨트','도어 컨트롤러','도어 엔코더','도어 행거롤러','도어 슈','카상부 팬','카내 음성스피커','카 조작반 버튼','홀버튼','홀랜턴','리미트 스위치','브레이크 라이닝','메인로프','조속기 로프','인버터','메인보드','엔코더','ARD 배터리','카내 조명(LED)','핸드레일','스텝 체인'];
+const QTYS=['1 SET','1 EA','2 EA','3 EA','4 EA','1 식'];
+const TITLES=['승강기 부품교체 공사','승강기 수리 공사','승강기 도어장치 교체 공사','승강기 로프 교체 공사','에스컬레이터 부품교체 공사'];
+const TAGS=['공사 전','공사 중','공사 후'];
+const DEF_CONF='위와 같이 이상없이 교체하였음을 확인합니다.';
+const PER=10;
+const LIB={h2c:'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',pdf:'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'};
+const ME_KEY='elv-cert-me', LS_KEY='elv-cert';
+
+const recs=new Map();
+let form={}, me={}, user=null, isAdmin=false, team=false, cur=null, loaded=false, dirty=false, pushed=false;
+const mediaDirty=new Set(), mediaDel=new Set();
+try{me=JSON.parse(localStorage.getItem(ME_KEY))||{}}catch(e){}
+
+/* ---------- 문구 ---------- */
+function hangul(n){
+  n=Math.floor(n);if(!n)return '영';
+  const d=['','일','이','삼','사','오','육','칠','팔','구'],u=['','십','백','천'],b=['','만','억','조'];
+  let out='',g=0;
+  while(n>0){const part=n%10000;n=Math.floor(n/10000);
+    if(part){let t='',p=part;for(let i=0;i<4;i++){const x=p%10;p=Math.floor(p/10);if(x)t=(x===1&&i>0?'':d[x])+u[i]+t}out=t+b[g]+out}
+    g++}
+  return out;
+}
+const amountText=c=>{const n=+num(c.amount);return n?`${won(n)}원${c.vat?` (부가세 ${c.vat})`:''}`:''};
+const realRows=c=>c.rows.filter(r=>r.name||r.spec||r.qty||r.note);
+const myName=()=>me.name||(user&&(user.displayName||''))||'';
+
+/* ---------- 저장소: 팀(Firestore) 또는 이 기기 ----------
+   certs/{id}            확인서 본문(가벼움: 목록에 씀)
+   certs/{id}/media/{k}  서명 s0·s1, 사진 p… 의 이미지 (열 때만 받음)
+   settings/cert         팀 양식(로고·회사명·확인 문구·하단 문구), 관리자만 고침 */
+let fdb=null;
+const Store={
+  listen(onData,onErr){
+    if(team){
+      return fdb.collection('certs').orderBy('updated','desc').limit(400).onSnapshot(s=>{
+        const out=[];s.forEach(d=>out.push({...d.data(),id:d.id}));onData(out,s.metadata.fromCache);
+      },onErr);
+    }
+    const o=lsRead();onData(Object.values(o.certs),false);return ()=>{};
+  },
+  async media(id){
+    if(team){const s=await fdb.collection(`certs/${id}/media`).get();const o={};s.forEach(d=>o[d.id]=d.data().d||'');return o}
+    return (lsRead().media||{})[id]||{};
+  },
+  async save(main,put,del){
+    if(team){
+      const ref=fdb.collection('certs').doc(main.id),b=fdb.batch();
+      const body={...main};delete body.id;body.at=firebase.firestore.FieldValue.serverTimestamp();
+      b.set(ref,body);
+      for(const [k,d] of Object.entries(put))b.set(ref.collection('media').doc(k),{d});
+      for(const k of del)b.delete(ref.collection('media').doc(k));
+      return b.commit();
+    }
+    const o=lsRead();o.certs[main.id]=main;const m=o.media[main.id]=o.media[main.id]||{};
+    Object.assign(m,put);for(const k of del)delete m[k];
+    if(!lsWrite(o))throw Object.assign(new Error('이 기기 저장 공간이 부족합니다'),{code:'quota'});
+    recs.set(main.id,main);
+  },
+  async remove(main,keys){
+    if(team){const ref=fdb.collection('certs').doc(main.id),b=fdb.batch();for(const k of keys)b.delete(ref.collection('media').doc(k));b.delete(ref);return b.commit()}
+    const o=lsRead();delete o.certs[main.id];delete o.media[main.id];lsWrite(o);recs.delete(main.id);
+  },
+  async getForm(){
+    if(team){const d=await fdb.doc('settings/cert').get();return d.exists?d.data():{}}
+    return lsRead().form||{};
+  },
+  async putForm(f){
+    if(team)return fdb.doc('settings/cert').set({...f,by:user.uid,at:firebase.firestore.FieldValue.serverTimestamp()});
+    const o=lsRead();o.form=f;if(!lsWrite(o))throw new Error('저장 공간 부족');
+  }
+};
+function lsRead(){try{const o=JSON.parse(localStorage.getItem(LS_KEY))||{};return {certs:o.certs||{},media:o.media||{},form:o.form||{}}}catch(e){return {certs:{},media:{},form:{}}}}
+function lsWrite(o){try{localStorage.setItem(LS_KEY,JSON.stringify(o));return true}catch(e){return false}}
+
+/* ---------- 로그인 · 시작 ---------- */
+function gate(html){const g=$('#gate');g.innerHTML=html;g.hidden=false;$('#vList').hidden=$('#vEdit').hidden=true;$('.top-r').hidden=true}
+function whoLine(extra){
+  $('#who').innerHTML=(team?`<span>팀 공유 · <b>${esc(myName())}</b>${isAdmin?' · 관리자':''}</span>`:'<span>로그인 없이 이 기기에만 저장</span>')+(extra?`<span class="warn">${esc(extra)}</span>`:'');
+  fitWork();
+}
+async function boot(){
+  if(!(window.FIREBASE_CONFIG&&window.firebase)){team=false;whoLine();return start()}
+  firebase.initializeApp(window.FIREBASE_CONFIG);
+  fdb=firebase.firestore();
+  try{await fdb.enablePersistence({synchronizeTabs:true})}catch(e){}
+  const auth=firebase.auth();
+  auth.onAuthStateChanged(async u=>{
+    if(!u){
+      gate(`<h2>로그인이 필요합니다</h2><p>확인서는 팀원끼리 함께 봅니다. 점검 달력과 같은 구글 계정으로 로그인해 주세요.</p><button class="btn primary" id="gLogin" type="button">Google로 로그인</button><a class="btn" href="../">점검 달력으로</a><p id="gErr"></p>`);
+      $('#gLogin').onclick=async()=>{const p=new firebase.auth.GoogleAuthProvider();try{await auth.signInWithPopup(p)}catch(e){if(/popup-blocked|operation-not-supported/.test(e.code||''))await auth.signInWithRedirect(p);else if(e.code!=='auth/popup-closed-by-user')$('#gErr').textContent='로그인하지 못했습니다: '+(e.message||e)}};
+      return;
+    }
+    user=u;
+    try{
+      const [adm,mem]=await Promise.all([fdb.doc('meta/admin').get(),fdb.doc('members/'+u.uid).get()]);
+      isAdmin=adm.exists&&adm.data().uid===u.uid;
+      if(!mem.exists||mem.data().status!=='active'){
+        gate(`<h2>팀 승인이 필요합니다</h2><p>점검 달력에서 팀 가입을 요청하고 관리자 승인을 받은 뒤 다시 열어 주세요.</p><a class="btn primary" href="../">점검 달력으로</a>`);return;
+      }
+      if(!me.name&&mem.data().name)me.name=mem.data().name;
+    }catch(e){gate(`<h2>연결하지 못했습니다</h2><p>${esc(e.message||e)}</p><button class="btn primary" type="button" onclick="location.reload()">다시 시도</button>`);return}
+    team=true;$('#gate').hidden=true;$('.top-r').hidden=false;whoLine();start();
+  });
+}
+function rulesMissing(){
+  return isAdmin?'Firebase 콘솔에 새 규칙(firestore.rules)을 게시해야 확인서가 팀에 저장됩니다.':'관리자가 Firebase 규칙을 게시하면 확인서를 팀에 저장할 수 있습니다.';
+}
+async function start(){
+  try{form=await Store.getForm()}catch(e){form={}}
+  let first=true;
+  const t=setTimeout(()=>{if(!loaded)note('팀 서버에 아직 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.')},10000);
+  Store.listen((arr,fromCache)=>{
+    recs.clear();for(const r of arr)recs.set(r.id,r);
+    if(!fromCache)clearTimeout(t);
+    loaded=true;refreshLists();renderList();
+    if(first){first=false;route()}
+  },e=>{clearTimeout(t);loaded=true;const msg=e&&e.code==='permission-denied'?rulesMissing():'확인서 목록을 불러오지 못했습니다: '+(e.code||e.message||e);$('#lnote').dataset.err='1';note(msg);whoLine(e&&e.code==='permission-denied'?'규칙 게시 필요':'');renderList();if(first){first=false;route()}});
+}
+function route(){
+  const q=new URLSearchParams(location.search);
+  if(q.get('site')||q.get('new')){
+    const r=blank();
+    const site=(q.get('site')||'').trim(),unit=(q.get('unit')||'').trim();
+    r.site=site;r.sign[1].head=site;r.elevNo=(q.get('no')||'').trim();
+    if(unit)r.rows[0].note=unit;
+    const prev=[...recs.values()].filter(x=>x.site===site).sort((a,b)=>(b.updated||0)-(a.updated||0))[0];
+    if(prev&&prev.sign&&prev.sign[1]){r.sign[1].org=prev.sign[1].org||'';}
+    history.replaceState(null,'',location.pathname);
+    cur=r;fillForm();show('edit');setTab('form');
+  }else show('list');
+}
+
+/* ---------- 기록 ---------- */
+function blank(){
+  const t=today();
+  return {id:rid('c'),v:2,site:'',title:'',end:t,amount:'',vat:'포함',
+    rows:[{name:'',spec:'',qty:'',note:''}],confirm:form.confirm||DEF_CONF,
+    sign:[{head:form.company||'',org:me.org||'',name:myName(),sig:''},{head:'',org:'',name:'',sig:''}],
+    photos:[],elevNo:'',uid:user?user.uid:'',byName:myName(),created:Date.now(),updated:0,_media:'ready'};
+}
+function mainOf(c){
+  return {id:c.id,v:2,site:c.site,title:c.title,end:c.end,amount:c.amount,vat:c.vat,
+    rows:c.rows.map(r=>({name:r.name,spec:r.spec,qty:r.qty,note:r.note})),confirm:c.confirm,
+    sign:c.sign.map(s=>({head:s.head,org:s.org,name:s.name,has:!!s.sig})),
+    photos:c.photos.map(p=>({k:p.k,tag:p.tag,cap:p.cap})),
+    elevNo:c.elevNo||'',uid:c.uid||(user?user.uid:''),byName:c.byName||myName(),lastBy:myName(),created:c.created||Date.now(),updated:Date.now()};
+}
+function fromMain(r){
+  const c=clone(r);
+  c.rows=(c.rows&&c.rows.length?c.rows:[{name:'',spec:'',qty:'',note:''}]);
+  c.sign=(c.sign||[{},{}]).map(s=>({head:s.head||'',org:s.org||'',name:s.name||'',sig:'',has:!!s.has}));
+  c.photos=(c.photos||[]).map(p=>({k:p.k,tag:p.tag||'공사 후',cap:p.cap||'',d:''}));
+  c._media=(c.sign.some(s=>s.has)||c.photos.length)?'loading':'ready';
+  return c;
+}
+
+let saving=false,again=false,tmr=0,slowT=0;
+function schedule(){if(!cur)return;dirty=true;status('저장 대기…');clearTimeout(tmr);tmr=setTimeout(save,1500)}
+async function save(){
+  clearTimeout(tmr);
+  if(!cur)return;
+  if(cur._media==='loading'){tmr=setTimeout(save,800);return}
+  if(!cur.site.trim()&&!cur.title.trim()){status('현장명이나 공사명을 쓰면 자동 저장됩니다');return}
+  if(saving){again=true;return}
+  saving=true;status('저장 중…');
+  const main=mainOf(cur),put={},del=[...mediaDel];
+  for(const k of mediaDirty){const d=mediaGet(cur,k);if(d)put[k]=d;else del.push(k)}
+  mediaDirty.clear();mediaDel.clear();
+  cur.uid=main.uid;cur.byName=main.byName;cur.updated=main.updated;
+  clearTimeout(slowT);slowT=setTimeout(()=>status('인터넷이 연결되면 팀에 올라갑니다 (이 기기에 보관됨)'),4000);
+  try{await Store.save(main,put,del);clearTimeout(slowT);dirty=false;status((team?'팀에 저장됨 · ':'저장됨 · ')+hm(),'ok');paintMeta()}
+  catch(e){
+    clearTimeout(slowT);
+    for(const k of Object.keys(put))mediaDirty.add(k);for(const k of del)mediaDel.add(k);
+    status(e&&e.code==='permission-denied'?rulesMissing():'저장하지 못했습니다 — 저장을 다시 눌러 주세요','err');
+  }
+  saving=false;if(again){again=false;save()}
+}
+function mediaGet(c,k){if(k[0]==='s')return c.sign[+k.slice(1)]?.sig||'';const p=c.photos.find(x=>x.k===k);return p?p.d:''}
+function status(t,cls){const s=$('#st');s.textContent=t;s.className='st'+(cls?' '+cls:'')}
+
+/* ---------- 폼 ---------- */
+function fillForm(){
+  for(const el of $$('[data-k]')){const k=el.dataset.k;el.value=k==='amount'?(cur.amount?won(num(cur.amount)):''):(cur[k]??'')}
+  mediaDirty.clear();mediaDel.clear();dirty=false;
+  amtHint();renderRows();renderSigners();renderPhotos();renderPreview();banner();paintMeta();
+  status(cur.updated?`저장됨 · ${when(cur.updated)}`:'새 확인서');
+  if(cur._media==='loading')loadMedia(cur);
+}
+async function loadMedia(c){
+  try{
+    const m=await Store.media(c.id);if(c!==cur)return;
+    c.sign.forEach((s,i)=>{s.sig=m['s'+i]||''});c.photos.forEach(p=>{p.d=m[p.k]||''});
+  }catch(e){if(c===cur)toast('서명·사진을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.')}
+  if(c!==cur)return;c._media='ready';renderSigners();renderPhotos();renderPreview();
+}
+function paintMeta(){
+  const bits=[];if(cur.byName)bits.push(`작성 ${cur.byName}`);if(cur.updated)bits.push(`마지막 수정 ${cur.lastBy||cur.byName||''} · ${when(cur.updated)}`);if(cur.elevNo)bits.push(`승강기번호 ${cur.elevNo}`);
+  $('#recMeta').textContent=bits.join(' · ');
+}
+function amtHint(){const n=+num(cur.amount);$('#amtK').textContent=n?`${hangul(n)}원 · 출력: ${amountText(cur)}`:''}
+function banner(){
+  const b=$('#banner'),same=cur.site?[...recs.values()].filter(r=>r.site===cur.site&&r.id!==cur.id).length:0;
+  if(!(form.company&&form.logo)){b.className='banner warn';b.innerHTML=`<p>${isAdmin||!team?'설정에서 로고·회사명·하단 문구를 한 번 넣어 두면 회사 양식과 똑같이 출력됩니다.':'관리자가 설정에서 로고·회사명을 넣으면 회사 양식과 똑같이 출력됩니다.'}</p>${isAdmin||!team?'<button type="button" class="btn" data-act="set">설정 열기</button>':''}`;b.hidden=false}
+  else if(same&&!cur.updated){b.className='banner';b.innerHTML=`<p>이 현장 확인서가 ${same}건 더 있습니다.</p><button type="button" class="btn" data-act="sameSite">목록에서 보기</button>`;b.hidden=false}
+  else b.hidden=true;
+}
+function renderRows(){
+  const n=cur.rows.length;
+  $('#rows').innerHTML=cur.rows.map((r,i)=>`<div class="row"><div class="rh"><b>${i+1}</b><span>
+  <button type="button" class="mini" data-act="rup" data-i="${i}"${i?'':' disabled'}>위로</button>
+  <button type="button" class="mini" data-act="rdup" data-i="${i}">복사</button>
+  <button type="button" class="mini" data-act="rdel" data-i="${i}"${n>1?'':' disabled'}>삭제</button></span></div>
+  <label>품명<input data-r="${i}" data-f="name" list="dlName" value="${esc(r.name)}"></label>
+  <div class="g2"><label>규격<input data-r="${i}" data-f="spec" list="dlSpec" value="${esc(r.spec)}"></label><label>수량<input data-r="${i}" data-f="qty" list="dlQty" value="${esc(r.qty)}" placeholder="예: 1 SET"></label></div>
+  <label>비고<input data-r="${i}" data-f="note" value="${esc(r.note)}" placeholder="예: 2호기"></label></div>`).join('');
+  rowCount();
+}
+function rowCount(){const n=realRows(cur).length;$('#rowCount').textContent=n>PER?`${n}줄 · 별지 붙음`:`${n} / ${PER}줄`}
+function renderSigners(){
+  const lab=['시공사','고객'],ld=cur._media==='loading';
+  $('#signers').innerHTML=cur.sign.map((s,i)=>`<div class="sg"><h3>${lab[i]} 쪽</h3>
+  <label>머리글 ${i?'<small>(현장명을 따라 채워짐)</small>':'<small>(회사명)</small>'}<input data-s="${i}" data-f="head" value="${esc(s.head)}"></label>
+  <div class="g2"><label>소속<input data-s="${i}" data-f="org" value="${esc(s.org)}"></label><label>이름<input data-s="${i}" data-f="name" value="${esc(s.name)}"></label></div>
+  <div class="sigbox">${s.sig?`<img src="${esc(s.sig)}" alt="${lab[i]} 서명">`:ld&&s.has?'서명 불러오는 중…':'서명 없음 — 출력한 뒤 서명·날인해도 됩니다'}</div>
+  <div class="sgb"><button type="button" class="btn" data-act="sign" data-i="${i}"${ld?' disabled':''}>${s.sig?'다시 서명':'화면에 서명받기'}</button>${s.sig?`<button type="button" class="btn ghost" data-act="sclr" data-i="${i}">서명 지우기</button>`:''}</div></div>`).join('');
+}
+function renderPhotos(){
+  $('#photos').innerHTML=cur.photos.map((p,i)=>`<div class="ph">${p.d?`<img src="${esc(p.d)}" alt="공사 사진 ${i+1}">`:'<img alt="불러오는 중">'}<div>
+  <label>구분<select data-p="${i}" data-f="tag">${TAGS.map(t=>`<option${t===p.tag?' selected':''}>${t}</option>`).join('')}</select></label>
+  <label>설명<input data-p="${i}" data-f="cap" value="${esc(p.cap)}" placeholder="예: 비상통화장치 교체 (1호기)"></label>
+  <button type="button" class="mini" data-act="pdel" data-i="${i}">사진 빼기</button></div></div>`).join('');
+  $('#phCount').textContent=cur.photos.length?`${cur.photos.length}장`:'선택';
+}
+function refreshLists(){
+  const all=[...recs.values()];
+  const opt=a=>[...new Set(a.map(v=>String(v||'').trim()).filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
+  const rows=all.flatMap(r=>r.rows||[]);
+  $('#dlSite').innerHTML=opt(all.map(r=>r.site));
+  $('#dlTitle').innerHTML=opt([...TITLES,...all.map(r=>r.title)]);
+  $('#dlName').innerHTML=opt([...NAMES,...rows.map(x=>x.name)]);
+  $('#dlSpec').innerHTML=opt(rows.map(x=>x.spec));
+  $('#dlQty').innerHTML=opt([...QTYS,...rows.map(x=>x.qty)]);
+}
+function siteFollow(old,v){
+  const g=cur.sign[1];
+  if(!g.head||g.head===old){g.head=v;const el=$('[data-s="1"][data-f="head"]');if(el)el.value=v}
+  const hit=[...recs.values()].filter(r=>r.site===v).sort((a,b)=>(b.updated||0)-(a.updated||0))[0];
+  if(hit&&!g.org&&hit.sign?.[1]?.org){g.org=hit.sign[1].org;const el=$('[data-s="1"][data-f="org"]');if(el)el.value=g.org}
+}
+
+/* ---------- 출력 양식 ---------- */
+const TBHEAD='<colgroup><col style="width:82px"><col style="width:141px"><col style="width:135px"><col style="width:128px"><col style="width:134px"></colgroup><tr><th>No.</th><th>품&nbsp;&nbsp;&nbsp;명</th><th>규격</th><th>수량</th><th>비고</th></tr>';
+const rowTr=(r,i)=>`<tr><td>${i+1}</td><td class="l">${esc(r.name)}</td><td>${esc(r.spec)}</td><td>${esc(r.qty)}</td><td>${esc(r.note)}</td></tr>`;
+const emptyTr=i=>`<tr><td>${i+1}</td><td></td><td></td><td></td><td></td></tr>`;
+const foot=()=>(form.foot1||form.foot2)?`<div class="f-foot">${form.foot1?`<div>${esc(form.foot1)}</div>`:''}${form.foot2?`<div class="cls">${esc(form.foot2)}</div>`:''}</div>`:'';
+const logo=()=>/^data:image\//.test(form.logo||'')?`<img class="f-logo" src="${esc(form.logo)}" alt="">`:'';
+const pn=(i,t)=>t>1?`<div class="p-pn">${i} / ${t}</div>`:'';
+function buildPages(c){
+  const rows=realRows(c),over=rows.length>PER,first=over?rows.slice(0,PER-1):rows,rest=over?rows.slice(PER-1):[];
+  const chunks=[];for(let i=0;i<rest.length;i+=24)chunks.push(rest.slice(i,i+24));
+  const phs=c.photos.filter(p=>p.d),ph=[];for(let i=0;i<phs.length;i+=6)ph.push(phs.slice(i,i+6));
+  const total=1+chunks.length+ph.length,pages=[];
+  let body=first.map(rowTr).join('');
+  if(over)body+=`<tr><td>${PER}</td><td colspan="4" class="mu">이하 별지에 계속 (${rest.length}건)</td></tr>`;
+  else for(let i=first.length;i<PER;i++)body+=emptyTr(i);
+  const [a,b]=c.sign,sigImg=s=>s.sig?`<img src="${esc(s.sig)}" alt="">`:'';
+  pages.push(`<div class="paper">${logo()}<h1 class="f-title"><span>공사완료 확인서</span></h1>
+  <div class="f-fld"><div><b>1.현장명:</b>${esc(c.site)}</div><div><b>2.공사명:</b>${esc(c.title)}</div>
+  <div><b>3.완료일자:</b><span class="hl">${esc(kdate(c.end))}</span></div><div><b>4.공사금액:</b>${esc(amountText(c))}</div><div><b>5.공사내용</b></div></div>
+  <table class="f-tb">${TBHEAD}${body}</table>
+  <p class="f-conf">${esc(c.confirm)}</p>
+  <table class="f-sg"><colgroup><col style="width:141px"><col style="width:135px"><col style="width:128px"><col style="width:134px"></colgroup>
+  <tr><th colspan="2">${esc(a.head)}</th><th colspan="2">${esc(b.head)}</th></tr>
+  <tr><th>소속</th><td>${esc(a.org)}</td><th>소속</th><td>${esc(b.org)}</td></tr>
+  <tr><th>이름</th><td>${esc(a.name)}</td><th>이름</th><td>${esc(b.name)}</td></tr>
+  <tr class="tall"><th>서명</th><td>${sigImg(a)}</td><th>서명</th><td>${sigImg(b)}</td></tr></table>
+  ${foot()}${pn(1,total)}</div>`);
+  let n=PER-1;
+  for(const ch of chunks){
+    const bd=ch.map((r,i)=>rowTr(r,n+i)).join('');n+=ch.length;
+    pages.push(`<div class="paper sub">${logo()}<h1 class="f-title"><span>공사완료 확인서</span></h1><p class="f-sub">5.공사내용 (별지) — ${esc(c.site)}</p><table class="f-tb">${TBHEAD}${bd}</table>${foot()}${pn(pages.length+1,total)}</div>`);
+  }
+  ph.forEach((g,k)=>pages.push(`<div class="paper sub">${logo()}<h1 class="f-title"><span>공사 사진대지</span></h1>
+  <p class="f-sub">현장명: ${esc(c.site)} &nbsp;·&nbsp; 공사명: ${esc(c.title)}</p>
+  <div class="p-ph">${g.map((p,i)=>`<figure><div class="im" style="background-image:url(&quot;${esc(p.d)}&quot;)"></div><figcaption><b>${esc(p.tag)}</b>${esc(p.cap||'사진 '+(k*6+i+1))}</figcaption></figure>`).join('')}</div>${foot()}${pn(pages.length+1,total)}</div>`));
+  return pages;
+}
+let raf=0;
+function queuePreview(){cancelAnimationFrame(raf);raf=requestAnimationFrame(renderPreview)}
+function renderPreview(){if(!cur)return;$('#pages').innerHTML=buildPages(cur).map(p=>`<div class="sheet">${p}</div>`).join('');fit()}
+function fit(){const w=$('#pages').clientWidth;if(w)$('#pages').style.setProperty('--s',Math.min(1,w/794).toFixed(4))}
+const ro=new ResizeObserver(fit);ro.observe($('#pages'));
+function fitWork(){document.documentElement.style.setProperty('--hh',$('.top').offsetHeight+'px')}
+const rto=new ResizeObserver(fitWork);rto.observe($('.top'));
+
+/* ---------- 목록 ---------- */
+function note(t){$('#lnote').textContent=t}
+function renderList(){
+  const q=$('#q').value.trim().toLowerCase();
+  const arr=[...recs.values()].sort((a,b)=>(b.end||'').localeCompare(a.end||'')||(b.updated||0)-(a.updated||0));
+  if(loaded&&!$('#lnote').dataset.err)note((arr.length?`${arr.length}건 · 완료일 최신순`:'아직 작성한 확인서가 없습니다')+(team?' · 팀원 모두 함께 봅니다':' · 이 기기에만 저장됩니다'));
+  const f=arr.filter(r=>!q||[r.site,r.title,r.byName,r.lastBy,r.elevNo,...(r.rows||[]).map(x=>`${x.name} ${x.spec} ${x.note}`)].join(' ').toLowerCase().includes(q));
+  if(!f.length){$('#items').innerHTML=`<div class="empty">${!loaded?'불러오는 중…':arr.length?'찾는 확인서가 없습니다.':'아직 작성한 확인서가 없습니다.<br>현장 카드의 ‘완료확인서’나 아래 단추로 시작하세요.<br><button class="btn primary" type="button" data-act="new">새로 작성</button>'}</div>`;return}
+  $('#items').innerHTML=f.map(r=>{
+    const p=ymd(r.end)||[0,0,0],rows=(r.rows||[]).filter(x=>x.name||x.spec||x.qty||x.note),done=(r.sign||[]).filter(s=>s.has).length;
+    const mine=user&&r.uid===user.uid,canDel=!team||mine||isAdmin;
+    return `<article class="it" data-id="${esc(r.id)}"><div class="dt"><b>${p[1]?p2(p[1])+'.'+p2(p[2]):'—'}</b><span>${p[0]||''}</span></div>
+    <div><h3>${esc(r.site||'현장명 없음')}</h3><p>${esc(r.title||'공사명 없음')}${rows[0]?' · '+esc(rows[0].name)+(rows.length>1?` 외 ${rows.length-1}건`:''):''}</p><div class="chips">
+    ${r.amount?`<span class="chip">${esc(won(num(r.amount)))}원</span>`:''}${(r.photos||[]).length?`<span class="chip">사진 ${r.photos.length}장</span>`:''}
+    <span class="chip${done===2?' ok':''}">${done===2?'서명 완료':`서명 ${done}/2`}</span>${team&&r.byName?`<span class="chip">작성 ${esc(r.byName)}</span>`:''}</div></div>
+    <div class="ia"><button class="mini" type="button" data-act="dup">복제</button>${canDel?'<button class="mini" type="button" data-act="del">삭제</button>':''}</div></article>`}).join('');
+}
+function show(v){
+  $('#vEdit').hidden=v!=='edit';$('#vList').hidden=v!=='list';
+  $('#goList').setAttribute('aria-current',v==='list');
+  if(v==='list')renderList();else{fitWork();fit()}
+  scrollTo(0,0);
+}
+function setTab(t){$('#vEdit').dataset.tab=t;for(const b of $$('.tabs button'))b.setAttribute('aria-selected',b.dataset.tab===t);if(t==='prev')fit();scrollTo(0,0)}
+function toEdit(){show('edit');setTab('form');if(!pushed){history.pushState({cert:'edit'},'');pushed=true}}
+async function toList(){if(dirty)await save();if(pushed){history.back();return}show('list')}
+window.addEventListener('popstate',()=>{if(!$('#vEdit').hidden){pushed=false;if(dirty)save();show('list')}});
+
+async function openRec(id){if(dirty)await save();const r=recs.get(id);if(!r)return;cur=fromMain(r);fillForm();toEdit()}
+async function newRec(){if(dirty)await save();cur=blank();fillForm();toEdit()}
+async function dupRec(id){
+  if(dirty)await save();
+  const r=fromMain(recs.get(id));
+  Object.assign(r,{id:rid('c'),end:today(),photos:[],uid:user?user.uid:'',byName:myName(),lastBy:'',created:Date.now(),updated:0,_media:'ready'});
+  r.sign=r.sign.map(s=>({...s,sig:'',has:false}));
+  cur=r;fillForm();toEdit();status('복제본 — 완료일·서명·사진을 비웠습니다');schedule();
+}
+async function delRec(id){
+  const r=recs.get(id);if(!r)return;
+  if(!await ask(`‘${r.site||'현장명 없음'}’ 확인서를 지울까요? 팀원 화면에서도 사라집니다.`,'지우기'))return;
+  const keys=[...(r.sign||[]).map((s,i)=>s.has?'s'+i:null).filter(Boolean),...(r.photos||[]).map(p=>p.k)];
+  let media={};try{media=await Store.media(id)}catch(e){}
+  const main=clone(r);
+  try{
+    await Store.remove(main,keys);if(!team)renderList();
+    if(cur&&cur.id===id)cur=null;
+    toast('확인서를 지웠습니다',{t:'되돌리기',fn:()=>Store.save(main,media,[]).then(()=>{if(!team)renderList()},()=>toast('되돌리지 못했습니다'))});
+  }catch(e){toast(e&&e.code==='permission-denied'?'작성한 사람이나 관리자만 지울 수 있습니다.':'지우지 못했습니다. 다시 시도해 주세요.')}
+}
+
+/* ---------- 사진 ---------- */
+async function shrink(file,max,q,type='image/jpeg'){
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image();img.src=url;await img.decode();
+    const s=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight)),w=Math.round(img.naturalWidth*s),h=Math.round(img.naturalHeight*s);
+    const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');if(type==='image/jpeg'){x.fillStyle='#fff';x.fillRect(0,0,w,h)}x.drawImage(img,0,0,w,h);
+    return c.toDataURL(type,q);
+  }finally{URL.revokeObjectURL(url)}
+}
+async function addPhotos(files){
+  const list=[...files].filter(f=>f.type.startsWith('image/'));let n=0;
+  for(let i=0;i<list.length;i++){
+    status(`사진 줄이는 중… ${i+1}/${list.length}`);
+    let d='';try{d=await shrink(list[i],1280,.72)}catch(e){toast('사진을 읽지 못했습니다: '+list[i].name);continue}
+    const p={k:rid('p'),tag:cur.photos.length?'공사 후':'공사 전',cap:'',d};
+    cur.photos.push(p);mediaDirty.add(p.k);n++;renderPhotos();queuePreview();
+  }
+  if(n)schedule();else status('');
+}
+
+/* ---------- 서명 ---------- */
+const pad=$('#pad'),px=pad.getContext('2d',{willReadFrequently:true});let sgIdx=-1,inked=false,lp=null,lm=null;
+function sizePad(){const r=pad.getBoundingClientRect(),d=devicePixelRatio||1;pad.width=Math.round(r.width*d);pad.height=Math.round(r.height*d);px.setTransform(d,0,0,d,0,0);px.lineCap='round';px.lineJoin='round';px.strokeStyle='#111';px.fillStyle='#111';px.lineWidth=2.8;inked=false}
+const ppos=e=>{const r=pad.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}};
+pad.addEventListener('pointerdown',e=>{e.preventDefault();pad.setPointerCapture(e.pointerId);lp=lm=ppos(e);px.beginPath();px.arc(lp.x,lp.y,1.4,0,7);px.fill();inked=true});
+pad.addEventListener('pointermove',e=>{
+  if(!lp)return;
+  for(const ev of (e.getCoalescedEvents?e.getCoalescedEvents():[e])){const p=ppos(ev),m={x:(lp.x+p.x)/2,y:(lp.y+p.y)/2};px.beginPath();px.moveTo(lm.x,lm.y);px.quadraticCurveTo(lp.x,lp.y,m.x,m.y);px.stroke();lp=p;lm=m}
+});
+const pend=()=>{lp=lm=null};pad.addEventListener('pointerup',pend);pad.addEventListener('pointercancel',pend);
+function trimSig(){
+  const {width:w,height:h}=pad,d=px.getImageData(0,0,w,h).data;let x0=w,y0=h,x1=-1,y1=-1;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>8){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  if(x1<0)return '';
+  const m=8,sw=x1-x0+1+m*2,sh=y1-y0+1+m*2,k=Math.min(1,160/sh,560/sw);
+  const c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*k));c.height=Math.max(1,Math.round(sh*k));
+  c.getContext('2d').drawImage(pad,x0-m,y0-m,sw,sh,0,0,c.width,c.height);return c.toDataURL('image/png');
+}
+function openSign(i){sgIdx=i;const s=cur.sign[i];$('#sgTitle').textContent=`${s.head||(i?'고객':'시공사')}${s.name?' · '+s.name:''} 서명`;$('#dSign').showModal();requestAnimationFrame(sizePad)}
+$('#pClear').onclick=sizePad;
+$('#pCancel').onclick=()=>$('#dSign').close();
+$('#pOk').onclick=()=>{if(!inked){toast('서명 칸에 먼저 서명해 주세요');return}const u=trimSig();$('#dSign').close();if(u){cur.sign[sgIdx].sig=u;mediaDirty.add('s'+sgIdx);renderSigners();renderPreview();schedule()}};
+
+/* ---------- 설정 ---------- */
+const TF=[['sCompany','company'],['sConfirm','confirm'],['sFoot1','foot1'],['sFoot2','foot2']];
+let logoDraft='';
+function logoPrev(){$('#sLogoP').innerHTML=logoDraft?`<img src="${esc(logoDraft)}" alt="로고">`:'없음'}
+function openSet(){
+  const can=!team||isAdmin;
+  for(const [id,k] of TF){const el=$('#'+id);el.value=form[k]||(k==='confirm'?DEF_CONF:'');el.disabled=!can}
+  $('#sLogoPick').hidden=$('#sLogoDel').hidden=!can;
+  $('#setTeamNote').textContent=team?(can?'팀원 모두의 출력에 쓰입니다':'관리자만 바꿀 수 있습니다'):'';
+  $('#sOrg').value=me.org||'';$('#sName').value=me.name||myName();
+  logoDraft=form.logo||'';logoPrev();$('#dSet').showModal();
+}
+$('#sLogoIn').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;try{logoDraft=await shrink(f,640,1,'image/png');logoPrev()}catch(x){toast('이미지를 읽지 못했습니다')}});
+$('#sLogoDel').onclick=()=>{logoDraft='';logoPrev()};
+$('#setCancel').onclick=()=>$('#dSet').close();
+$('#setOk').onclick=async()=>{
+  me={org:$('#sOrg').value.trim(),name:$('#sName').value.trim()};try{localStorage.setItem(ME_KEY,JSON.stringify(me))}catch(e){}
+  $('#dSet').close();
+  if(!team||isAdmin){
+    const f={};for(const [id,k] of TF)f[k]=$('#'+id).value.trim();f.logo=logoDraft;
+    try{await Store.putForm(f);form=f;toast('설정을 저장했습니다')}catch(e){toast(e&&e.code==='permission-denied'?'관리자만 팀 양식을 바꿀 수 있습니다':'설정을 저장하지 못했습니다')}
+  }else toast('내 기본값을 저장했습니다');
+  if(cur){const g=cur.sign[0];if(!g.head)g.head=form.company||'';if(!g.org)g.org=me.org;if(!g.name)g.name=myName();
+    for(const el of $$('[data-s="0"]'))el.value=g[el.dataset.f]??'';banner();renderPreview();if(cur.updated||cur.site)schedule()}
+};
+
+/* ---------- 인쇄 · 보내기 ---------- */
+const libP={};
+function lib(k){return libP[k]||(libP[k]=new Promise((ok,no)=>{const s=document.createElement('script');s.src=LIB[k];s.onload=ok;s.onerror=()=>{delete libP[k];s.remove();no(new Error(k))};document.head.appendChild(s)}))}
+const preload=src=>new Promise(ok=>{if(!src)return ok();const i=new Image();i.onload=i.onerror=()=>ok();i.src=src});
+const imgsOf=c=>[form.logo,...c.sign.map(s=>s.sig),...c.photos.map(p=>p.d)];
+function busy(t,s){const b=$('#busy');if(t===false){b.hidden=true;return}$('#busyT').textContent=t;$('#busyS').textContent=s||'';b.hidden=false}
+async function doPrint(){
+  if(cur._media==='loading'){toast('서명·사진을 불러오는 중입니다. 잠시 뒤 다시 눌러 주세요.');return}
+  if(dirty)save();
+  $('#printArea').innerHTML=buildPages(cur).join('');
+  await Promise.all(imgsOf(cur).map(preload));
+  try{await document.fonts.ready}catch(e){}
+  window.print();
+}
+window.addEventListener('afterprint',()=>{$('#printArea').innerHTML=''});
+async function canvases(){
+  busy('파일 만드는 중','도구를 불러오는 중…');
+  await lib('h2c');try{await document.fonts.ready}catch(e){}
+  const host=$('#xhost');host.innerHTML=buildPages(cur).join('');
+  await Promise.all(imgsOf(cur).map(preload));
+  const els=[...host.children],out=[];
+  try{for(let i=0;i<els.length;i++){busy('파일 만드는 중',`${i+1} / ${els.length}쪽`);out.push(await html2canvas(els[i],{scale:2,backgroundColor:'#ffffff',logging:false,scrollX:0,scrollY:0,windowWidth:1280}))}}
+  finally{host.innerHTML=''}
+  return out;
+}
+const fname=ext=>`공사완료확인서_${(cur.site||'현장').replace(/[\\/:*?"<>|#&'%]/g,'').trim()}_${(cur.end||today()).replace(/-/g,'')}.${ext}`;
+function summary(c){
+  const L=['[공사완료 확인서]',`1.현장명: ${c.site}`,`2.공사명: ${c.title}`,`3.완료일자: ${kdate(c.end)}`,`4.공사금액: ${amountText(c)}`,'5.공사내용'];
+  realRows(c).forEach((r,i)=>L.push(`  ${i+1}. ${[r.name,r.spec,r.qty,r.note].filter(Boolean).join(' / ')}`));
+  if(c.photos.length)L.push(`첨부: 공사 사진 ${c.photos.length}장`);
+  L.push('',c.confirm);return L.join('\n');
+}
+async function copyText(t){
+  try{await navigator.clipboard.writeText(t);return true}
+  catch(e){const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:-1000px;opacity:0';document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}ta.remove();return ok}
+}
+function openSend(){
+  if(cur._media==='loading'){toast('서명·사진을 불러오는 중입니다. 잠시 뒤 다시 눌러 주세요.');return}
+  $('#sendT').textContent='보내기';
+  $('#sendB').innerHTML=`<p class="hint" style="margin-top:8px">카톡·메일로 보낼 파일을 만듭니다.</p><div class="choice">
+  <button type="button" class="btn" data-send="pdf">PDF 파일 <small>A4 그대로</small></button>
+  <button type="button" class="btn" data-send="jpg">이미지(JPG) <small>카톡 미리보기용</small></button>
+  <button type="button" class="btn" data-send="txt">문구 복사 <small>글로 붙여 넣기</small></button></div>`;
+  $('#dSend').showModal();
+}
+async function makeFile(kind){
+  if(dirty)save();
+  const cs=await canvases();
+  if(kind==='pdf'){
+    busy('PDF 만드는 중','');await lib('pdf');
+    const doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});
+    cs.forEach((c,i)=>{if(i)doc.addPage();doc.addImage(c.toDataURL('image/jpeg',.92),'JPEG',0,0,210,297)});
+    return {blob:doc.output('blob'),name:fname('pdf'),type:'application/pdf'};
+  }
+  const gap=24,w=cs[0].width,h=cs.reduce((a,c)=>a+c.height,0)+gap*(cs.length-1);
+  const o=document.createElement('canvas');o.width=w;o.height=h;const x=o.getContext('2d');x.fillStyle='#d9d9d6';x.fillRect(0,0,w,h);
+  let y=0;for(const c of cs){x.drawImage(c,0,y);y+=c.height+gap}
+  return {blob:await new Promise(ok=>o.toBlob(ok,'image/jpeg',.9)),name:fname('jpg'),type:'image/jpeg'};
+}
+function download(f){const a=document.createElement('a');a.href=URL.createObjectURL(f.blob);a.download=f.name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);toast('내려받았습니다 · '+f.name)}
+$('#sendB').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-send]');if(!b)return;const kind=b.dataset.send;
+  if(kind==='txt'){const ok=await copyText(summary(cur));$('#dSend').close();toast(ok?'확인서 내용을 복사했습니다. 카톡·메일에 붙여 넣으세요.':'복사하지 못했습니다');return}
+  let f;try{f=await makeFile(kind)}catch(err){busy(false);toast('파일을 만들지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.');return}
+  busy(false);
+  const file=new File([f.blob],f.name,{type:f.type}),canShare=!!(navigator.canShare&&navigator.canShare({files:[file]}));
+  $('#sendT').textContent='파일이 준비됐습니다';
+  $('#sendB').innerHTML=`<p class="hint" style="margin-top:8px">${esc(f.name)} · ${Math.max(1,Math.round(f.blob.size/1024))}KB</p><div class="choice">
+  ${canShare?'<button type="button" class="btn primary" id="doShare">카톡 등으로 보내기</button>':''}<button type="button" class="btn" id="doDown">기기에 내려받기</button></div>`;
+  if(canShare)$('#doShare').onclick=async()=>{try{await navigator.share({files:[file],title:f.name});$('#dSend').close()}catch(x){if(x.name!=='AbortError'){download(f);$('#dSend').close()}}};
+  $('#doDown').onclick=()=>{download(f);$('#dSend').close()};
+});
+$('#sendClose').onclick=()=>$('#dSend').close();
+
+/* ---------- 알림 · 확인 ---------- */
+let tt=0;
+function toast(msg,act){
+  $$('.toast').forEach(e=>e.remove());clearTimeout(tt);
+  const d=document.createElement('div');d.className='toast';d.setAttribute('role','status');
+  const s=document.createElement('span');s.textContent=msg;d.append(s);
+  if(act){const b=document.createElement('button');b.type='button';b.textContent=act.t;b.onclick=()=>{d.remove();act.fn()};d.append(b)}
+  document.body.append(d);tt=setTimeout(()=>d.remove(),act?7000:3800);
+}
+function ask(q,yes){return new Promise(ok=>{$('#askT').textContent=q;$('#askYes').textContent=yes||'확인';const d=$('#dAsk');const done=v=>{d.close();ok(v)};$('#askYes').onclick=()=>done(true);$('#askNo').onclick=()=>done(false);d.oncancel=()=>ok(false);d.showModal()})}
+
+/* ---------- 이벤트 ---------- */
+$('#form').addEventListener('submit',e=>e.preventDefault());
+$('#form').addEventListener('input',e=>{
+  const t=e.target;if(!cur||t.id==='phIn')return;
+  if(t.dataset.k){
+    const k=t.dataset.k,old=cur[k];
+    cur[k]=k==='amount'?num(t.value):t.value;
+    if(k==='site')siteFollow(old,t.value);
+    if(k==='amount'||k==='vat')amtHint();
+  }
+  else if(t.dataset.r!=null){cur.rows[+t.dataset.r][t.dataset.f]=t.value;rowCount()}
+  else if(t.dataset.p!=null)cur.photos[+t.dataset.p][t.dataset.f]=t.value;
+  else if(t.dataset.s!=null)cur.sign[+t.dataset.s][t.dataset.f]=t.value;
+  else return;
+  queuePreview();schedule();
+});
+$('[data-k="amount"]').addEventListener('blur',e=>{const n=num(e.target.value);e.target.value=n?won(n):''});
+$('#phIn').addEventListener('change',e=>{const f=e.target.files;if(f&&f.length)addPhotos(f);e.target.value=''});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');
+  if(!b){const it=e.target.closest('.it');if(it)openRec(it.dataset.id);return}
+  const a=b.dataset.act,i=+b.dataset.i,id=b.closest('.it')?.dataset.id;
+  if(a==='new')return newRec();
+  if(a==='set')return openSet();
+  if(a==='dup')return dupRec(id);
+  if(a==='del')return delRec(id);
+  if(a==='sign')return openSign(i);
+  if(a==='sameSite'){$('#q').value=cur.site;return toList()}
+  if(a==='radd')cur.rows.push({name:'',spec:'',qty:'',note:''});
+  else if(a==='rdel')cur.rows.splice(i,1);
+  else if(a==='rup'&&i>0)[cur.rows[i-1],cur.rows[i]]=[cur.rows[i],cur.rows[i-1]];
+  else if(a==='rdup')cur.rows.splice(i+1,0,{...cur.rows[i]});
+  else if(a==='pdel'){const p=cur.photos.splice(i,1)[0];if(p){mediaDirty.delete(p.k);mediaDel.add(p.k)}}
+  else if(a==='sclr'){cur.sign[i].sig='';mediaDirty.add('s'+i)}
+  else return;
+  if(a[0]==='r'){renderRows();if(a==='radd'){const ins=$$('#rows .row');ins[ins.length-1].querySelector('input').focus()}}
+  else if(a==='pdel')renderPhotos();else renderSigners();
+  renderPreview();schedule();
+});
+$('#pages').addEventListener('click',()=>{$('#pages').classList.toggle('zoom');fit()});
+$$('.tabs button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+$('#goList').onclick=toList;
+$('#goNew').onclick=newRec;
+$('#goSet').onclick=openSet;
+$('#q').addEventListener('input',renderList);
+$('#bSave').onclick=()=>save();
+$('#bPrint').onclick=doPrint;
+$('#bSend').onclick=openSend;
+window.addEventListener('pagehide',()=>{if(dirty)save()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&dirty)save()});
+
+$('#who').textContent=window.FIREBASE_CONFIG?'팀 서버에 연결하는 중…':'';
+if(!/[?&](site|new)=/.test(location.search))show('list');
+boot();
+setTimeout(()=>{lib('h2c').catch(()=>{});lib('pdf').catch(()=>{})},4000);
+}
+</script>
+</body>
+</html>

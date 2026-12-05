@@ -537,6 +537,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
     <h1>내 현장 점검 달력</h1>
     <div class="top-r">
       <button type="button" class="sample" id="modeBadge" aria-haspopup="dialog" title="통신 상태 보기">샘플 데이터</button>
+      <a class="gear wbvf-open" id="openCert" href="cert/">확인서</a>
       <a class="gear wbvf-open" id="openWbvf" href="wbvf/">WBVF TOOL</a>
       <button class="gear" id="openReport" aria-pressed="false">보고서</button>
       <button class="gear" id="openSettings" aria-label="설정">설정</button>
@@ -1325,7 +1326,7 @@ function memoLine(s){
   if (m.pw) bits.push(`<span>출입 비밀번호 있음</span>`);
   if (m.ctrl) bits.push(`<span>제어반 ${esc(m.ctrl)}</span>`);
   if (m.note) bits.push(`<span>${esc(m.note.length>40 ? m.note.slice(0,40)+"…" : m.note)}</span>`);
-  return `<div class="memo-line">${bits.join("")}<span class="memo-btns"><button class="memo-btn" data-act="memo" data-id="${s.id}">${bits.length?"메모 보기":"메모 쓰기"}</button><button class="memo-btn" data-act="brief" data-id="${s.id}">브리핑 복사</button>${canMoveTeam() ? `<button class="memo-btn" data-act="team" data-id="${s.id}">팀 옮기기</button>` : ""}</span></div>`;
+  return `<div class="memo-line">${bits.join("")}<span class="memo-btns"><button class="memo-btn" data-act="memo" data-id="${s.id}">${bits.length?"메모 보기":"메모 쓰기"}</button><button class="memo-btn" data-act="brief" data-id="${s.id}">브리핑 복사</button><button class="memo-btn" data-act="cert" data-id="${s.id}">완료확인서</button>${canMoveTeam() ? `<button class="memo-btn" data-act="team" data-id="${s.id}">팀 옮기기</button>` : ""}</span></div>`;
 }
 let memoSite = null, memoOpen = null;
 const memoKeyOf = (k, s)=>k==="b" ? buldKey(s) : String(s.elevNo);
@@ -1387,6 +1388,12 @@ async function copyText(t){
 /* 정보센터 점검 입력 바로가기: 승강기번호를 복사하고 입력 화면을 연다 (공공데이터 API는 조회 전용이라 앱에서 직접 등록은 못 함) */
 const INPUT_URL_DEFAULT = "https://www.elevator.go.kr";
 function inputUrl(){ const u = String(loadCfg().inputUrl||"").trim(); return /^https?:\/\//i.test(u) ? u : INPUT_URL_DEFAULT; }
+/* 공사완료 확인서(cert/): 현장명·호기·승강기번호를 채운 새 확인서로 연다 */
+function certHref(s){
+  const u = unitOf(s), unit = s.custom ? unitLabel(s) : u ? `${u}호기` : "";
+  const q = new URLSearchParams({ site: buldName(s) || s.name || "", unit, no: s.custom ? "" : String(s.elevNo || "") });
+  return "cert/?" + q.toString();
+}
 async function copyBrief(s, m){
   const ok = await copyText(briefText(s, m));
   toast(ok ? "브리핑을 복사했습니다. 카톡 대화창에 붙여 넣으세요." : "복사하지 못했습니다. 메모 보기에서 '카톡 등으로 보내기'를 써 주세요.");
@@ -2327,6 +2334,8 @@ $("view").addEventListener("click", async e=>{
     openMapSheet(s);
   } else if (act.dataset.act==="brief"){
     copyBrief(s);
+  } else if (act.dataset.act==="cert"){
+    location.href = certHref(s);
   } else if (act.dataset.act==="memo"){
     openMemo(s);
   } else if (act.dataset.act==="team"){
