@@ -82,7 +82,9 @@ const ymd = v => { const d = String(v ?? "").replace(/\D/g, ""); return d.length
 const kstHour = (new Date().getUTCHours() + 9) % 24;
 const sitesAt = (await db.doc("cache/sites").get()).get("at")?.toMillis?.() || 0;
 const sitesStale = kstHour >= 6 && Date.now() - sitesAt > 22 * 3600e3;
-if ((kstHour >= 3 && kstHour < 6) || sitesStale || process.env.FORCE_SITES) {
+const doSites = (kstHour >= 3 && kstHour < 6) || sitesStale || !!process.env.FORCE_SITES;
+const histRaw = {};   // 승강기별 검사이력: 승강기 정보 받을 때(하루 한 번) 한 번만 불러 아래 검사 일정에도 쓴다
+if (doSites) {
   if (sitesStale) console.log("새벽 실행을 놓쳐 승강기 정보를 지금 받습니다");
   const sites = {};
   await mapLimit(NOS, CONC, async no => {
@@ -99,6 +101,7 @@ if ((kstHour >= 3 && kstHour < 6) || sitesStale || process.env.FORCE_SITES) {
     try {
       const isRisk = r => /조건부|불합격/.test(String(r || ""));
       const raw = (await call("ElevatorInformationService/getElvtrInspctInqireM", { pageNo: 1, numOfRows: 30, elevator_no: no })) || [];
+      histRaw[no] = raw;
       const h = raw
         .filter(r => r.psexamYn && ymd(r.inspctDt))
         .sort((a, b) => ymd(b.inspctDt).localeCompare(ymd(a.inspctDt)) || (isRisk(a.psexamYn) - isRisk(b.psexamYn)));
@@ -156,9 +159,13 @@ await mapLimit(NOS, CONC, async no => {
   const seen = new Set((recOld.items?.[no] || []).map(r => r.d + kindOf(r.kind)));
   for (const r of rec) if (r.d >= today && !seen.has(r.d + r.kind)) fresh.push({ no, ...r });
   // 검사이력(지난 검사와 결과)도 함께 저장 → 앱 달력에 지난 검사도 보임
-  const hist = (await call("ElevatorInformationService/getElvtrInspctInqireM", { pageNo: 1, numOfRows: 10, elevator_no: no }).catch(() => null)) || [];
+  // 포털 한도를 아끼려고 검사이력은 승강기 정보 받는 실행(새벽, 하루 한 번)에서만 새로 부르고, 나머지 실행은 지난번 것을 그대로 둔다
+  const hist = histRaw[no]
+    ? histRaw[no].map(h => ({ d: String(h.inspctDt || "").replace(/\D/g, ""), kind: kindOf(h.inspctKind), office: h.inspctInsttNm || "", res: h.psexamYn || "" }))
+        .filter(x => x.d).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 10)
+    : (recOld.items?.[no] || []).filter(x => x.res !== undefined).map(({ d, kind, office, res }) => ({ d, kind, office, res }));
   const m = new Map();
-  [...rec, ...hist.map(h => ({ d: String(h.inspctDt || "").replace(/\D/g, ""), kind: kindOf(h.inspctKind), office: h.inspctInsttNm || "", res: h.psexamYn || "" }))]
+  [...rec, ...hist]
     .filter(x => x.d).forEach(x => m.set(x.d + x.kind, { ...m.get(x.d + x.kind), ...x }));
   items[no] = [...m.values()];
 });
