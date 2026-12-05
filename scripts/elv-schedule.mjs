@@ -8,6 +8,7 @@
 import admin from "firebase-admin";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { fetchSpecs, pendingNos, teamNos, readSpecItems } from "./elv-spec.mjs";
 
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
 const db = admin.firestore();
@@ -48,11 +49,21 @@ if (!login?.c) {
 }
 // 같은 로그인 정보로 이미 실패했으면 다시 시도하지 않는다 (계정 잠김 방지)
 const failedBefore = credAt === lastCred && st.ok === false;
+// 제원(유지관리 현장 관리)은 두 달에 한 번만 한꺼번에 (사용자 요청 2026-12-05). 다 받지 못한 실행 뒤에는 하루 뒤 한 번 더
+const SPEC_EVERY = 60 * 864e5;
+const specTryOk = s => !!process.env.SPEC_FORCE || Date.now() - (s.specTryAt?.toMillis?.() || 0) > 20 * 3600e3;
+const specRunDue = s => !!process.env.SPEC_FORCE || (Date.now() - (s.specAt?.toMillis?.() || 0) > SPEC_EVERY - 864e5 && Date.now() - (s.specTryAt?.toMillis?.() || 0) > 20 * 3600e3);
 if (process.env.GATE) {
   const manual = ["push", "workflow_dispatch"].includes(process.env.EVENT || "");
   const kstH = (new Date().getUTCHours() + 9) % 24, last = st.scrapeAt?.toMillis?.() || 0;
   const due = kstH >= 6 && kstH <= 21 && Date.now() - last > EVERY_H * 3600e3 - 10 * 60e3;
-  const go = !failedBefore && (credAt !== lastCred || manual || !!process.env.PROBE || due);
+  // 팀 현장 제원(유지관리 현장 관리 화면): 두 달에 한 번 전부, 새로 등록한 현장은 다음 실행에서 (하루 한 번까지)
+  const { items: specItems } = await readSpecItems(db);
+  const specTodo = pendingNos(teamNos(appCfg.nos), specItems).length;
+  const specNew = pendingNos(teamNos(appCfg.nos), specItems, Date.now(), true).length;
+  const specDue = kstH >= 6 && kstH <= 21 && ((specRunDue(st) && specTodo > 0) || (specNew > 0 && specTryOk(st)));
+  console.log("spec to fetch:", specTodo);
+  const go = !failedBefore && (credAt !== lastCred || manual || !!process.env.PROBE || due || specDue);
   console.log(go ? "할 일 있음" : failedBefore ? "같은 로그인 정보로 실패한 적이 있어 건너뜀 (앱에서 다시 저장하면 시도)" : "새로 할 일 없음");
   out("go", go ? 1 : 0); process.exit(0);
 }
@@ -63,8 +74,9 @@ let cred;
 try { cred = JSON.parse(crypto.privateDecrypt({ key: priv, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(login.c, "base64")).toString("utf8")); }
 catch (e) { await setStatus(false, "저장된 로그인 정보를 풀지 못했습니다. 앱 설정에서 다시 저장해 주세요."); console.log("decrypt failed"); process.exit(0); }
 const ID = String(cred.id || ""), PW = String(cred.pw || "");
-const hide = s => String(s ?? "").split(ID.length >= 3 ? ID : "\u0000").join("<ID>").split(PW.length >= 3 ? PW : "\u0000").join("<PW>")
-  .replace(/\d{3,}/g, m => "#".repeat(m.length)).replace(/[가-힣]{2,4}\s*님/g, "<이름>님").replace(/\s+/g, " ").trim().slice(0, 200);
+const mask = s => String(s ?? "").split(ID.length >= 3 ? ID : "\u0000").join("<ID>").split(PW.length >= 3 ? PW : "\u0000").join("<PW>")
+  .replace(/\d{3,}/g, m => "#".repeat(m.length)).replace(/[가-힣]{2,4}\s*님/g, "<이름>님").replace(/\s+/g, " ").trim();
+const hide = s => mask(s).slice(0, 200);
 
 // 3) 로그인
 const { chromium } = await import("playwright");
@@ -110,7 +122,7 @@ try {
   else { ok = true; opened = await openSchedule(); msg = opened ? "로그인 성공" : "로그인 성공 (검사일정 화면을 열지 못함)"; }
 } catch (e) { netErr = true; msg = "정보센터 접속 오류(다음 실행 때 다시 시도): " + hide(e.message).slice(0, 80); }
 console.log("login:", ok ? "ok" : "fail", "| schedule page:", opened ? "opened" : "no", "| dialogs:", dialogs.length);
-if (!ok || !opened) {
+if (!ok) {
   await setStatus(netErr ? null : ok, hide(msg), netErr ? { credAt: lastCred } : {});   // 접속 오류는 실패로 치지 않고 다음에 다시
   await browser.close(); process.exit(0);
 }
@@ -157,11 +169,10 @@ async function searchRegion(rg) {
   return good;
 }
 const items = [], counts = {}, errs = [];
-for (const rg of REGIONS) {
+for (const rg of opened ? REGIONS : []) {
   try { const rows = await searchRegion(rg); counts[rg.name] = rows.length; items.push(...rows); }
   catch (e) { errs.push(hide(e.message)); console.log("search", rg.name, "error:", hide(e.message)); }
 }
-await browser.close();
 const dom = k => [...new Set(items.map(x => x[k]))].slice(0, 12).map(hide).join("/");    // 값의 종류만 (개인 정보 아님: 검사종류·확정여부 등)
 console.log("values: kind", dom("kind"), "| fix", dom("fix"), "| sup", dom("sup"), "| type", dom("type"), "| time", [...new Set(items.map(x => x.time.replace(/\d/g, "9")))].slice(0, 8).join("/"));
 console.log("rows:", Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(", ") || "-", "| errors:", errs.length);
@@ -174,5 +185,20 @@ if (Object.keys(counts).length) {
   await schedRef.set({ at: TS(), from: ymd(from, ""), to: ymd(to, ""), counts, mine, items: uniq });
   await setStatus(true, `로그인 성공 · 검사일정 ${uniq.length}건 (${countTxt}), 그중 내 현장 ${mine}건${errs.length ? " · 일부 지역 실패" : ""}`, { scrapeAt: TS() });
 } else {
-  await setStatus(true, "로그인 성공 · 검사일정을 가져오지 못했습니다(다음 실행 때 다시)", { scrapeAt: TS() });   // 실패해도 4시간 뒤에 (자주 로그인하지 않게)
+  await setStatus(true, opened ? "로그인 성공 · 검사일정을 가져오지 못했습니다(다음 실행 때 다시)" : hide(msg), { scrapeAt: TS() });   // 실패해도 4시간 뒤에 (자주 로그인하지 않게)
 }
+
+// 5) 팀 현장 승강기 제원: 같은 로그인으로 '유지관리 현장 관리' 화면에서 (가져올 것이 있을 때만, 시간 예산 안에서. scripts/elv-spec.mjs)
+const specFull = specRunDue(st);
+if (!process.env.SKIP_SPEC && (specFull || specTryOk(st))) {          // 두 달이 안 됐으면 새로 등록한 현장만
+  try {
+    const r = await fetchSpecs(page, { db, nos: appCfg.nos || [], onlyNew: !specFull, log: (...a) => console.log(hide(a.join(" "))) });
+    const txt = `제원 ${r.have}/${r.total}대${r.left ? ` · 남은 ${r.left}대는 다음 실행에서` : ""}${r.missAll ? ` · 유지관리 현장 목록에 없는 번호 ${r.missAll}대` : ""}`;
+    // 다 받았으면 두 달 뒤에. 덜 받았으면(정보센터 오류 등) 하루 뒤 한 번 더
+    if (specFull || r.done || r.miss || r.err) await statusRef.set({ specTryAt: TS(), specStatus: txt, specLeft: r.left, ...(specFull && !r.left ? { specAt: TS() } : {}) }, { merge: true });
+  } catch (e) {
+    console.log("spec step error:", hide(String(e.message || e).split("\n")[0]).slice(0, 90));
+    await statusRef.set({ specTryAt: TS(), specStatus: "제원을 가져오지 못했습니다(하루 뒤 다시)" }, { merge: true });
+  }
+}
+await browser.close();

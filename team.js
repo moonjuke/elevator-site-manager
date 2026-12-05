@@ -9,6 +9,8 @@
   const ts = () => firebase.firestore.FieldValue.serverTimestamp();
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const T = window.Team = { user:null, me:null, isAdmin:false };
+  // 통신 상태(net.js)에 알린다. net.js 를 불러오기 전 소식은 쌓아 두었다가 넘긴다
+  const netTell = ev => { try { window.netObs ? window.netObs(ev) : (window.netQ ||= []).push(ev); } catch(_){} };
 
   let gate;
   function show(html){
@@ -63,12 +65,24 @@
     }
   }
 
+  /* 최종 접속: 앱을 열거나 (켜 둔 앱으로) 다시 돌아올 때 seen/{uid} 에 서버 시각만 남긴다.
+     members 는 승인된 팀원 모두가 읽으므로 따로 두고, 규칙에서 관리자만 읽게 한다. 10분 안에 다시 오면 쓰지 않는다 */
+  const SEEN_GAP = 10 * 60 * 1000;
+  let seenAt = 0;
+  function markSeen(){
+    if (!T.user || !T.me || Date.now() - seenAt < SEEN_GAP) return;
+    seenAt = Date.now();
+    db.doc("seen/" + T.user.uid).set({ at: ts() }).catch(() => { seenAt = 0; });
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") markSeen(); });
+
   T.boot = () => new Promise(resolve => {
     auth.onAuthStateChanged(async user => {
       T.user = user; chip();
       if (!user){ show(loginHtml); bindLogin(); return; }
       try { await enter(user); }
-      catch(e){ show(`<h2>연결 오류</h2><p>${esc(e.message||e)}</p><button id="gRetry">다시 시도</button>`); document.getElementById("gRetry").onclick = () => location.reload(); return; }
+      catch(e){ netTell({ k: "fs", err: e.code || e.message || "error", what: "로그인 확인" }); show(`<h2>연결 오류</h2><p>${esc(e.message||e)}</p><button id="gRetry">다시 시도</button>`); document.getElementById("gRetry").onclick = () => location.reload(); return; }
+      seenAt = 0; markSeen();
       chip();
       if (T.me.status !== "active"){
         forgetMemos();                                  // 내보낸 팀원 기기에 남은 팀 메모(출입 비밀번호 등)를 지운다
@@ -99,7 +113,7 @@
     const [c, s] = await Promise.all([db.doc("cache/elvlogin").get(), db.doc("settings/app").get()]);
     const x = c.exists ? c.data() : {}, l = (s.exists ? s.data() : {}).elvLogin;
     const ms = v => v?.toMillis?.() || 0;
-    return { pub: x.pub || "", ok: x.ok, status: x.status || "", statusAt: ms(x.statusAt), credAt: x.credAt || 0,
+    return { pub: x.pub || "", ok: x.ok, status: x.status || "", specStatus: x.specStatus || "", specAt: ms(x.specAt), statusAt: ms(x.statusAt), credAt: x.credAt || 0,
              saved: l?.c ? { at: ms(l.at), idHint: l.idHint || "", byName: l.byName || "" } : null };
   };
   T.saveElvLogin = async (id, pw) => {
@@ -117,6 +131,20 @@
     const d = await db.doc("cache/elvschedule").get(), x = d.exists ? d.data() : {};
     return { at: x.at?.toMillis?.() || 0, from: x.from || "", to: x.to || "", counts: x.counts || {}, items: x.items || [] };
   };
+  // GitHub Actions가 정보센터(로그인 화면) '유지관리 현장 관리'에서 가져온 팀 현장 승강기 제원
+  // (cache/elvspec0~9: 팀 현장이 많아 승강기번호 끝자리로 열 문서에 나눠 둠)
+  T.readElvSpec = async () => {
+    const ds = await Promise.all(Array.from({ length: 10 }, (_, i) => db.doc("cache/elvspec" + i).get()));
+    const items = {}; let at = 0;
+    ds.forEach(d => { if (!d.exists) return; const x = d.data(); Object.assign(items, x.items || {}); at = Math.max(at, x.at?.toMillis?.() || 0); });
+    return { at, items };
+  };
+  // 통신 상태 창: 정보센터 자동 로그인 결과만 (작은 문서), 미리 조회 기록이 언제 만들어졌는지
+  T.readElvStatus = async () => {
+    const d = await db.doc("cache/elvlogin").get(), x = d.exists ? d.data() : {}, ms = v => v?.toMillis?.() || 0;
+    return { ok: x.ok, status: x.status || "", statusAt: ms(x.statusAt), credAt: x.credAt || 0, specAt: ms(x.specAt), specStatus: x.specStatus || "" };
+  };
+  T.readCacheAt = async ym => (await db.doc("cache/" + ym).get()).get("at")?.toMillis?.() || 0;
   T.clearElvLogin = () => db.doc("settings/app").update({ elvLogin: firebase.firestore.FieldValue.delete() });
 
   // 매일 새벽·낮에 GitHub Actions가 미리 조회해 둔 기록 (cache/{yyyymm}, cache/sites)
@@ -185,10 +213,11 @@
   T.memoStore = {
     listen(onData, onErr){
       return memoRef().onSnapshot({ includeMetadataChanges: true }, d => {
+        netTell({ k: "fs", live: !d.metadata.fromCache });            // 팀 서버에 붙어 있는지 (끊기면 fromCache 로 다시 알려 줌)
         if (d.metadata.hasPendingWrites || d.metadata.fromCache) return;   // 서버가 확인해 준 내용만 본다 (안 터질 때 빈 내용으로 지우지 않게)
         const x = d.exists ? d.data() : {};
         onData({ b: x.b || {}, u: x.u || {} });
-      }, onErr);
+      }, e => { netTell({ k: "fs", err: e.code || e.message || "error", what: "실시간 연결" }); onErr(e); });
     },
     async put(kind, key, entry){
       const path = new firebase.firestore.FieldPath(kind, key);
@@ -203,13 +232,34 @@
   };
   function forgetMemos(){ try { window.memoForget?.(); } catch(e){} }
 
+  /* 최종 접속 표시: 방금 전 / N분 전 / 오늘 14:32 / 어제 09:10 / 12월 1일 (2일 전). 7일 넘게 안 들어오면 색을 바꾼다 */
+  function seenText(ms, now = Date.now()){
+    if (!ms) return { t:"기록 없음", old:false };
+    const d = new Date(ms), hm = `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+    const day = x => { const y = new Date(x); y.setHours(0,0,0,0); return y.getTime(); };
+    const days = Math.round((day(now) - day(ms)) / 864e5), min = Math.floor((now - ms) / 6e4);
+    const t = min < 5 ? "방금 전" : min < 60 ? `${min}분 전`
+      : days <= 0 ? `오늘 ${hm}` : days === 1 ? `어제 ${hm}`
+      : `${d.getFullYear() !== new Date(now).getFullYear() ? d.getFullYear() + "년 " : ""}${d.getMonth()+1}월 ${d.getDate()}일 (${days}일 전)`;
+    return { t, old: days >= 7 };
+  }
+  T.seenText = seenText;
+
   T.renderMembers = async box => {
     box.innerHTML = `<h3>팀원 관리</h3><p class="hint">불러오는 중…</p>`;
-    const q = await db.collection("members").get();
-    const rows = []; q.forEach(d => rows.push({ id:d.id, ...d.data() }));
-    rows.sort((a,b) => (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1));
-    box.innerHTML = `<h3>팀원 관리</h3>` + rows.map(m => `
-      <div class="member"><div class="nm">${esc(m.name)}${m.id === T.user.uid ? " (나)" : ""}<small>${esc(m.email)} · ${m.status === "active" ? "승인됨" : "승인 대기"}</small></div>
+    const [q, seen] = await Promise.all([
+      db.collection("members").get(),
+      db.collection("seen").get().then(s => { const o = {}; s.forEach(d => o[d.id] = d.data().at?.toMillis?.() || 0); return o; }, () => null)
+    ]);
+    const rows = []; q.forEach(d => rows.push({ id:d.id, ...d.data(), seen: seen?.[d.id] || 0 }));
+    // 승인 대기 먼저, 그다음 최근에 들어온 순
+    rows.sort((a,b) => ((a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1)) || (b.seen - a.seen));
+    const seenLine = m => { if (!seen) return ""; const s = seenText(m.seen); return `<small class="seen${s.old ? " old" : ""}">최종 접속 ${s.t}</small>`; };
+    box.innerHTML = `<h3>팀원 관리</h3>`
+      + (seen ? `<p class="hint">최종 접속은 관리자인 나에게만 보입니다.</p>`
+              : `<p class="hint">최종 접속을 보려면 Firebase 콘솔에서 새 Firestore 규칙을 게시해 주세요.</p>`)
+      + rows.map(m => `
+      <div class="member"><div class="nm">${esc(m.name)}${m.id === T.user.uid ? " (나)" : ""}<small>${esc(m.email)} · ${m.status === "active" ? "승인됨" : "승인 대기"}</small>${seenLine(m)}</div>
       ${m.id === T.user.uid ? "" : m.status === "active"
         ? `<button data-m="${m.id}" data-op="off">내보내기</button>`
         : `<button data-m="${m.id}" data-op="del">거절</button><button class="primary" data-m="${m.id}" data-op="on">승인</button>`}</div>`).join("");
@@ -219,7 +269,7 @@
       const ref = db.doc("members/" + b.dataset.m);
       if (b.dataset.op === "on") await ref.update({ status:"active" });
       else if (b.dataset.op === "off") await ref.update({ status:"pending" });
-      else await ref.delete();
+      else { await ref.delete(); db.doc("seen/" + b.dataset.m).delete().catch(() => {}); }
       T.renderMembers(box);
     };
   };

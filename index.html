@@ -278,6 +278,14 @@ html.map-full,html.map-full body{overflow:hidden}
 .top{flex-wrap:wrap;row-gap:8px}.top h1{flex:1 0 auto}.top-r{margin-left:auto;flex-wrap:wrap;justify-content:flex-end;row-gap:6px}
 @media (max-width:360px){.top-r{gap:4px}.top-r .gear{padding:4px 6px}.top-r .qr-open{padding-inline:6px;gap:3px}}
 .sample.live{color:var(--done);background:var(--done-soft)}
+/* 통신 상태 (net.js): 점 색 = 인터넷·팀 서버·공공데이터포털이 지금 되는지. 누르면 자세한 창 */
+button.sample{border:0;line-height:inherit;display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+.sample[data-net]::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+.sample[data-net="ok"]::before{background:var(--done)}
+.sample[data-net="warn"]::before{background:var(--todo)}
+.sample[data-net="bad"]::before{background:var(--risk)}
+.sample.live[data-net="warn"]{color:var(--todo);background:var(--todo-soft)}
+.sample.live[data-net="bad"]{color:var(--risk);background:var(--risk-soft)}
 .settings{background:var(--surface);border:1px solid var(--accent);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
 .settings h2{font-size:calc(15px * var(--fs,1));margin:0 0 4px}
 .settings label{font-size:calc(12.5px * var(--fs,1));font-weight:600;color:var(--muted);margin-top:6px}
@@ -351,6 +359,8 @@ html.map-full,html.map-full body{overflow:hidden}
 .member{display:flex;align-items:center;gap:8px;font-size:calc(13px * var(--fs,1));border-top:1px solid var(--line);padding-top:8px}
 .member .nm{flex:1;min-width:0}
 .member small{display:block;color:var(--muted);overflow-wrap:anywhere}
+.member small.seen{color:var(--fg)}
+.member small.seen.old{color:var(--todo)}
 .member button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 10px;font-size:calc(12.5px * var(--fs,1));font-weight:600}
 .member button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:calc(100% - 32px);background:var(--fg);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:calc(13px * var(--fs,1));z-index:40}
@@ -526,7 +536,8 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
   <header class="top">
     <h1>내 현장 점검 달력</h1>
     <div class="top-r">
-      <span class="sample" id="modeBadge">샘플 데이터</span>
+      <button type="button" class="sample" id="modeBadge" aria-haspopup="dialog" title="통신 상태 보기">샘플 데이터</button>
+      <a class="gear wbvf-open" id="openCert" href="cert/">확인서</a>
       <a class="gear wbvf-open" id="openWbvf" href="wbvf/">WBVF TOOL</a>
       <button class="gear" id="openReport" aria-pressed="false">보고서</button>
       <button class="gear" id="openSettings" aria-label="설정">설정</button>
@@ -587,7 +598,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
     <p class="status" id="connStatus" role="status"></p>
     <div id="elvLoginBox" class="elv-login" hidden>
       <h2>정보센터 검사일정 자동 조회</h2>
-      <p class="hint">정보센터 로그인 화면의 검사일정을 GitHub 서버가 대신 로그인해서 가져옵니다. 아이디·비밀번호는 이 화면에서 바로 암호화되어 저장되고, 자동 조회만 풀어 쓸 수 있습니다. 팀원 화면과 실행 기록에는 나오지 않습니다. 정보센터에서 비밀번호를 바꾸면 여기서 다시 저장해 주세요.</p>
+      <p class="hint">정보센터 로그인 화면의 검사일정과 팀 현장 승강기 상세 제원(유지관리 현장 관리, 두 달마다)을 GitHub 서버가 대신 로그인해서 가져옵니다. 아이디·비밀번호는 이 화면에서 바로 암호화되어 저장되고, 자동 조회만 풀어 쓸 수 있습니다. 팀원 화면과 실행 기록에는 나오지 않습니다. 정보센터에서 비밀번호를 바꾸면 여기서 다시 저장해 주세요.</p>
       <p class="status" id="elvLoginState" role="status"></p>
       <label for="elvId">정보센터 아이디</label>
       <input id="elvId" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
@@ -900,25 +911,32 @@ async function apiSlot(){
 }
 /* 오늘 이 기기에서 보낸 조회 수 (일반 인증키 일일 한도 참고용) */
 const API_COUNT_KEY = "elv-apicount";
-function countApi(){
-  try { const d = new Date().toDateString(), c = JSON.parse(localStorage.getItem(API_COUNT_KEY)||"{}");
-        localStorage.setItem(API_COUNT_KEY, JSON.stringify({d, n: (c.d===d ? c.n : 0) + 1})); } catch(_){}
+function countApi(svc){                                   // 서비스(API)별로도 센다: 일일 한도가 API마다 따로라서
+  try { const d = new Date().toDateString(), c = JSON.parse(localStorage.getItem(API_COUNT_KEY)||"{}"), by = c.d===d ? c.by || {} : {};
+        if (svc) by[svc] = (by[svc]||0) + 1;
+        localStorage.setItem(API_COUNT_KEY, JSON.stringify({d, n: (c.d===d ? c.n : 0) + 1, by})); } catch(_){}
 }
 function apiCountToday(){ try { const c = JSON.parse(localStorage.getItem(API_COUNT_KEY)||"{}"); return c.d===new Date().toDateString() ? c.n : 0; } catch(_){ return 0; } }
+/* 통신 상태(net.js)에 알린다. net.js 를 불러오기 전에 생긴 소식은 쌓아 두었다가 넘긴다 */
+function netTell(ev){ try { window.netObs ? window.netObs(ev) : (window.netQ ||= []).push(ev); } catch(_){} }
 async function callApi(cfg, path, params){
   const base = (cfg.proxy || "https://apis.data.go.kr").replace(/\/$/,"");
   const q = new URLSearchParams({_type:"json", ...params});
   if (cfg.key) q.set("serviceKey", cfg.key);              // 중계 서버를 쓰면 키는 서버에 보관
-  let res, text;
+  let res, text, ms = 0;
+  const svc = path.split("/")[0];
   for (let i=0; ; i++){                                   // 공공데이터포털은 가끔 연결을 끊음 → 재시도
-    await apiSlot(); countApi();
+    await apiSlot(); countApi(svc);
+    const t0 = performance.now();
     try { res = await fetch(`${base}/B553664/${path}?${q}`); text = await res.text(); }
-    catch(e){ if (i>=4) throw new Error("NETWORK"); await wait(800*(i+1)); continue; }
+    catch(e){ netTell({k:"api", svc, fail:"net", last: i>=4}); if (i>=4) throw new Error("NETWORK"); await wait(800*(i+1)); continue; }
+    ms = performance.now() - t0;
     // 초당 제한에 걸리면 모두 함께 잠시 멈췄다가 다시 (드물어야 정상)
-    if (res.status===429 || /PER_SECOND_EXCEEDS/.test(text)){ apiLimited(i); if (i < 6) continue; }
+    if (res.status===429 || /PER_SECOND_EXCEEDS/.test(text)){ apiLimited(i); netTell({k:"api", svc, ms, limited:true}); if (i < 6) continue; }
     else apiPassed();
     break;
   }
+  netTell({k:"api", svc, ms, status: res.status, head: text.slice(0, 600)});   // 응답 시간·오류 종류 (통신 상태 표시)
   if (/PER_SECOND_EXCEEDS/.test(text)) throw new Error("포털 호출이 너무 많아 잠시 막혔습니다. 조금 뒤 다시 시도해 주세요.");
   if (/REQUESTS_EXCEEDS/.test(text)) throw new Error("오늘 쓸 수 있는 조회 횟수를 다 썼습니다(공공데이터포털 일일 한도). 내일 다시 불러오거나 포털에서 운영계정을 신청해 주세요.");
   if (text.trim().startsWith("<")){                       // 오류는 XML로 옴
@@ -942,18 +960,24 @@ async function callApi(cfg, path, params){
 const SITE_KEY = "elv-site", CHK_KEY = "elv-chk";
 const jget = k=>{ try{ return JSON.parse(localStorage.getItem(k)||"{}"); }catch(e){ return {}; } };
 const jset = (k,v)=>{ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
-/* 팀 미리 조회(GitHub Actions) 일정, 한국 시각: 매일 4시, 8~20시 2시간마다, 매달 1일 0시 5분 (.github/workflows/prefetch.yml)
-   t 뒤에 처음 돌 미리 조회 시각 */
-const TEAM_RUN_H = [4, 8, 10, 12, 14, 16, 18, 20], TEAM_RUN_LATE = 40*60e3;   // 예약 실행이 늦게 시작하거나 오래 걸릴 여유
+/* 팀 미리 조회(GitHub Actions) 일정, 한국 시각: 매일 4시, 8~20시 2시간마다, 매달 1일 0시.
+   Claude 예약 작업이 10분에 깨워(보통 13분쯤 끝남) 돌고, GitHub 자체 예약(17분, .github/workflows/prefetch.yml)은 늦거나 빠지기 쉽다.
+   미리 조회는 90분 안에 이미 돌았으면 건너뛴다(scripts/prefetch.mjs) → 10분에 돈 뒤 17분 예약은 건너뜀.
+   nextTeamRun: t 뒤에 처음 오는 예정 시각 */
+const TEAM_RUN_H = [4, 8, 10, 12, 14, 16, 18, 20], TEAM_RUN_MIN = 10, TEAM_RUN_LATE = 40*60e3;   // 예약 실행이 늦게 시작하거나 오래 걸릴 여유
+const TEAM_SKIP = 90*60e3;
 function nextTeamRun(t){
   const KST = 9*3600e3, k = new Date(t + KST);
   for (let d = 0; d < 3; d++){
     const mid = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate() + d) - KST;   // 그날 한국 자정
-    const hs = (new Date(mid + KST).getUTCDate() === 1 ? [5/60] : []).concat(TEAM_RUN_H);
-    for (const h of hs){ const at = mid + h*3600e3; if (at > t) return at; }
+    const hs = (new Date(mid + KST).getUTCDate() === 1 ? [0] : []).concat(TEAM_RUN_H);
+    for (const h of hs){ const at = mid + h*3600e3 + TEAM_RUN_MIN*60e3; if (at > t) return at; }
   }
   return t + 2*3600e3;
 }
+/* 팀 미리 조회가 t에 돌았을 때 다음으로 실제 도는 시각: 90분 안의 예정은 건너뛰므로 t+90분 뒤 첫 예정.
+   16:13에 돌았으면 16시 몫이고 다음은 18:10 (16:17 예약은 건너뜀). GitHub 예약이 늦게 15:50에 돌았어도 16시 몫은 건너뛰고 18:10 */
+const nextTeamAfter = t => nextTeamRun(t + TEAM_SKIP);
 function chkFresh(c, y, m){
   if (!c) return false;
   if (c.done) return c.st !== undefined;                  // 한 번 완료된 기록은 바뀌지 않음 (점검 시간을 받기 전에 저장한 것만 한 번 더)
@@ -962,12 +986,14 @@ function chkFresh(c, y, m){
   // 이번 달 미점검: 다음 팀 미리 조회가 돌 때까지는 기기에 있는 기록을 그대로 쓴다.
   // 낮에는 2시간마다 새로 받고, 밤(20시~4시)과 새 달 첫날 새벽에는 현장마다 포털에 다시 묻지 않는다.
   // 예약 실행이 늦어지거나 빠지면 그때는 이 기기가 직접 묻는다.
-  return Date.now() < nextTeamRun(c.at||0) + TEAM_RUN_LATE;
+  // 팀 공용 기록(tm)은 그 기록을 만든 실행 다음 실행까지, 이 기기가 직접 받은 기록은 그 뒤 첫 예정까지.
+  return Date.now() < (c.tm ? nextTeamAfter(c.at||0) : nextTeamRun(c.at||0)) + TEAM_RUN_LATE;
 }
 /* 팀 공용 미리 조회 기록을 기기 보관함에 합친다 → 포털에는 빠진 것만 묻는다 */
 async function mergeShared(y, m){
   if (!window.Team?.user || !Team.readShared) return;
-  let sh; try { sh = await Team.readShared(ym(y,m)); } catch(e){ return; }
+  let sh; try { sh = await Team.readShared(ym(y,m)); } catch(e){ netTell({k:"fs", err: e.code || e.message || "error", what:"공용 기록 읽기"}); return; }
+  if (ym(y,m) === ym(TODAY.getFullYear(), TODAY.getMonth())) netTell({k:"team", at: sh.at});
   const sc = jget(SITE_KEY);
   Object.entries(sh.sites).forEach(([no, x])=>{ if (!sc[no] || sc[no].at < sh.siteAt) sc[no] = {at: sh.siteAt, site: x}; });
   jset(SITE_KEY, sc);
@@ -976,7 +1002,7 @@ async function mergeShared(y, m){
     const p = c[no], date = x.date ? +parseDate(x.date) : null;
     // 점검 시간이 없는 예전 공용 기록이면 기기에 있던 같은 날 시간은 살린다
     const keep = x.st === undefined && p?.date === date;
-    if (!p || (p.at||0) < sh.at) c[no] = {at: sh.at, done: !!x.done, date, inspector: x.inspector||"", result: x.result||null,
+    if (!p || (p.at||0) < sh.at) c[no] = {at: sh.at, tm: 1, done: !!x.done, date, inspector: x.inspector||"", result: x.result||null,
                                           st: keep ? p.st : x.st, en: keep ? p.en : x.en};
   });
   jset(CHK_KEY, store);
@@ -1164,7 +1190,7 @@ function pickSource(){
   const c = loadCfg();
   Data = ((c.key || c.proxy) && c.nos?.length && !c.sample) ? ApiSource : SampleSource;
   const b = $("modeBadge"); const live = Data===ApiSource;
-  b.textContent = live ? "실시간 연결" : "샘플 데이터"; b.classList.toggle("live", live);
+  b.textContent = live ? (window.Net?.label() || "실시간 연결") : "샘플 데이터"; b.classList.toggle("live", live);
 }
 
 /* ================= 화면 ================= */
@@ -1302,7 +1328,7 @@ function memoLine(s){
   if (m.note) bits.push(`<span>${esc(m.note.length>40 ? m.note.slice(0,40)+"…" : m.note)}</span>`);
   const pn = window.SitePhoto?.count(s.elevNo) || 0;           // 특이사항 사진은 이 폰에만 (photo.js)
   if (pn) bits.push(`<span>사진 ${pn}장</span>`);
-  return `<div class="memo-line">${bits.join("")}<span class="memo-btns"><button class="memo-btn" data-act="memo" data-id="${s.id}">${bits.length?"메모 보기":"메모 쓰기"}</button><button class="memo-btn" data-act="brief" data-id="${s.id}">브리핑 복사</button>${canMoveTeam() ? `<button class="memo-btn" data-act="team" data-id="${s.id}">팀 옮기기</button>` : ""}</span></div>`;
+  return `<div class="memo-line">${bits.join("")}<span class="memo-btns"><button class="memo-btn" data-act="memo" data-id="${s.id}">${bits.length?"메모 보기":"메모 쓰기"}</button><button class="memo-btn" data-act="brief" data-id="${s.id}">브리핑 복사</button><button class="memo-btn" data-act="cert" data-id="${s.id}">완료확인서</button>${canMoveTeam() ? `<button class="memo-btn" data-act="team" data-id="${s.id}">팀 옮기기</button>` : ""}</span></div>`;
 }
 let memoSite = null, memoOpen = null;
 const memoKeyOf = (k, s)=>k==="b" ? buldKey(s) : String(s.elevNo);
@@ -1365,6 +1391,12 @@ async function copyText(t){
 /* 정보센터 점검 입력 바로가기: 승강기번호를 복사하고 입력 화면을 연다 (공공데이터 API는 조회 전용이라 앱에서 직접 등록은 못 함) */
 const INPUT_URL_DEFAULT = "https://www.elevator.go.kr";
 function inputUrl(){ const u = String(loadCfg().inputUrl||"").trim(); return /^https?:\/\//i.test(u) ? u : INPUT_URL_DEFAULT; }
+/* 공사완료 확인서(cert/): 현장명·호기·승강기번호를 채운 새 확인서로 연다 */
+function certHref(s){
+  const u = unitOf(s), unit = s.custom ? unitLabel(s) : u ? `${u}호기` : "";
+  const q = new URLSearchParams({ site: buldName(s) || s.name || "", unit, no: s.custom ? "" : String(s.elevNo || "") });
+  return "cert/?" + q.toString();
+}
 async function copyBrief(s, m){
   const ok = await copyText(briefText(s, m));
   toast(ok ? "브리핑을 복사했습니다. 카톡 대화창에 붙여 넣으세요." : "복사하지 못했습니다. 메모 보기에서 '카톡 등으로 보내기'를 써 주세요.");
@@ -1588,7 +1620,7 @@ async function loadInspections(){
     try { const sh = await Team.readRecptn(); Object.entries(sh.items).forEach(([no, items])=>{ if (!cache[no] || (cache[no].at||0) < sh.at){ cache[no] = {at: sh.at, items}; merged++; } }); } catch(e){}
   }
   if (window.Team?.user && Team.readElvSchedule){        // 정보센터(로그인 화면)에서 가져온 인천·김포 검사일정
-    try { state.center = await Team.readElvSchedule(); } catch(e){}
+    try { state.center = await Team.readElvSchedule(); netTell({k:"elvsched", at: state.center.at}); } catch(e){}
   }
   const need = [];
   state.sites.forEach(s=>{ if (s.custom) return; const c = cache[s.id]; if (c && now - c.at < INSP_TTL) state.insp[s.id] = toItems(c.items); else need.push(s); });   // 번호 없는 기기는 정기검사 정보가 없다
@@ -2305,6 +2337,8 @@ $("view").addEventListener("click", async e=>{
     openMapSheet(s);
   } else if (act.dataset.act==="brief"){
     copyBrief(s);
+  } else if (act.dataset.act==="cert"){
+    location.href = certHref(s);
   } else if (act.dataset.act==="memo"){
     openMemo(s);
   } else if (act.dataset.act==="team"){
@@ -2732,7 +2766,7 @@ async function paintElvLogin(){
     if (!x.saved) return set("아직 저장된 로그인 정보가 없습니다.");
     const head = `저장됨 ${when(x.saved.at)} · 아이디 ${x.saved.idHint}${x.saved.byName ? ` · ${x.saved.byName}` : ""}. `;
     if (x.credAt !== x.saved.at) return set(head + "로그인 확인 대기 중입니다(30분 안에 GitHub 서버가 로그인해 봅니다)." + (x.status && x.ok == null && x.status !== "wait" ? ` 지난번: ${x.status}` : ""));
-    if (x.ok) return set(head + `${x.status} (${when(x.statusAt)})`, "ok");
+    if (x.ok) return set(head + `${x.status} (${when(x.statusAt)})` + (x.specStatus ? ` · ${x.specStatus} (${when(x.specAt)})` : ""), "ok");
     set(head + `로그인 실패: ${x.status} (${when(x.statusAt)}). 아이디·비밀번호를 확인해 다시 저장해 주세요. 계정이 잠기지 않게, 다시 저장할 때까지 재시도하지 않습니다.`, "err");
   } catch(e){ set("상태를 읽지 못했습니다: " + (e.message||e), "err"); }
 }
@@ -2923,5 +2957,6 @@ if ("serviceWorker" in navigator && location.protocol === "https:") navigator.se
 <script src="qr.js"></script>
 <script src="photo.js"></script>
 <script src="detail.js"></script>
+<script src="net.js"></script>
 </body>
 </html>
