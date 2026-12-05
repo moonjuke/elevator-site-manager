@@ -9,6 +9,8 @@
   const ts = () => firebase.firestore.FieldValue.serverTimestamp();
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const T = window.Team = { user:null, me:null, isAdmin:false };
+  // 통신 상태(net.js)에 알린다. net.js 를 불러오기 전 소식은 쌓아 두었다가 넘긴다
+  const netTell = ev => { try { window.netObs ? window.netObs(ev) : (window.netQ ||= []).push(ev); } catch(_){} };
 
   let gate;
   function show(html){
@@ -79,7 +81,7 @@
       T.user = user; chip();
       if (!user){ show(loginHtml); bindLogin(); return; }
       try { await enter(user); }
-      catch(e){ show(`<h2>연결 오류</h2><p>${esc(e.message||e)}</p><button id="gRetry">다시 시도</button>`); document.getElementById("gRetry").onclick = () => location.reload(); return; }
+      catch(e){ netTell({ k: "fs", err: e.code || e.message || "error", what: "로그인 확인" }); show(`<h2>연결 오류</h2><p>${esc(e.message||e)}</p><button id="gRetry">다시 시도</button>`); document.getElementById("gRetry").onclick = () => location.reload(); return; }
       seenAt = 0; markSeen();
       chip();
       if (T.me.status !== "active"){
@@ -137,6 +139,12 @@
     ds.forEach(d => { if (!d.exists) return; const x = d.data(); Object.assign(items, x.items || {}); at = Math.max(at, x.at?.toMillis?.() || 0); });
     return { at, items };
   };
+  // 통신 상태 창: 정보센터 자동 로그인 결과만 (작은 문서), 미리 조회 기록이 언제 만들어졌는지
+  T.readElvStatus = async () => {
+    const d = await db.doc("cache/elvlogin").get(), x = d.exists ? d.data() : {}, ms = v => v?.toMillis?.() || 0;
+    return { ok: x.ok, status: x.status || "", statusAt: ms(x.statusAt), credAt: x.credAt || 0, specAt: ms(x.specAt), specStatus: x.specStatus || "" };
+  };
+  T.readCacheAt = async ym => (await db.doc("cache/" + ym).get()).get("at")?.toMillis?.() || 0;
   T.clearElvLogin = () => db.doc("settings/app").update({ elvLogin: firebase.firestore.FieldValue.delete() });
 
   // 매일 새벽·낮에 GitHub Actions가 미리 조회해 둔 기록 (cache/{yyyymm}, cache/sites)
@@ -205,10 +213,11 @@
   T.memoStore = {
     listen(onData, onErr){
       return memoRef().onSnapshot({ includeMetadataChanges: true }, d => {
+        netTell({ k: "fs", live: !d.metadata.fromCache });            // 팀 서버에 붙어 있는지 (끊기면 fromCache 로 다시 알려 줌)
         if (d.metadata.hasPendingWrites || d.metadata.fromCache) return;   // 서버가 확인해 준 내용만 본다 (안 터질 때 빈 내용으로 지우지 않게)
         const x = d.exists ? d.data() : {};
         onData({ b: x.b || {}, u: x.u || {} });
-      }, onErr);
+      }, e => { netTell({ k: "fs", err: e.code || e.message || "error", what: "실시간 연결" }); onErr(e); });
     },
     async put(kind, key, entry){
       const path = new firebase.firestore.FieldPath(kind, key);

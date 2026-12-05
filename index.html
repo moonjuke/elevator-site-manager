@@ -278,6 +278,14 @@ html.map-full,html.map-full body{overflow:hidden}
 .top{flex-wrap:wrap;row-gap:8px}.top h1{flex:1 0 auto}.top-r{margin-left:auto;flex-wrap:wrap;justify-content:flex-end;row-gap:6px}
 @media (max-width:360px){.top-r{gap:4px}.top-r .gear{padding:4px 6px}.top-r .qr-open{padding-inline:6px;gap:3px}}
 .sample.live{color:var(--done);background:var(--done-soft)}
+/* 통신 상태 (net.js): 점 색 = 인터넷·팀 서버·공공데이터포털이 지금 되는지. 누르면 자세한 창 */
+button.sample{border:0;line-height:inherit;display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+.sample[data-net]::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+.sample[data-net="ok"]::before{background:var(--done)}
+.sample[data-net="warn"]::before{background:var(--todo)}
+.sample[data-net="bad"]::before{background:var(--risk)}
+.sample.live[data-net="warn"]{color:var(--todo);background:var(--todo-soft)}
+.sample.live[data-net="bad"]{color:var(--risk);background:var(--risk-soft)}
 .settings{background:var(--surface);border:1px solid var(--accent);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
 .settings h2{font-size:calc(15px * var(--fs,1));margin:0 0 4px}
 .settings label{font-size:calc(12.5px * var(--fs,1));font-weight:600;color:var(--muted);margin-top:6px}
@@ -528,7 +536,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
   <header class="top">
     <h1>내 현장 점검 달력</h1>
     <div class="top-r">
-      <span class="sample" id="modeBadge">샘플 데이터</span>
+      <button type="button" class="sample" id="modeBadge" aria-haspopup="dialog" title="통신 상태 보기">샘플 데이터</button>
       <a class="gear wbvf-open" id="openWbvf" href="wbvf/">WBVF TOOL</a>
       <button class="gear" id="openReport" aria-pressed="false">보고서</button>
       <button class="gear" id="openSettings" aria-label="설정">설정</button>
@@ -902,25 +910,32 @@ async function apiSlot(){
 }
 /* 오늘 이 기기에서 보낸 조회 수 (일반 인증키 일일 한도 참고용) */
 const API_COUNT_KEY = "elv-apicount";
-function countApi(){
-  try { const d = new Date().toDateString(), c = JSON.parse(localStorage.getItem(API_COUNT_KEY)||"{}");
-        localStorage.setItem(API_COUNT_KEY, JSON.stringify({d, n: (c.d===d ? c.n : 0) + 1})); } catch(_){}
+function countApi(svc){                                   // 서비스(API)별로도 센다: 일일 한도가 API마다 따로라서
+  try { const d = new Date().toDateString(), c = JSON.parse(localStorage.getItem(API_COUNT_KEY)||"{}"), by = c.d===d ? c.by || {} : {};
+        if (svc) by[svc] = (by[svc]||0) + 1;
+        localStorage.setItem(API_COUNT_KEY, JSON.stringify({d, n: (c.d===d ? c.n : 0) + 1, by})); } catch(_){}
 }
 function apiCountToday(){ try { const c = JSON.parse(localStorage.getItem(API_COUNT_KEY)||"{}"); return c.d===new Date().toDateString() ? c.n : 0; } catch(_){ return 0; } }
+/* 통신 상태(net.js)에 알린다. net.js 를 불러오기 전에 생긴 소식은 쌓아 두었다가 넘긴다 */
+function netTell(ev){ try { window.netObs ? window.netObs(ev) : (window.netQ ||= []).push(ev); } catch(_){} }
 async function callApi(cfg, path, params){
   const base = (cfg.proxy || "https://apis.data.go.kr").replace(/\/$/,"");
   const q = new URLSearchParams({_type:"json", ...params});
   if (cfg.key) q.set("serviceKey", cfg.key);              // 중계 서버를 쓰면 키는 서버에 보관
-  let res, text;
+  let res, text, ms = 0;
+  const svc = path.split("/")[0];
   for (let i=0; ; i++){                                   // 공공데이터포털은 가끔 연결을 끊음 → 재시도
-    await apiSlot(); countApi();
+    await apiSlot(); countApi(svc);
+    const t0 = performance.now();
     try { res = await fetch(`${base}/B553664/${path}?${q}`); text = await res.text(); }
-    catch(e){ if (i>=4) throw new Error("NETWORK"); await wait(800*(i+1)); continue; }
+    catch(e){ netTell({k:"api", svc, fail:"net", last: i>=4}); if (i>=4) throw new Error("NETWORK"); await wait(800*(i+1)); continue; }
+    ms = performance.now() - t0;
     // 초당 제한에 걸리면 모두 함께 잠시 멈췄다가 다시 (드물어야 정상)
-    if (res.status===429 || /PER_SECOND_EXCEEDS/.test(text)){ apiLimited(i); if (i < 6) continue; }
+    if (res.status===429 || /PER_SECOND_EXCEEDS/.test(text)){ apiLimited(i); netTell({k:"api", svc, ms, limited:true}); if (i < 6) continue; }
     else apiPassed();
     break;
   }
+  netTell({k:"api", svc, ms, status: res.status, head: text.slice(0, 600)});   // 응답 시간·오류 종류 (통신 상태 표시)
   if (/PER_SECOND_EXCEEDS/.test(text)) throw new Error("포털 호출이 너무 많아 잠시 막혔습니다. 조금 뒤 다시 시도해 주세요.");
   if (/REQUESTS_EXCEEDS/.test(text)) throw new Error("오늘 쓸 수 있는 조회 횟수를 다 썼습니다(공공데이터포털 일일 한도). 내일 다시 불러오거나 포털에서 운영계정을 신청해 주세요.");
   if (text.trim().startsWith("<")){                       // 오류는 XML로 옴
@@ -969,7 +984,8 @@ function chkFresh(c, y, m){
 /* 팀 공용 미리 조회 기록을 기기 보관함에 합친다 → 포털에는 빠진 것만 묻는다 */
 async function mergeShared(y, m){
   if (!window.Team?.user || !Team.readShared) return;
-  let sh; try { sh = await Team.readShared(ym(y,m)); } catch(e){ return; }
+  let sh; try { sh = await Team.readShared(ym(y,m)); } catch(e){ netTell({k:"fs", err: e.code || e.message || "error", what:"공용 기록 읽기"}); return; }
+  if (ym(y,m) === ym(TODAY.getFullYear(), TODAY.getMonth())) netTell({k:"team", at: sh.at});
   const sc = jget(SITE_KEY);
   Object.entries(sh.sites).forEach(([no, x])=>{ if (!sc[no] || sc[no].at < sh.siteAt) sc[no] = {at: sh.siteAt, site: x}; });
   jset(SITE_KEY, sc);
@@ -1166,7 +1182,7 @@ function pickSource(){
   const c = loadCfg();
   Data = ((c.key || c.proxy) && c.nos?.length && !c.sample) ? ApiSource : SampleSource;
   const b = $("modeBadge"); const live = Data===ApiSource;
-  b.textContent = live ? "실시간 연결" : "샘플 데이터"; b.classList.toggle("live", live);
+  b.textContent = live ? (window.Net?.label() || "실시간 연결") : "샘플 데이터"; b.classList.toggle("live", live);
 }
 
 /* ================= 화면 ================= */
@@ -1587,7 +1603,7 @@ async function loadInspections(){
     try { const sh = await Team.readRecptn(); Object.entries(sh.items).forEach(([no, items])=>{ if (!cache[no] || (cache[no].at||0) < sh.at){ cache[no] = {at: sh.at, items}; merged++; } }); } catch(e){}
   }
   if (window.Team?.user && Team.readElvSchedule){        // 정보센터(로그인 화면)에서 가져온 인천·김포 검사일정
-    try { state.center = await Team.readElvSchedule(); } catch(e){}
+    try { state.center = await Team.readElvSchedule(); netTell({k:"elvsched", at: state.center.at}); } catch(e){}
   }
   const need = [];
   state.sites.forEach(s=>{ if (s.custom) return; const c = cache[s.id]; if (c && now - c.at < INSP_TTL) state.insp[s.id] = toItems(c.items); else need.push(s); });   // 번호 없는 기기는 정기검사 정보가 없다
@@ -2919,5 +2935,6 @@ if ("serviceWorker" in navigator && location.protocol === "https:") navigator.se
 </script>
 <script src="qr.js"></script>
 <script src="detail.js"></script>
+<script src="net.js"></script>
 </body>
 </html>
