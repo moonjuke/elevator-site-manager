@@ -56,6 +56,18 @@ service cloud.firestore {
       allow create, update: if isActive() && doc == 'all' && request.resource.data.keys().hasOnly(['b', 'u']);
     }
 
+    // 공사완료 확인서(cert/): 승인된 팀원 모두 보고 쓰고 고침. 작성자(uid)는 처음 쓴 사람으로 고정, 지우기는 작성자 또는 관리자.
+    // 서명·사진 이미지는 아래 media 에 따로 두어 목록을 가볍게 한다. 팀 양식(로고·회사명·하단 문구)은 위 settings/cert (관리자만 고침)
+    match /certs/{id} {
+      allow read: if isActive();
+      allow create: if isActive() && request.resource.data.uid == request.auth.uid;
+      allow update: if isActive() && request.resource.data.uid == resource.data.uid;
+      allow delete: if isActive() && (resource.data.uid == request.auth.uid || isAdmin());
+      match /media/{k} {
+        allow read, write: if isActive();
+      }
+    }
+
     // 직접 완료 기록: 승인된 팀원이 자기 이름으로 기록, 지우기는 기록한 사람 또는 관리자
     match /manual/{id} {
       allow read: if isActive();
