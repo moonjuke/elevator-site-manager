@@ -14,7 +14,7 @@ const DAY = 864e5;
 export const SPEC = {
   refresh: 60 * DAY,          // 가져온 제원은 두 달마다 새로 (제원은 거의 안 바뀜)
   missRetry: 7 * DAY,         // 현장 목록에서 못 찾은 번호는 일주일 뒤 다시
-  budget: 11 * 60e3,          // 한 번 실행에 쓰는 시간 (넘으면 다음 실행에서 이어서)
+  budget: (Number(process.env.SPEC_BUDGET_MIN) || 11) * 60e3,   // 한꺼번에 받을 때만 SPEC_BUDGET_MIN 으로 늘림          // 한 번 실행에 쓰는 시간 (넘으면 다음 실행에서 이어서)
   pauseUnit: 1500,            // 호기 하나 받고 쉬는 시간
   pauseBuld: 1200,            // 건물 화면을 바꾸기 전 쉬는 시간
 };
