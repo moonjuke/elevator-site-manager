@@ -8,7 +8,7 @@
    - 정보센터 자동 로그인: cache/elvlogin(로그인 결과), cache/elvschedule(검사일정 받은 시각)
    확인용 접속은 인증키 없이 첫 화면에만 보내므로 포털 조회 횟수(API별 하루 10,000건)에 들어가지 않는다.
    '지금 확인'을 누를 때만 실제 조회 1건을 보낸다.
-   index.html 본문 스크립트의 전역(Data, ApiSource, loadRunning, prog, apiPausedUntil, apiRate, nextTeamRun, TEAM_RUN_LATE,
+   index.html 본문 스크립트의 전역(Data, ApiSource, loadRunning, prog, apiPausedUntil, apiRate, nextTeamAfter, TEAM_RUN_LATE,
    memoAll, memoPending, loadCfg, allNos, callApi, ym, TODAY, API_COUNT_KEY)을 쓴다. 그 스크립트 다음에 불러야 한다. */
 (function(){
   const KEY = "elv-net", FAIL_HOLD_MS = 10*60e3, PING_MS = 60e3, OPEN_PING_MS = 15e3, CENTER_PING_MS = 30e3, SLOW_MS = 3000, PING_SLOW_MS = 1500, RECONNECT_MS = 20e3;
@@ -247,7 +247,7 @@
     const r = {id: "team", name: "팀 자동 조회 (GitHub, 점검 기록 미리 받기)", sub: []};
     const at = N.team.at, now = Date.now();
     if (!at) return Object.assign(r, {lv: "off", st: "기록 없음", sub: ["이번 달 공용 기록을 아직 못 봤습니다."]});
-    let next = 0; try { next = nextTeamRun(at); } catch(_){}
+    let next = 0; try { next = nextTeamAfter(at); } catch(_){}   // 90분 안의 예정은 건너뛰므로 16:13 실행 → 다음 18:10
     const late = next && now > next + runLate();
     Object.assign(r, {lv: late ? "warn" : "ok", st: late ? "늦음" : "정상"});
     r.sub.push(`마지막 실행 ${when(at)}${!next ? "" : now < next ? ` · 다음 예정 ${hm(next)}` : late ? ` · ${hm(next)} 예정분이 안 옴` : ` · ${hm(next)} 예정분 기다리는 중`}`);
