@@ -100,6 +100,9 @@ export async function fetchSpecs(page, { db, nos, log = console.log }) {
     try { const j = await r.json(), row = j?.ds_list?.[0]; if (row && "SPEC_ITEM_NAME" in row) specAt = Date.now(); } catch (_) {}
   };
   page.on("response", onRes);
+  let dialogs = 0, debugSearch = false;
+  const onDialog = () => { dialogs++; };                                            // 알림창은 elv-schedule.mjs 가 닫는다
+  page.on("dialog", onDialog);
   const path = () => new URL(page.url()).pathname;
   const loggedOut = () => /\/login\//i.test(path());
 
@@ -118,13 +121,15 @@ export async function fetchSpecs(page, { db, nos, log = console.log }) {
   async function openBuilding(no) {
     if (!/MendngrSptBldL\.do/.test(page.url())) await openList();
     await page.fill("#elevatorNo", no.padStart(7, "0"));
-    const resp = page.waitForResponse(async r => {
-      if (!/\/comm\/wcc\/selectData\.do/.test(r.url())) return false;
-      const j = await r.json().catch(() => null);
-      return !!j?.resultMap && Array.isArray(j.resultMap.list) && ("totalCount" in j.resultMap || "paging" in j.resultMap);
-    }, { timeout: 30000 });
+    // 검색 결과: fn_search() 뒤 처음 오는 selectData 응답. 결과가 없는 번호(우리 업체 유지관리가 아닌 호기 등)는
+    // 응답 모양이 다르거나 알림창만 뜨고 응답이 없기도 해서, 어떤 응답이든 받고 15초 안에 없으면 '못 찾음'으로 본다
+    const resp = page.waitForResponse(r => /\/comm\/wcc\/selectData\.do/.test(r.url()), { timeout: 15000 }).catch(() => null);
+    const d0 = dialogs;
     await page.evaluate(() => fn_search());
-    const list = (await (await resp).json()).resultMap.list || [];
+    const r = await resp;
+    const j = r ? await r.json().catch(() => null) : null;
+    const list = Array.isArray(j?.resultMap?.list) ? j.resultMap.list : [];
+    if (!r && !debugSearch) { debugSearch = true; log(`spec debug: search no response, dialogs ${dialogs - d0}, rows ${await page.locator("#buld_tblList tbody tr").count().catch(() => -1)}`); }
     const b = list.find(x => x.buldMgtNo1 && x.buldMgtNo2);
     if (!b) return false;
     await page.waitForTimeout(SPEC.pauseBuld);
@@ -193,6 +198,7 @@ export async function fetchSpecs(page, { db, nos, log = console.log }) {
     }
   }
   page.off("response", onRes);
+  page.off("dialog", onDialog);
   await save();
   const have = want.filter(n => doneSet.has(n) || (items[n] && !items[n].miss)).length;
   const res = { ...stat, left: queue.length, total: want.length, have, missAll: missSet.size, sec: Math.round((Date.now() - t0) / 1000) };
