@@ -13,8 +13,8 @@ import admin from "firebase-admin";
 const DAY = 864e5;
 export const SPEC = {
   refresh: 60 * DAY,          // 가져온 제원은 두 달마다 새로 (제원은 거의 안 바뀜)
-  missRetry: 7 * DAY,         // 현장 목록에서 못 찾은 번호는 일주일 뒤 다시
-  budget: (Number(process.env.SPEC_BUDGET_MIN) || 11) * 60e3,   // 한꺼번에 받을 때만 SPEC_BUDGET_MIN 으로 늘림          // 한 번 실행에 쓰는 시간 (넘으면 다음 실행에서 이어서)
+  missRetry: 60 * DAY,        // 현장 목록에서 못 찾은 번호도 두 달 뒤 다시 (사용자 요청: 제원은 두 달에 한 번만)
+  budget: (Number(process.env.SPEC_BUDGET_MIN) || 70) * 60e3,   // 두 달에 한 번 한꺼번에 받으므로 한 번 실행에 70분까지 (627대 약 1시간)
   pauseUnit: 1500,            // 호기 하나 받고 쉬는 시간
   pauseBuld: 1200,            // 건물 화면을 바꾸기 전 쉬는 시간
 };
@@ -23,7 +23,8 @@ export const normNo = v => digits(v).replace(/^0+/, "");
 const mgt = v => String(v ?? "").split(",").map(s => s.trim()).join(",");
 
 /* 가져올 번호: 아직 없거나, 두 달 지났거나, 못 찾은 지 일주일 지난 것. 없는 것부터 */
-export function pendingNos(nos, items, now = Date.now()) {
+export function pendingNos(nos, items, now = Date.now(), onlyNew = false) {
+  if (onlyNew) return nos.filter(no => !items[no]);                                  // 새로 등록한 현장(아직 한 번도 안 받은 것)만
   const due = no => { const x = items[no]; return !x ? 0 : x.miss ? (now - (x.at || 0) > SPEC.missRetry ? 2 : -1) : now - (x.at || 0) > SPEC.refresh ? 1 : -1; };
   return nos.map(no => [no, due(no)]).filter(([, d]) => d >= 0).sort((a, b) => a[1] - b[1]).map(([no]) => no);
 }
@@ -64,10 +65,10 @@ export async function readSpecItems(db) {
   return { items, exists };
 }
 
-export async function fetchSpecs(page, { db, nos, log = console.log }) {
+export async function fetchSpecs(page, { db, nos, onlyNew = false, log = console.log }) {
   const { items, exists } = await readSpecItems(db);
   const want = teamNos(nos), wantSet = new Set(want);
-  const todo = pendingNos(want, items);
+  const todo = pendingNos(want, items, Date.now(), onlyNew);
   const stale = Object.keys(items).filter(k => !wantSet.has(k));                    // 팀 현장에서 빠진 번호는 지운다
   const t0 = Date.now(), left = () => SPEC.budget - (Date.now() - t0);
   const stat = { done: 0, miss: 0, err: 0, bld: 0 };

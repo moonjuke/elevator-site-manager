@@ -49,14 +49,19 @@ if (!login?.c) {
 }
 // 같은 로그인 정보로 이미 실패했으면 다시 시도하지 않는다 (계정 잠김 방지)
 const failedBefore = credAt === lastCred && st.ok === false;
+// 제원(유지관리 현장 관리)은 두 달에 한 번만 한꺼번에 (사용자 요청 2026-12-05). 다 받지 못한 실행 뒤에는 하루 뒤 한 번 더
+const SPEC_EVERY = 60 * 864e5;
+const specTryOk = s => !!process.env.SPEC_FORCE || Date.now() - (s.specTryAt?.toMillis?.() || 0) > 20 * 3600e3;
+const specRunDue = s => !!process.env.SPEC_FORCE || (Date.now() - (s.specAt?.toMillis?.() || 0) > SPEC_EVERY - 864e5 && Date.now() - (s.specTryAt?.toMillis?.() || 0) > 20 * 3600e3);
 if (process.env.GATE) {
   const manual = ["push", "workflow_dispatch"].includes(process.env.EVENT || "");
   const kstH = (new Date().getUTCHours() + 9) % 24, last = st.scrapeAt?.toMillis?.() || 0;
   const due = kstH >= 6 && kstH <= 21 && Date.now() - last > EVERY_H * 3600e3 - 10 * 60e3;
-  // 팀 현장 제원(유지관리 현장 관리 화면): 아직 못 가져온 호기가 있으면 낮에 2시간마다 이어서
+  // 팀 현장 제원(유지관리 현장 관리 화면): 두 달에 한 번 전부, 새로 등록한 현장은 다음 실행에서 (하루 한 번까지)
   const { items: specItems } = await readSpecItems(db);
   const specTodo = pendingNos(teamNos(appCfg.nos), specItems).length;
-  const specDue = specTodo > 0 && kstH >= 6 && kstH <= 21 && Date.now() - (st.specAt?.toMillis?.() || 0) > 2 * 3600e3 - 10 * 60e3;
+  const specNew = pendingNos(teamNos(appCfg.nos), specItems, Date.now(), true).length;
+  const specDue = kstH >= 6 && kstH <= 21 && ((specRunDue(st) && specTodo > 0) || (specNew > 0 && specTryOk(st)));
   console.log("spec to fetch:", specTodo);
   const go = !failedBefore && (credAt !== lastCred || manual || !!process.env.PROBE || due || specDue);
   console.log(go ? "할 일 있음" : failedBefore ? "같은 로그인 정보로 실패한 적이 있어 건너뜀 (앱에서 다시 저장하면 시도)" : "새로 할 일 없음");
@@ -184,14 +189,16 @@ if (Object.keys(counts).length) {
 }
 
 // 5) 팀 현장 승강기 제원: 같은 로그인으로 '유지관리 현장 관리' 화면에서 (가져올 것이 있을 때만, 시간 예산 안에서. scripts/elv-spec.mjs)
-if (!process.env.SKIP_SPEC) {
+const specFull = specRunDue(st);
+if (!process.env.SKIP_SPEC && (specFull || specTryOk(st))) {          // 두 달이 안 됐으면 새로 등록한 현장만
   try {
-    const r = await fetchSpecs(page, { db, nos: appCfg.nos || [], log: (...a) => console.log(hide(a.join(" "))) });
+    const r = await fetchSpecs(page, { db, nos: appCfg.nos || [], onlyNew: !specFull, log: (...a) => console.log(hide(a.join(" "))) });
     const txt = `제원 ${r.have}/${r.total}대${r.left ? ` · 남은 ${r.left}대는 다음 실행에서` : ""}${r.missAll ? ` · 유지관리 현장 목록에 없는 번호 ${r.missAll}대` : ""}`;
-    await statusRef.set({ specAt: TS(), specStatus: txt, specLeft: r.left }, { merge: true });
+    // 다 받았으면 두 달 뒤에. 덜 받았으면(정보센터 오류 등) 하루 뒤 한 번 더
+    if (specFull || r.done || r.miss || r.err) await statusRef.set({ specTryAt: TS(), specStatus: txt, specLeft: r.left, ...(specFull && !r.left ? { specAt: TS() } : {}) }, { merge: true });
   } catch (e) {
     console.log("spec step error:", hide(String(e.message || e).split("\n")[0]).slice(0, 90));
-    await statusRef.set({ specAt: TS(), specStatus: "제원을 가져오지 못했습니다(다음 실행 때 다시)" }, { merge: true });
+    await statusRef.set({ specTryAt: TS(), specStatus: "제원을 가져오지 못했습니다(하루 뒤 다시)" }, { merge: true });
   }
 }
 await browser.close();
