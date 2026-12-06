@@ -92,6 +92,7 @@
         return;
       }
       hideGate(); refreshPush();
+      syncWbvfErr().catch(e => netTell({ k: "fs", err: e.code || e.message || "error", what: "WBVF 에러표 받기" }));
       if (!window.TEAM_CFG && T.isAdmin) setTimeout(() => { document.getElementById("openSettings").click(); }, 0);
       resolve();
     });
@@ -230,7 +231,43 @@
       }
     }
   };
-  function forgetMemos(){ try { window.memoForget?.(); } catch(e){} }
+  // 로그아웃하거나 내보낸 팀원 기기: 팀 메모와 함께 받아 둔 WBVF 에러표도 지운다
+  function forgetMemos(){ try { window.memoForget?.(); } catch(e){} try { localStorage.removeItem(WBVF_ERR_KEY); } catch(e){} }
+
+  /* WBVF 키패드 에러표 (트러블슈팅 매뉴얼의 에러별 조건·동작·점검). 공개 저장소에 넣지 않고 팀 서버에만 둔다.
+     settings/wbvfErr = { src, list:[{c,n,t,cond,act,check}], by, at }  (관리자만 올림, 승인된 팀원이 읽음 — settings 규칙 그대로)
+     settings/app.wbvfErrVer 가 바뀌었을 때만 받아서 이 기기 localStorage(wbvf.errTable)에 넣는다 → WBVF 키패드(wbvf/)가 기계실에서도 읽음 */
+  const WBVF_ERR_KEY = "wbvf.errTable";
+  const readWbvfLocal = () => { try { return JSON.parse(localStorage.getItem(WBVF_ERR_KEY)); } catch(e){ return null; } };
+  async function syncWbvfErr(){
+    const ver = window.TEAM_CFG?.wbvfErrVer || 0, have = readWbvfLocal();
+    if (!ver){ if (have) localStorage.removeItem(WBVF_ERR_KEY); return; }
+    if (have && have.ver === ver) return;
+    const d = await db.doc("settings/wbvfErr").get();
+    if (!d.exists){ localStorage.removeItem(WBVF_ERR_KEY); return; }
+    const x = d.data();
+    localStorage.setItem(WBVF_ERR_KEY, JSON.stringify({ ver, src: x.src || "", list: x.list || [], at: Date.now() }));
+  }
+  T.wbvfErrLocal = readWbvfLocal;
+  // 관리자: 에러표 파일(JSON { src, list }) 올리기 / 지우기
+  T.uploadWbvfErr = async table => {
+    const list = (table?.list || []).filter(e => e && e.n && Number.isFinite(Number(e.c)))
+      .map(e => ({ c:Number(e.c), n:String(e.n), t:String(e.t || ""), cond:String(e.cond || ""), act:String(e.act || ""), check:String(e.check || "") }));
+    if (!list.length) throw new Error("에러표 파일이 아닙니다 (에러 목록이 없음)");
+    const src = String(table.src || "");
+    await db.doc("settings/wbvfErr").set({ src, list, by:T.user.uid, at:ts() });
+    const ver = Date.now();
+    await db.doc("settings/app").set({ wbvfErrVer: ver }, { merge:true });
+    window.TEAM_CFG = { ...(window.TEAM_CFG || {}), wbvfErrVer: ver };
+    localStorage.setItem(WBVF_ERR_KEY, JSON.stringify({ ver, src, list, at: Date.now() }));
+    return list.length;
+  };
+  T.clearWbvfErr = async () => {
+    await db.doc("settings/app").set({ wbvfErrVer: 0 }, { merge:true });
+    await db.doc("settings/wbvfErr").delete();
+    window.TEAM_CFG = { ...(window.TEAM_CFG || {}), wbvfErrVer: 0 };
+    localStorage.removeItem(WBVF_ERR_KEY);
+  };
 
   /* 최종 접속 표시: 방금 전 / N분 전 / 오늘 14:32 / 어제 09:10 / 12월 1일 (2일 전). 7일 넘게 안 들어오면 색을 바꾼다 */
   function seenText(ms, now = Date.now()){

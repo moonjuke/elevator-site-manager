@@ -606,6 +606,13 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
       <input id="elvPw" type="password" autocomplete="new-password">
       <div class="settings-actions"><button id="elvLoginSave" class="primary">암호화해서 저장</button><button id="elvLoginDel" hidden>지우기</button></div>
     </div>
+    <div id="wbvfErrBox" class="elv-login" hidden>
+      <h2>WBVF 키패드 에러표</h2>
+      <p class="hint">WBVF TOOL에서 LCD에 에러가 뜨면 바로 아래에 조건·동작·점검을 보여 주는 표입니다. 공개 저장소에는 넣지 않고 팀 서버에만 둡니다. 승인된 팀원이 이 앱을 열면 폰에 받아 두어 기계실(인터넷 안 됨)에서도 나옵니다.</p>
+      <p class="status" id="wbvfErrState" role="status"></p>
+      <input type="file" id="wbvfErrFile" accept=".json,application/json" hidden>
+      <div class="settings-actions"><button id="wbvfErrUp" class="primary">에러표 파일 올리기</button><button id="wbvfErrDel" hidden>지우기</button></div>
+    </div>
     <div id="members"></div>
   </section>
 
@@ -2746,6 +2753,7 @@ function fillSettings(){
   if (team && Team.isAdmin) Team.renderMembers($("members")); else $("members").innerHTML = "";
   paintApiCount();
   paintElvLogin();
+  paintWbvfErr();
 }
 /* 정보센터 검사일정 자동 조회: 로그인 정보 (팀 관리자만). 저장하면 GitHub 서버가 30분 안에 로그인해 보고 결과를 남긴다 */
 async function paintElvLogin(){
@@ -2777,6 +2785,33 @@ $("elvLoginDel").onclick = async ()=>{
   if (!confirm("저장된 정보센터 로그인 정보를 지울까요? 검사일정 자동 조회가 멈춥니다.")) return;
   try { await Team.clearElvLogin(); } catch(e){ toast("지우지 못했습니다: " + (e.message||e)); }
   paintElvLogin();
+};
+/* WBVF 키패드 에러표: 관리자가 파일(JSON { src, list })을 올리면 팀 서버(settings/wbvfErr)에 두고, 팀원 폰은 앱을 열 때 받아 둔다 (team.js) */
+function paintWbvfErr(){
+  const team = !!(window.Team?.user && Team.uploadWbvfErr), admin = team && Team.isAdmin;
+  $("wbvfErrBox").hidden = !team; if (!team) return;
+  const ver = window.TEAM_CFG?.wbvfErrVer || 0, x = Team.wbvfErrLocal(), st = $("wbvfErrState");
+  st.className = "status";
+  st.textContent = ver && x?.ver === ver ? `이 폰에 받아 둠: 에러 ${x.list.length}개${x.src ? " · " + x.src : ""}`
+    : ver ? "팀 에러표가 있습니다. 앱을 새로 열면 이 폰에 받아 둡니다."
+    : admin ? "아직 없습니다. 받은 에러표 파일(.json)을 올려 주세요." : "아직 없습니다. 관리자가 올리면 여기에 나옵니다.";
+  $("wbvfErrUp").hidden = !admin;
+  $("wbvfErrDel").hidden = !(admin && ver);
+}
+$("wbvfErrUp").onclick = () => $("wbvfErrFile").click();
+$("wbvfErrFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  const st = $("wbvfErrState");
+  st.textContent = "올리는 중…"; st.className = "status";
+  try { const n = await Team.uploadWbvfErr(JSON.parse(await f.text())); toast(`WBVF 에러표 ${n}개를 올렸습니다. 팀원 폰에는 앱을 열 때 들어갑니다.`); }
+  catch(err){ toast("올리지 못했습니다: " + (err instanceof SyntaxError ? "에러표 파일(.json)이 아닙니다" : (err.message || err))); }
+  paintWbvfErr();
+};
+$("wbvfErrDel").onclick = async () => {
+  if (!confirm("팀 에러표를 지울까요? 팀원 폰에서도 다음에 앱을 열 때 지워집니다.")) return;
+  try { await Team.clearWbvfErr(); toast("WBVF 에러표를 지웠습니다"); } catch(e){ toast("지우지 못했습니다: " + (e.message||e)); }
+  paintWbvfErr();
 };
 /* 오늘 이 기기에서 보낸 조회 수: 처음 전체 조회는 현장 수에 따라 1천 건 넘게 나가므로 일일 한도를 가늠하는 데 쓴다 */
 function paintApiCount(){
