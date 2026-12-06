@@ -1,24 +1,25 @@
 // SVT 키패드: 키 배치와 키마다 보낼 바이트
-// 배치는 오티스 ACD3 SVT 교안 사진 그대로 (4칸 × 4줄, 왼쪽 열 Module/Function/Set/파란 SHIFT 키)
-// 숫자 키 아래 파란 글씨는 SHIFT 다음에 누르면 되는 기능 (예: SHIFT + CLEAR = ENTER)
+// 배치는 실물 SVT 사진·ACD3 SVT 교안 그대로 (4칸 × 4줄, 왼쪽 열 MODULE/FUNCTION ▲/SET ▼/청록 SHIFT ⇕ 키)
+// 숫자 키 아래 청록 띠는 SHIFT 다음에 누르면 되는 기능 (예: SHIFT + CLEAR = ENTER),
+// 띠 오른쪽 글자 A~F(4~9 키)는 16진 입력용으로 보임 (hex)
 // 바이트는 아직 현장 확인 전. 공개 단서(키는 ASCII 글자)에 맞춘 추정값이고,
 // 설정 화면에서 키마다 바꿔 이 폰에 저장할 수 있음. 기록이 오면 DEFAULT_BYTES만 고치면 됨
 
 // 화면에 놓는 순서. shift: SHIFT 다음에 누를 때의 기능 (없으면 null)
 export const KEYS = [
-  { id: "MODULE", label: "Module", kind: "fn", shift: null },
-  { id: "7", label: "7", shift: { id: "DISP_STATE", label: "DISP STATE" } },
-  { id: "8", label: "8", shift: { id: "ENT_CALL", label: "ENT CALL" } },
-  { id: "9", label: "9", shift: { id: "TEST", label: "TEST" } },
-  { id: "FUNCTION", label: "Function", kind: "fn", shift: null },
-  { id: "4", label: "4", shift: { id: "DISP_IN", label: "DISP IN" } },
-  { id: "5", label: "5", shift: { id: "SEL_OUT", label: "SEL OUT" } },
-  { id: "6", label: "6", shift: { id: "SHIFT_6", label: "" } },
-  { id: "SET", label: "Set", kind: "fn", shift: null },
+  { id: "MODULE", label: "MODULE", kind: "fn", shift: null },
+  { id: "7", label: "7", shift: { id: "DISP_STATE", label: "DISP STATE" }, hex: "D" },
+  { id: "8", label: "8", shift: { id: "ENT_CALL", label: "ENT CALL" }, hex: "E" },
+  { id: "9", label: "9", shift: { id: "TEST", label: "TEST" }, hex: "F" },
+  { id: "FUNCTION", label: "FUNCTION", mark: "▲", kind: "fn", shift: null },
+  { id: "4", label: "4", shift: { id: "DISP_IN", label: "DISP IN" }, hex: "A" },
+  { id: "5", label: "5", shift: { id: "SEL_OUT", label: "SEL OUT" }, hex: "B" },
+  { id: "6", label: "6", shift: { id: "SHIFT_6", label: "" }, hex: "C" },
+  { id: "SET", label: "SET", mark: "▼", kind: "fn", shift: null },
   { id: "1", label: "1", shift: { id: "ON", label: "ON" } },
   { id: "2", label: "2", shift: { id: "UP", label: "UP" } },
   { id: "3", label: "3", shift: { id: "DOWN", label: "DOWN" } },
-  { id: "SHIFT", label: "", kind: "mod", shift: null },
+  { id: "SHIFT", label: "", mark: "⇕", kind: "mod", shift: null },
   { id: "0", label: "0", shift: { id: "OFF", label: "OFF" } },
   { id: "GO_ON", label: "GO ON", kind: "word", shift: { id: "GO_BACK", label: "GO BACK" } },
   { id: "CLEAR", label: "CLEAR", kind: "word", shift: { id: "ENTER", label: "ENTER" } },
@@ -27,7 +28,7 @@ export const KEYS = [
 // 모든 기능 (설정 화면 목록, 이름 찾기용): 키 자체 + SHIFT 기능
 export const FUNCS = [
   ...KEYS.map((k) => ({ id: k.id, label: k.id === "SHIFT" ? "SHIFT" : k.label })),
-  ...KEYS.filter((k) => k.shift).map((k) => ({ id: k.shift.id, label: `SHIFT+${k.label}` + (k.shift.label ? ` (${k.shift.label})` : "") })),
+  ...KEYS.filter((k) => k.shift).map((k) => ({ id: k.shift.id, label: `SHIFT+${k.label}` + (k.shift.label || k.hex ? ` (${k.shift.label || k.hex})` : "") })),
 ];
 export const keyById = (id) => KEYS.find((k) => k.id === id);
 export const funcLabel = (id) => (FUNCS.find((f) => f.id === id) || { label: id }).label;

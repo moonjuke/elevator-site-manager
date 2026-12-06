@@ -7,7 +7,7 @@ import { FakeBoard } from "./demo.js";
 import { AcdPort, DEFAULT_LINE, lineName, parseFormat } from "../../acd-log/js/serial.js";
 import { FTDI_VENDOR_ID, chipName, chipModel } from "../../wbvf/js/ftdi.js";
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const $ = (id) => document.getElementById(id);
 const STORE = "acd-tool-settings";
 
@@ -110,10 +110,22 @@ async function press(id, { forceShift = false } = {}) {
   await send(label, out);
 }
 
+// 실물 SVT처럼: 보드가 답하지 않으면 "No Response, / press MODULE"
+let lastRx = 0;
+let waitTimer = null;
+const RESPONSE_MS = 1500;
+function noResponse() {
+  screen.feed(Uint8Array.from("\x1b[2J\x1b[1;1HNo Response,\x1b[2;1Hpress MODULE", (c) => c.charCodeAt(0)));
+  render();
+}
+
 async function send(label, bytes) {
   try {
+    const sentAt = performance.now();
     await port.write(bytes);
     log("tx", `${label}  ${toHex(bytes)}`);
+    clearTimeout(waitTimer);
+    waitTimer = setTimeout(() => { if (mode === "cable" && lastRx < sentAt) noResponse(); }, RESPONSE_MS);
   } catch (e) {
     log("info", `${label} 보내기 실패: ${e.message || e}`);
   }
@@ -133,9 +145,21 @@ function buildKeys() {
     const top = document.createElement("b");
     top.textContent = k.label;
     b.appendChild(top);
-    if (k.shift || k.kind === "mod") {
+    if (k.mark) {
+      const mk = document.createElement("u");
+      mk.textContent = k.mark;
+      b.appendChild(mk);
+    }
+    if (k.shift) {
       const sub = document.createElement("i");
-      sub.textContent = k.kind === "mod" ? "SHIFT" : k.shift.label;
+      const t = document.createElement("span");
+      t.textContent = k.shift.label;
+      sub.appendChild(t);
+      if (k.hex) {
+        const h = document.createElement("em");
+        h.textContent = k.hex;
+        sub.appendChild(h);
+      }
       b.appendChild(sub);
     }
     b.setAttribute("aria-label", k.id === "SHIFT" ? "SHIFT" : k.label + (k.shift && k.shift.label ? `, SHIFT ${k.shift.label}` : ""));
@@ -180,10 +204,11 @@ async function connect() {
     buildLcd(); render();
     const name = `${chipName(device)} ${chipModel(device)}`.trim();
     status("케이블 연결됨", `${name} · ${lineName(settings.line)} · 화면 형식 추정`, "on");
+    noResponse();
     $("btnConnect").textContent = "끊기";
     log("info", `연결: ${name}, ${lineName(settings.line)}`);
     port.start((data, err) => {
-      if (data.length) { log("rx", toHex(data)); if (screen.feed(data)) render(); }
+      if (data.length) { lastRx = performance.now(); log("rx", toHex(data)); if (screen.feed(data)) render(); }
       if (err && err.errPackets) log("info", `수신 오류 표시 ${err.errPackets}회 (속도·형식이 다를 수 있음)`);
     }, () => disconnect("통신이 끊겼습니다. 케이블을 확인하세요"));
   } catch (e) {
