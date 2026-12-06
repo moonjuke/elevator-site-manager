@@ -288,6 +288,7 @@ button.sample{border:0;line-height:inherit;display:inline-flex;align-items:cente
 .sample.live[data-net="bad"]{color:var(--risk);background:var(--risk-soft)}
 .settings{background:var(--surface);border:1px solid var(--accent);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
 .settings h2{font-size:calc(15px * var(--fs,1));margin:0 0 4px}
+#sharedCfg{display:flex;flex-direction:column;gap:6px}
 .settings label{font-size:calc(12.5px * var(--fs,1));font-weight:600;color:var(--muted);margin-top:6px}
 .settings input,.settings textarea{font:inherit;font-size:calc(14px * var(--fs,1));color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px 10px;width:100%;min-width:0}
 .settings textarea{font-family:var(--font-num);resize:vertical}
@@ -356,8 +357,18 @@ button.sample{border:0;line-height:inherit;display:inline-flex;align-items:cente
 .who button{border:0;background:none;color:var(--accent);font-size:calc(12px * var(--fs,1));font-weight:600;padding:0}
 #members{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 #members h3{font-size:calc(14px * var(--fs,1));margin:8px 0 2px}
-.member{display:flex;align-items:center;gap:8px;font-size:calc(13px * var(--fs,1));border-top:1px solid var(--line);padding-top:8px}
-.member .nm{flex:1;min-width:0}
+.member{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:calc(13px * var(--fs,1));border-top:1px solid var(--line);padding-top:8px}
+.member .m-ctl{display:flex;align-items:center;gap:6px;margin-left:auto}
+.member select{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:8px;padding:6px 8px;font-size:calc(12.5px * var(--fs,1));max-width:11em}
+.member select.none{color:var(--todo);border-color:var(--todo)}
+.m-group{margin:14px 0 4px;font-size:calc(13px * var(--fs,1))}
+.m-group .num{color:var(--muted);font-weight:500;margin-left:4px}
+.m-group .m-hint{color:var(--todo);font-weight:500;margin-left:6px;font-size:calc(12px * var(--fs,1))}
+.ro-note{display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:calc(13px * var(--fs,1));background:var(--bg)}
+.ro-note span{color:var(--muted)}
+.ro-note span#myTeamLine{color:var(--fg)}
+.ro-note span:empty{display:none}
+.member .nm{flex:1 1 13em;min-width:0}
 .member small{display:block;color:var(--muted);overflow-wrap:anywhere}
 .member small.seen{color:var(--fg)}
 .member small.seen.old{color:var(--todo)}
@@ -545,6 +556,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
   </header>
 
   <section class="settings" id="settings" hidden aria-label="설정">
+    <div class="ro-note" id="roNote" hidden><b>설정은 관리자만 바꿀 수 있습니다.</b><span id="myTeamLine"></span><span>여기서는 이 기기의 화면 맞춤만 고를 수 있습니다.</span></div>
     <h2>화면 맞춤 (이 기기)</h2>
     <div class="chips-row" role="group" aria-label="화면 맞춤" id="screenPick">
       <button class="rchip" data-screen-pick="auto">자동</button>
@@ -554,6 +566,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
       <button class="rchip" data-screen-pick="pc">PC</button>
     </div>
     <p class="hint" id="screenHint"></p>
+    <div id="sharedCfg">
     <h2>승강기정보센터 연결</h2>
     <label for="svcKey">공공데이터포털 인증키 (일반 인증키)</label>
     <input id="svcKey" type="password" autocomplete="off" spellcheck="false" placeholder="data.go.kr 마이페이지의 인증키">
@@ -590,6 +603,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
     <p class="hint">남은 현장 카드의 '정보센터 입력'을 누르면 승강기번호를 복사하고 이 주소를 엽니다. 평소 점검 결과를 입력하는 화면 주소를 넣어 두세요. 비워 두면 국가승강기정보센터 첫 화면을 엽니다.</p>
     <label for="proxyUrl">중계 서버 주소 (선택)</label>
     <input id="proxyUrl" type="url" spellcheck="false" placeholder="비워 두면 apis.data.go.kr 로 바로 호출">
+    </div>
     <div class="settings-actions">
       <button id="saveSettings" class="primary">저장하고 불러오기</button>
       <button id="useSample">샘플 보기</button>
@@ -1212,6 +1226,10 @@ const siteOf = id=>state.sites.find(s=>s.id===id);
 /* 화면에 보이는 현장: 팀을 고르면 그 팀 현장만 (state.sites/checks 는 전체 그대로 둔다) */
 const TEAM_VIEW_KEY = "elv-teamview";
 state.team = (()=>{ try { return localStorage.getItem(TEAM_VIEW_KEY) || ""; } catch(_){ return ""; } })();
+/* 팀원의 팀: 관리자가 설정 > 팀원 관리에서 정한다 (members/{uid}.team, 팀 이름). 관리자 자신은 늘 고른 대로 */
+const myTeam = ()=>window.Team?.user && !Team.isAdmin ? String(Team.me?.team || "") : "";
+/* 팀원이 앱을 열면 내 팀이 골라져 있게 한다. 전체·다른 팀 버튼도 그대로 눌러 볼 수 있다 (관리자가 옮기면 다음에 열 때 새 팀) */
+function openMyTeam(){ const t = myTeam(); if (t) state.team = t; }
 let V = {sites: [], checks: []};
 function applyTeams(){
   const show = Data === ApiSource && state.sites.length > 0;
@@ -2736,21 +2754,28 @@ $("teamBoxes").addEventListener("change", e=>{
   const t = e.target.closest(".tname"); if (!t) return;
   const i = teamBoxes().indexOf(t.closest(".team-box")), now = t.value.trim() || `팀 ${i+1}`, was = t.dataset.was;
   (cuDraft||[]).forEach(x=>{ if (x.team === was) x.team = now; });
+  renTeam(was, now);
   t.dataset.was = now; paintCustoms();
 });
 
-/* 설정 화면 */
+/* 설정 화면
+   팀원(관리자 아닌 승인된 팀원)에게는 팀 공용 설정(인증키·현장 목록·바로가기·중계 서버)을 아예 보이지 않는다.
+   이 기기 화면 맞춤과 WBVF 에러표 상태만 보이고, 관리자가 정한 내 팀을 알려 준다. (서버 규칙도 settings 쓰기는 관리자만) */
 function fillSettings(){
   const c = loadCfg();
-  $("svcKey").value = c.key || ""; $("proxyUrl").value = c.proxy || ""; $("inputUrl").value = c.inputUrl || "";
   const team = !!window.Team?.user, ro = team && !Team.isAdmin;
-  cuDraft = customsOf(c).map(x=>({...x})); cuEdit = null; cuRO = ro; $("cuMsg").hidden = true;
-  paintTeamBoxes(teamGroups(c), ro);
+  $("svcKey").value = ro ? "" : c.key || ""; $("proxyUrl").value = ro ? "" : c.proxy || ""; $("inputUrl").value = ro ? "" : c.inputUrl || "";
+  cuDraft = ro ? [] : customsOf(c).map(x=>({...x})); cuEdit = null; cuRO = ro; $("cuMsg").hidden = true;
+  const gs = teamGroups(c);
+  teamRen = Object.fromEntries(gs.map(g=>[g.name, g.name]));
+  paintTeamBoxes(ro ? [] : gs, ro);
   ["svcKey","findNo","findBtn","proxyUrl","inputUrl","saveSettings","useSample"].forEach(id=>$(id).disabled = ro);
+  $("sharedCfg").hidden = ro; $("saveSettings").hidden = ro; $("useSample").hidden = ro;
+  $("roNote").hidden = !ro;
+  if (ro){ const t = gs.some(g=>g.name===myTeam()) ? myTeam() : ""; $("myTeamLine").textContent = t ? `내 팀: ${t} (관리자가 정합니다)` : "아직 팀이 정해지지 않았습니다. 관리자가 정하면 그 팀 현장이 먼저 보입니다."; }
   $("keyHint").textContent = !team ? "인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다."
-    : ro ? "팀 공용 설정입니다. 관리자만 바꿀 수 있습니다."
     : "팀 공용 설정입니다. 저장하면 승인된 팀원 모두가 이 인증키와 현장 목록을 씁니다.";
-  if (team && Team.isAdmin) Team.renderMembers($("members")); else $("members").innerHTML = "";
+  if (team && Team.isAdmin) Team.renderMembers($("members"), gs.map(g=>g.name)); else $("members").innerHTML = "";
   paintApiCount();
   paintElvLogin();
   paintWbvfErr();
@@ -2859,6 +2884,10 @@ function siteLabel(no){
   return s?.name && !/^승강기 \d+$/.test(s.name) ? s.name : (nameHint[no] || "");
 }
 const nosText = nos => nos.map(n=>{ n = String(n); const l = siteLabel(n); return l ? `${n}  ${l}` : n; }).join("\n");
+/* 팀원의 팀(members/{uid}.team)은 팀 이름으로 적혀 있다. 설정에서 팀 이름을 고치거나 팀을 지우면
+   처음 팀 이름 → 지금 팀 이름을 적어 두었다가, 관리자가 '저장하고 불러오기'로 저장할 때 팀원의 팀도 함께 바꾼다 */
+let teamRen = {};
+function renTeam(from, to){ Object.keys(teamRen).forEach(k=>{ if (teamRen[k] === from) teamRen[k] = to; }); }
 /* 설정의 팀 칸: 팀마다 이름 + 번호 목록, 팀 추가·삭제 (첫 칸 id는 예전처럼 elevNos) */
 const teamBoxes = ()=>[...document.querySelectorAll("#teamBoxes .team-box")];
 function paintTeamBoxes(gs, ro = !!window.Team?.user && !Team.isAdmin){
@@ -2890,6 +2919,7 @@ $("teamBoxes").addEventListener("click", e=>{
   const nGone = gone.nos.length + cuTeamIdx(gs).filter(t=>t===i).length, toName = gs[to].name;
   if (nGone && !confirm(`${gone.name}을(를) 지울까요? 이 팀의 ${nGone}대는 ${toName}(으)로 옮겨집니다.`)) return;
   cuTeamIdx(gs).forEach((t, k)=>{ if (t === i) cuDraft[k].team = toName; });   // 번호 없는 기기도 같은 팀으로
+  renTeam(gone.name, toName);                                                     // 그 팀 팀원도 같은 팀으로 (저장할 때)
   gs[to].nos.push(...gone.nos); gs.splice(i, 1);
   paintTeamBoxes(gs);
   $("connStatus").textContent = `${gone.name}을(를) 지웠습니다. '저장하고 불러오기'를 눌러야 반영됩니다.`; $("connStatus").className = "status";
@@ -2961,6 +2991,13 @@ $("saveSettings").onclick = async ()=>{
   if (window.Team?.user && Team.isAdmin){
     try { await Team.saveSettings({key, nos, groups, groupsVer: GROUPS_VER, inputUrl: inUrl, proxy: $("proxyUrl").value.trim(), customs}); ok = true; }
     catch(e){ st.textContent = "팀 설정을 저장하지 못했습니다: "+(e.message||e); st.className="status err"; return; }
+    // 팀 이름을 고쳤거나 지운 팀이 있으면 그 팀 팀원도 따라간다
+    const ren = Object.fromEntries(Object.entries(teamRen).filter(([a, b])=>a !== b));
+    teamRen = Object.fromEntries(groups.map(g=>[g.name, g.name]));
+    if (Object.keys(ren).length && Team.moveMemberTeams){
+      try { const n = await Team.moveMemberTeams(ren); if (n){ toast(`팀원 ${n}명의 팀도 함께 바꿨습니다.`); Team.renderMembers($("members"), groups.map(g=>g.name)); } }
+      catch(e){ toast("팀원의 팀을 바꾸지 못했습니다. 팀원 관리에서 다시 골라 주세요: " + (e.message||e)); }
+    }
   }
   const total = nos.length;
   st.textContent = ok ? `승강기 ${total}대 조회 중…` : "이 브라우저는 설정을 저장할 수 없습니다(사생활 보호 모드 등).";
@@ -2980,7 +3017,7 @@ if (!isThisMonth()) state.day = 1;
 const openInsp = ()=>{ if (new URLSearchParams(location.search).get("tab")==="insp") $("tab-insp")?.click(); };   // 알림을 눌러 열었을 때
 /* 팀 공용 검사이력으로 보완 필요 현장의 최종 결과를 확인 (보완검사 합격이면 목록에서 빠짐) */
 const afterLoad = ()=>{ openInsp(); if (window.Team?.user && Data===ApiSource) loadInspections().then(()=>{ if (state.tab!=="insp") render(); }); };
-if (window.Team) Team.boot().then(()=>{ Manual = Team.manualStore; memoListen(); load().then(afterLoad); });
+if (window.Team) Team.boot().then(()=>{ Manual = Team.manualStore; memoListen(); openMyTeam(); load().then(afterLoad); });
 else load().then(openInsp);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>

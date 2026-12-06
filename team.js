@@ -1,7 +1,8 @@
 /* 팀 모드: 구글 로그인 + Firestore 공유
    - 처음 로그인한 사람이 관리자가 된다 (meta/admin)
    - 다른 사람은 로그인하면 '승인 대기'가 되고, 관리자가 설정 화면에서 승인한다
-   - 승인된 팀원은 관리자가 저장한 인증키·현장 목록(settings/app, 번호 없는 기기는 customs), 직접 완료 기록(manual), 현장 메모(memos)를 함께 쓴다 */
+   - 승인된 팀원은 관리자가 저장한 인증키·현장 목록(settings/app, 번호 없는 기기는 customs), 직접 완료 기록(manual), 현장 메모(memos)를 함께 쓴다
+   - 설정은 관리자만 바꾼다. 팀원마다 팀(members/{uid}.team)을 관리자가 정하고, 팀원은 앱을 열면 그 팀 현장부터 본다 */
 (function(){
   if (!window.FIREBASE_CONFIG || !window.firebase) return;
   firebase.initializeApp(window.FIREBASE_CONFIG);
@@ -26,7 +27,7 @@
     let el = document.getElementById("who");
     if (!el){ el = document.createElement("div"); el.id = "who"; el.className = "who"; document.querySelector(".top").after(el); }
     const pushOn = pushReady() && Notification.permission === "granted" && localStorage.getItem("elv-push") === "1";
-    el.innerHTML = T.user ? `${esc(T.me?.name || T.user.displayName)}${T.isAdmin ? " · 관리자" : ""}`
+    el.innerHTML = T.user ? `${esc(T.me?.name || T.user.displayName)}${T.me?.team ? " · " + esc(T.me.team) : ""}${T.isAdmin ? " · 관리자" : ""}`
       + (T.me?.status === "active" && pushReady() ? ` <button class="push" id="pushBtn">${pushOn ? "알림 켜짐" : "검사 알림 켜기"}</button>` : "")
       + ` <button id="logout">로그아웃</button>` : "";
     const b = document.getElementById("logout"); if (b) b.onclick = () => { forgetMemos(); auth.signOut().then(() => location.reload()); };
@@ -282,32 +283,84 @@
   }
   T.seenText = seenText;
 
-  T.renderMembers = async box => {
+  /* 팀원 관리 (관리자만): 승인·거절·내보내기, 그리고 팀원마다 팀 정하기.
+     팀은 members/{uid}.team 에 팀 이름으로 둔다 (규칙상 members 고치기는 관리자만 → 팀원은 자기 팀을 못 바꾼다).
+     팀원이 앱을 열면 그 팀이 골라져 있다(index.html openMyTeam). teams = 지금 설정의 팀 이름 목록 */
+  // 으로/로: 끝 글자에 받침이 있으면(ㄹ 받침 빼고) '으로'
+  const euro = w => { const c = String(w).trim().slice(-1).charCodeAt(0) - 0xAC00, j = c >= 0 && c < 11172 ? c % 28 : 0; return j && j !== 8 ? "으로" : "로"; };
+  T.renderMembers = async (box, teams = []) => {
     box.innerHTML = `<h3>팀원 관리</h3><p class="hint">불러오는 중…</p>`;
     const [q, seen] = await Promise.all([
       db.collection("members").get(),
       db.collection("seen").get().then(s => { const o = {}; s.forEach(d => o[d.id] = d.data().at?.toMillis?.() || 0); return o; }, () => null)
     ]);
     const rows = []; q.forEach(d => rows.push({ id:d.id, ...d.data(), seen: seen?.[d.id] || 0 }));
-    // 승인 대기 먼저, 그다음 최근에 들어온 순
-    rows.sort((a,b) => ((a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1)) || (b.seen - a.seen));
+    const teamOf = m => teams.includes(m.team) ? m.team : "";
+    const bySeen = (a, b) => b.seen - a.seen;
     const seenLine = m => { if (!seen) return ""; const s = seenText(m.seen); return `<small class="seen${s.old ? " old" : ""}">최종 접속 ${s.t}</small>`; };
+    // 팀 고르기: 승인 대기 줄에서는 승인할 때 넣을 팀, 승인된 줄에서는 고르면 바로 옮긴다
+    const pick = (m, pending) => {
+      const cur = pending ? "" : teamOf(m);
+      return `<select class="${cur ? "" : "none"}" data-team-of="${m.id}" aria-label="${esc(m.name)} 팀">`
+        + `<option value="">${pending ? "팀 고르기" : "팀 없음"}</option>`
+        + teams.map(t => `<option value="${esc(t)}" ${t === cur ? "selected" : ""}>${esc(t)}</option>`).join("") + `</select>`;
+    };
+    const row = m => {
+      const me = m.id === T.user.uid, pending = m.status !== "active";
+      const lost = !pending && m.team && !teamOf(m) ? ` · 예전 팀 ${esc(m.team)}` : "";
+      return `<div class="member"><div class="nm">${esc(m.name)}${me ? " (나)" : ""}<small>${esc(m.email)} · ${me ? "관리자" : pending ? "승인 대기" : "승인됨"}${lost}</small>${seenLine(m)}</div>
+        <div class="m-ctl">${teams.length && !me ? pick(m, pending) : ""}${me ? "" : pending
+          ? `<button data-m="${m.id}" data-op="del">거절</button><button class="primary" data-m="${m.id}" data-op="on">승인</button>`
+          : `<button data-m="${m.id}" data-op="off">내보내기</button>`}</div></div>`;
+    };
+    // 관리자(나)는 팀과 상관없이 설정·전체를 다루므로 맨 위에 따로, 팀 고르기 없이
+    const pend = rows.filter(m => m.status !== "active").sort(bySeen), mine = rows.filter(m => m.id === T.user.uid && m.status === "active"),
+          act = rows.filter(m => m.status === "active" && m.id !== T.user.uid);
+    const groups = [...teams.map(t => ({ name:t, list: act.filter(m => teamOf(m) === t) })), { name:"팀 없음", none:true, list: act.filter(m => !teamOf(m)) }]
+      .filter(g => g.list.length);
+    const head = (name, n, none) => `<h4 class="m-group">${esc(name)} <span class="num">${n}명</span>${none && teams.length ? `<small class="m-hint">· 팀을 골라 넣어 주세요</small>` : ""}</h4>`;
     box.innerHTML = `<h3>팀원 관리</h3>`
+      + (teams.length ? `<p class="hint">팀원 옆에서 팀을 고르면 바로 옮겨집니다. 팀원이 앱을 열면 그 팀 현장이 먼저 보이고, 전체·다른 팀도 눌러 볼 수 있습니다. 팀원은 설정을 바꿀 수 없습니다.</p>` : "")
       + (seen ? `<p class="hint">최종 접속은 관리자인 나에게만 보입니다.</p>`
               : `<p class="hint">최종 접속을 보려면 Firebase 콘솔에서 새 Firestore 규칙을 게시해 주세요.</p>`)
-      + rows.map(m => `
-      <div class="member"><div class="nm">${esc(m.name)}${m.id === T.user.uid ? " (나)" : ""}<small>${esc(m.email)} · ${m.status === "active" ? "승인됨" : "승인 대기"}</small>${seenLine(m)}</div>
-      ${m.id === T.user.uid ? "" : m.status === "active"
-        ? `<button data-m="${m.id}" data-op="off">내보내기</button>`
-        : `<button data-m="${m.id}" data-op="del">거절</button><button class="primary" data-m="${m.id}" data-op="on">승인</button>`}</div>`).join("");
+      + mine.map(row).join("")
+      + (pend.length ? head("승인 대기", pend.length) + pend.map(row).join("") : "")
+      + groups.map(g => head(g.name, g.list.length, g.none) + g.list.sort(bySeen).map(row).join("")).join("");
+    const say = t => { let p = box.querySelector(".m-say"); if (!p){ p = document.createElement("p"); p.className = "hint m-say"; p.setAttribute("role", "status"); box.querySelector("h3").after(p); } p.textContent = t; };
+    box.onchange = async e => {
+      const sel = e.target.closest("[data-team-of]"); if (!sel) return;
+      const m = rows.find(x => x.id === sel.dataset.teamOf);
+      if (!m || m.status !== "active") { sel.classList.toggle("none", !sel.value); return; }      // 승인 대기: 승인할 때 넣는다
+      sel.disabled = true;
+      try { await db.doc("members/" + m.id).update({ team: sel.value }); }
+      catch(err){ sel.disabled = false; say("팀을 바꾸지 못했습니다: " + (err.message || err)); return; }
+      if (m.id === T.user.uid){ T.me = { ...T.me, team: sel.value }; chip(); }
+      await T.renderMembers(box, teams);
+      say(sel.value ? `${m.name}님을 ${sel.value}${euro(sel.value)} 옮겼습니다. 다음에 앱을 열 때부터 그 팀 현장이 먼저 보입니다.`
+                    : `${m.name}님을 팀에서 뺐습니다. 다음에 앱을 열 때부터 마지막으로 보던 화면이 그대로 보입니다.`);
+    };
     box.onclick = async e => {
       const b = e.target.closest("[data-m]"); if (!b) return;
       b.disabled = true;
       const ref = db.doc("members/" + b.dataset.m);
-      if (b.dataset.op === "on") await ref.update({ status:"active" });
+      if (b.dataset.op === "on"){
+        const t = box.querySelector(`[data-team-of="${b.dataset.m}"]`)?.value || "";
+        await ref.update({ status:"active", team:t });                 // 팀은 관리자가 고른 것만 (가입할 때 스스로 적은 값은 지운다)
+      }
       else if (b.dataset.op === "off") await ref.update({ status:"pending" });
       else { await ref.delete(); db.doc("seen/" + b.dataset.m).delete().catch(() => {}); }
-      T.renderMembers(box);
+      T.renderMembers(box, teams);
     };
+  };
+  /* 설정에서 팀 이름을 고치거나 팀을 지웠을 때: { 예전 이름: 새 이름 } 대로 팀원의 팀도 바꾼다 (관리자만). 바꾼 사람 수 */
+  T.moveMemberTeams = async map => {
+    const from = Object.keys(map).filter(k => map[k] !== k);
+    if (!from.length) return 0;
+    const q = await db.collection("members").get(), b = db.batch();
+    let n = 0;
+    q.forEach(d => { const t = d.data().team; if (t && from.includes(t)){ b.update(d.ref, { team: map[t] }); n++; } });
+    if (n) await b.commit();
+    if (from.includes(T.me?.team)){ T.me = { ...T.me, team: map[T.me.team] }; chip(); }
+    return n;
   };
 })();
