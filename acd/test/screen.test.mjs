@@ -29,19 +29,36 @@ test("마지막 줄 다음은 위로 밀림, 패리티 비트 무시", () => {
   assert.deepEqual(s.lines(), ["A   ", "    "]);
 });
 
-test("체험 보드: 교안 예시 M-1-1-2-3-GO ON → 소프트웨어 버전, GO BACK, CLEAR", () => {
+const show = (s, fb, funcs) => { for (const f of funcs) { const out = fb.press(f); if (out) s.feed(out); } return s.lines().map((l) => l.trimEnd()); };
+
+test("체험 보드: 시작 화면, Module, 매뉴얼 예시 M-1-1-2-3-GO ON", () => {
   const fb = new FakeBoard(16);
   const s = new Screen(2, 16);
   s.feed(fb.start());
-  for (const f of ["MODULE", "1", "1", "2", "3"]) s.feed(fb.press(f));
-  assert.equal(s.lines()[1].trim(), "M-1-1-2-3");
-  s.feed(fb.press("GO_ON"));
-  assert.deepEqual(s.lines().map((l) => l.trim()), ["Baseline used :", "No. GAA30780DAC"]);
-  s.feed(fb.press("GO_ON"));
-  assert.match(s.lines()[0], /PAGE 2/);
-  s.feed(fb.press("GO_BACK"));
-  assert.match(s.lines()[0], /Baseline/);
-  s.feed(fb.press("CLEAR"));
-  assert.match(s.lines()[0], /DEMO/);
+  assert.deepEqual(s.lines().map((l) => l.trim()), ["Service Tool", "MCS Mode"]);
+  assert.deepEqual(show(s, fb, ["MODULE"]), ["ACD2 Main Menu", "1:GECB 2:DRIVE"]);
+  assert.deepEqual(show(s, fb, ["1", "1", "2", "3"]), ["No. GAADAC-K12", "16-JAN-09 19:21"]);
+  assert.deepEqual(show(s, fb, ["GO_ON"]), ["Baseline used :", "No. GAA30780DAC"]);
+  assert.deepEqual(show(s, fb, ["GO_BACK"]), ["No. GAADAC-K12", "16-JAN-09 19:21"]);
+  assert.deepEqual(show(s, fb, ["FUNCTION"]), ["TEST - Menu    >", "Events=1 Diag=2"]);
+  assert.deepEqual(show(s, fb, ["SET"]), ["GECB - Menu", "System=1 Tools=2"]);
   assert.equal(fb.press("SHIFT"), null);
+});
+
+test("체험 보드: 단축 키, 이벤트 지우기 입력, DRIVE 메뉴 GO ON + ENTER", () => {
+  const fb = new FakeBoard(16);
+  const s = new Screen(2, 16);
+  assert.deepEqual(show(s, fb, ["ENT_CALL"]), ["A-00 IDL ST][[ ]", "C> U02D01 A 1C"]);
+  show(s, fb, ["MODULE", "1", "1", "2", "7", "1"]);
+  assert.equal(s.lines()[1].trimEnd(), "n=0 y=1 1_");
+  assert.deepEqual(show(s, fb, ["ENTER"]), ["Erase EVENTS ?", "done!"]);
+  show(s, fb, ["MODULE", "2", "GO_ON"]);
+  assert.match(s.lines()[0].trimEnd(), /^EVENT LOG\s+2$/);
+  show(s, fb, ["GO_BACK", "ENTER", "GO_ON", "GO_ON", "ENTER"]);
+  assert.deepEqual(s.lines().map((l) => l.trimEnd()), ["Vel : Ref  Fbk", "       0     0"]);
+});
+
+test("체험 메뉴 화면은 모두 16칸 안", async () => {
+  const { MENU } = await import("../js/demo.js");
+  for (const [k, v] of Object.entries(MENU)) for (const p of v.pages) for (const l of p) assert.ok(l.length <= 16, `${k}: ${l}`);
 });

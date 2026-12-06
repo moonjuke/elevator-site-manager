@@ -4,7 +4,7 @@
 
 - 2줄 LCD + SVT 키: 오티스 ACD3 SVT 교안 사진대로 4 × 4 (Module·7·8·9 / Function·4·5·6 / Set·1·2·3 / 파란 SHIFT·0·GO ON·CLEAR)
 - 숫자 키 아래 파란 띠 = SHIFT 다음에 누르는 기능 (DISP STATE, ENT CALL, TEST, DISP IN, SEL OUT, ON, UP, DOWN, OFF, GO BACK, ENTER)
-- 처음에는 **체험 화면**: 가짜 보드(`js/demo.js`)가 키에 답함. 교안 예시 M-1-1-2-3-GO ON (GECB 소프트웨어 버전) 한 장면만 있고 실제 GECB 메뉴가 아님
+- 처음에는 **체험 화면**: 가짜 보드(`js/demo.js`)가 키에 답함. 메뉴 구조와 화면 글자는 "ACD SVT 서비스툴 메뉴얼"의 Key Sequence 화면을 옮겼고(GECB M-1-…, DRIVE M-2-…, SHIFT 단축 키), 숫자는 매뉴얼 예시라 실제 값이 아님
 - **케이블 연결**: FTDI 케이블(WebUSB)로 키 바이트를 보내고 받은 바이트를 화면에 그림. 포트는 `../acd-log/js/serial.js`의 `AcdPort` 재사용, 기본 9600 8O1(추정)
 - 아래 칸에 주고받은 바이트가 16진수로 보임
 

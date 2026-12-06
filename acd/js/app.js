@@ -7,7 +7,7 @@ import { FakeBoard } from "./demo.js";
 import { AcdPort, DEFAULT_LINE, lineName, parseFormat } from "../../acd-log/js/serial.js";
 import { FTDI_VENDOR_ID, chipName, chipModel } from "../../wbvf/js/ftdi.js";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const $ = (id) => document.getElementById(id);
 const STORE = "acd-tool-settings";
 
@@ -258,5 +258,5 @@ fitHeight();
 // ---------- 시작 ----------
 buildKeys();
 startDemo();
-log("info", `ACD TOOL ${VERSION}. 체험 화면입니다. M-1-1-2-3-GO ON 을 눌러 보세요. 파란 키(SHIFT) 다음에 누르면 키 아래 파란 기능`);
+log("info", `ACD TOOL ${VERSION}. 체험 화면입니다 (메뉴는 SVT 매뉴얼 화면을 옮긴 것, 값은 예시). M-1-1-2-3 을 눌러 보세요. 파란 키(SHIFT) 다음에 누르면 키 아래 파란 기능`);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
