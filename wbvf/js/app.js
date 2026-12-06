@@ -1,12 +1,14 @@
 // WBVF 키패드 (웹) — 갤럭시 폰 크롬에서 USB-RS232(FTDI) 케이블로 현대 WBVF 제어반에 접속
 // 통신 규칙·키 보내기·LCD 해석·현장 기록은 안드로이드 앱 0.5.2와 같음
+// 웹에만 있는 것: 조합 키(ESC+ENT, ▲+ENT), LCD에 뜬 에러의 설명(조건·동작·점검)
 import { LcdParser, isIcon, levelMask, ICON_UP, ICON_DOWN, toHex } from "./lcd.js";
 import { ScreenHistory } from "./history.js";
 import { fileName, recordText, formatTime, clockParts } from "./record.js";
 import { FtdiPort, FTDI_VENDOR_ID, chipName, chipModel } from "./ftdi.js";
 import { KeySender, POLL_BYTES } from "./sender.js";
+import { findErrors, lookup, allNotes, exportText, parseText, mergeNotes, FIELDS, BUILTIN } from "./errors.js";
 
-const APP_VERSION = "웹 1.0";
+const APP_VERSION = "웹 1.1";
 const LOG_MAX = 300;
 const SAVE_LOG_MAX = 4000;
 const NEW_SITE_GAP_MS = 10 * 60 * 1000; // 오래 끊겼다 다시 접속하면 새 현장
@@ -18,7 +20,7 @@ const app = $("app");
 const usbOk = "usb" in navigator && window.isSecureContext;
 
 // ---------------------------------------------------------------- 설정 (이 폰에만 저장)
-const DEFAULTS = { baud: 115200, pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, layout: "auto", showLog: false, lcdScale: 1, keyScale: 1 };
+const DEFAULTS = { baud: 115200, pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, combo: true, layout: "auto", showLog: false, lcdScale: 1, keyScale: 1 };
 
 // 키 누름 확인: 누르는 순간 진동·초록 바탕(짧게 눌러도 이만큼은 보이게), 케이블로 나가면 둘레가 번쩍
 const VIBE_PRESS = 40;
@@ -149,12 +151,135 @@ function renderLcd() {
       }
     });
     $("lcdWrap").setAttribute("aria-label", "LCD: " + lines.map((l) => l.trimEnd()).join(" / "));
+    renderErrors(lines);
   });
 }
+
+// ---------------------------------------------------------------- 에러 설명 (LCD 바로 아래)
+let errNotes = load("wbvf.errNotes", {});
+const saveErrNotes = () => store("wbvf.errNotes", errNotes);
+let errShown = [];
+let errSig = null;
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+function renderErrors(lines, force) {
+  const errs = findErrors(lines);
+  const sig = errs.map((e) => e.name + "/" + e.num + "/" + e.cut).join(",");
+  if (sig === errSig && !force) return;
+  errSig = sig;
+  errShown = errs;
+  const box = $("errBox");
+  box.hidden = errs.length === 0;
+  app.dataset.err = errs.length ? "on" : "off";
+  box.innerHTML = errs.map((e, i) => {
+    const hit = lookup(e, errNotes);
+    const name = hit ? hit.key : e.name;
+    const head = `<div class="err-head"><span class="err-name">${esc(name)}</span>` +
+      (e.num ? `<span class="err-num">(${esc(e.num)})</span>` : "") +
+      (hit ? `<button type="button" class="text" data-edit="${i}">고치기</button>` : "") + "</div>";
+    if (!hit) {
+      return `<article class="err">${head}<p class="empty">이 에러 설명이 아직 없습니다. 적어 두면 다음부터 여기에 바로 나옵니다.</p>` +
+        `<button type="button" class="ghost" data-edit="${i}">설명 적기</button></article>`;
+    }
+    const rows = FIELDS.filter(([k]) => (hit.note[k] || "").trim())
+      .map(([k, label]) => `<dt>${label}</dt><dd>${esc(hit.note[k].trim())}</dd>`).join("");
+    return `<article class="err">${head}<dl>${rows}</dl></article>`;
+  }).join("");
+}
+$("errBox").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-edit]");
+  if (b) openErr(errShown[Number(b.dataset.edit)]);
+});
+
+const dlgErr = $("dlgErr");
+let errEditing = null;
+function openErr(err) {
+  if (!err) return;
+  const hit = lookup(err, errNotes);
+  const key = hit ? hit.key : err.name;
+  errEditing = key;
+  const n = hit ? hit.note : {};
+  $("errTitle").textContent = key;
+  $("errCond").value = n.cond || "";
+  $("errAct").value = n.act || "";
+  $("errCheck").value = n.check || "";
+  const own = !!errNotes[key];
+  const builtin = !!BUILTIN[key];
+  $("btnErrReset").hidden = !(own && builtin);
+  $("btnErrDelete").hidden = !(own && !builtin);
+  $("errNote").textContent = (err.cut && key === err.name ? "LCD 끝에서 이름이 잘렸을 수 있습니다.\n" : "") +
+    (own ? "이 폰에 적은 설명입니다." : builtin ? "기본 설명입니다. 고치면 이 폰에만 저장됩니다."
+      : "이 폰에만 저장됩니다. 설정 > '에러 설명 나누기'로 다른 폰에 보낼 수 있습니다.");
+  dlgErr.showModal();
+}
+function closeErr(msg) {
+  dlgErr.close();
+  errEditing = null;
+  renderErrors(parser.lines(), true);
+  if (msg) toast(msg);
+}
+$("formErr").addEventListener("submit", (e) => e.preventDefault());
+$("btnErrCancel").addEventListener("click", () => dlgErr.close());
+$("btnErrSave").addEventListener("click", () => {
+  const k = errEditing;
+  if (!k) return;
+  const n = { cond: $("errCond").value.trim(), act: $("errAct").value.trim(), check: $("errCheck").value.trim() };
+  if (n.cond || n.act || n.check) errNotes = mergeNotes(errNotes, { [k]: n }).own; // 기본과 똑같으면 따로 두지 않음
+  else delete errNotes[k]; // 다 비우면 지움 (기본이 있으면 기본으로)
+  saveErrNotes();
+  closeErr("에러 설명을 저장했습니다");
+});
+$("btnErrReset").addEventListener("click", () => {
+  delete errNotes[errEditing];
+  saveErrNotes();
+  closeErr("기본 설명으로 되돌렸습니다");
+});
+$("btnErrDelete").addEventListener("click", () => {
+  delete errNotes[errEditing];
+  saveErrNotes();
+  closeErr("에러 설명을 지웠습니다");
+});
+
+// 에러 설명 나누기: 글로 복사·보내기, 받은 글 붙여 넣어 가져오기
+const dlgErrShare = $("dlgErrShare");
+$("btnErrShare").addEventListener("click", () => {
+  $("errShareText").value = exportText(allNotes(errNotes));
+  $("btnErrShareSend").hidden = !navigator.share;
+  dlgErrShare.showModal();
+});
+$("formErrShare").addEventListener("submit", (e) => e.preventDefault());
+$("btnErrShareClose").addEventListener("click", () => dlgErrShare.close());
+$("btnErrShareCopy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("errShareText").value); toast("에러 설명을 복사했습니다"); }
+  catch (e) { toast("복사하지 못했습니다"); }
+});
+$("btnErrShareSend").addEventListener("click", async () => {
+  try { await navigator.share({ title: "WBVF 에러 설명", text: $("errShareText").value }); }
+  catch (e) { if (e.name !== "AbortError") toast("보내지 못했습니다"); }
+});
+$("btnErrImport").addEventListener("click", () => {
+  const got = parseText($("errShareText").value);
+  if (!Object.keys(got).length) { toast("읽을 설명이 없습니다. ER_ 이름 줄 아래에 조건: 동작: 점검: 을 적으세요"); return; }
+  const r = mergeNotes(errNotes, got);
+  errNotes = r.own;
+  saveErrNotes();
+  renderErrors(parser.lines(), true);
+  $("errShareText").value = exportText(allNotes(errNotes));
+  toast(r.added + r.changed ? `가져왔습니다: 새로 ${r.added}개, 바뀐 것 ${r.changed}개` : "이미 같은 설명입니다");
+});
 function sizeLcd() {
   const wrap = $("lcdWrap");
   const inner = wrap.clientWidth - 28;
-  const cw = Math.max(4, (inner / 20) * settings.lcdScale);
+  let cw = (inner / 20) * settings.lcdScale;
+  // 폴드 펼친 화면·가로 화면은 폭만 보면 LCD가 너무 커져 에러 설명 자리가 없음 → 높이로도 제한
+  // (에러가 뜨든 말든 같은 크기라 키와 LCD가 움직이지 않음)
+  const lay = app.dataset.layout;
+  if (lay !== "tall") {
+    const maxH = lay === "wide" ? $("left").clientHeight * 0.6 : app.clientHeight * 0.3;
+    const rest = $("clock").offsetHeight + 8 + 26; // 시계줄 + 위아래 여백
+    cw = Math.min(cw, (maxH - rest) / (4 * 1.3 / 0.72));
+  }
+  cw = Math.max(4, cw);
   const fs = cw / 0.72;
   lcdEl.style.setProperty("--cw", cw + "px");
   lcdEl.style.setProperty("--fs", fs + "px");
@@ -391,6 +516,7 @@ function applyLayout() {
   const tall = !wide && (settings.layout === "tall" || (settings.layout === "auto" && h > w * 1.5));
   app.dataset.layout = tall ? "tall" : wide && !settings.oneRow ? "wide" : "square";
   app.dataset.keys = settings.oneRow ? "row" : "grid";
+  app.dataset.combo = settings.combo ? "on" : "off";
   const ks = Number(settings.keyScale);
   app.style.setProperty("--key-scale", String(ks >= 0.6 && ks <= 1.6 ? ks : 1));
   app.dataset.log = settings.showLog ? "on" : "off";
@@ -413,6 +539,7 @@ function fillSettings() {
   $("setVibe").checked = settings.vibrate;
   $("pulseLabel").textContent = `키 누름 시간 ${settings.pulseMs} ms (기본 ${DEFAULTS.pulseMs})`;
   $("setOneRow").checked = settings.oneRow;
+  $("setCombo").checked = settings.combo;
   for (const r of document.querySelectorAll('input[name="layout"]')) r.checked = r.value === settings.layout;
   $("setLog").checked = settings.showLog;
   $("setScale").value = String(Math.round(settings.lcdScale * 100));
@@ -420,7 +547,7 @@ function fillSettings() {
   $("setKeyScale").value = String(Math.round(settings.keyScale * 100));
   $("keyScaleLabel").textContent = `키 높이 ${Math.round(settings.keyScale * 100)}% (기본 100%)`;
   $("aboutText").textContent =
-    `버전 ${APP_VERSION} (안드로이드 앱 0.5.2와 같은 기능)\n` +
+    `버전 ${APP_VERSION} (안드로이드 앱 0.5.2 기능 + 조합 키·에러 설명)\n` +
     "케이블 칩은 FTDI만 됩니다. 크롬에서만 동작합니다.\n" +
     "'한 번 누르면 한 칸'을 끄면 기존 앱 방식입니다 (한 번에 여러 칸 넘어갈 수 있음).\n" +
     "접속 직후 화면 일부가 비어 있으면 ESC를 한 번 누르세요.";
@@ -435,6 +562,7 @@ $("formSettings").addEventListener("input", (e) => {
   if (t.id === "setPulseMs") settings.pulseMs = Number(t.value);
   if (t.id === "setVibe") settings.vibrate = t.checked;
   if (t.id === "setOneRow") settings.oneRow = t.checked;
+  if (t.id === "setCombo") settings.combo = t.checked;
   if (t.name === "layout") settings.layout = t.value;
   if (t.id === "setLog") settings.showLog = t.checked;
   if (t.id === "setScale") settings.lcdScale = Number(t.value) / 100;
@@ -573,4 +701,4 @@ if (!usbOk) {
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 // 시험용 (개발자 도구)
-window.__wbvf = { parser, history, settings, startDemo, stopDemo, onData, get state() { return state; } };
+window.__wbvf = { parser, history, settings, startDemo, stopDemo, onData, renderErrors, get state() { return state; } };
