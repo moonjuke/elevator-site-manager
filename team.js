@@ -286,9 +286,12 @@
   /* 팀원 관리 (관리자만): 승인·거절·내보내기, 그리고 팀원마다 팀 정하기.
      팀은 members/{uid}.team 에 팀 이름으로 둔다 (규칙상 members 고치기는 관리자만 → 팀원은 자기 팀을 못 바꾼다).
      팀원이 앱을 열면 그 팀이 골라져 있다(index.html openMyTeam). teams = 지금 설정의 팀 이름 목록 */
+  const teamNames = () => [...new Set((window.TEAM_CFG?.groups || []).map(g => String(g?.name || "").trim()).filter(Boolean))];
   // 으로/로: 끝 글자에 받침이 있으면(ㄹ 받침 빼고) '으로'
   const euro = w => { const c = String(w).trim().slice(-1).charCodeAt(0) - 0xAC00, j = c >= 0 && c < 11172 ? c % 28 : 0; return j && j !== 8 ? "으로" : "로"; };
   T.renderMembers = async (box, teams = []) => {
+    // 팀 이름을 안 넘겨받았으면(배포 직후 예전 화면 코드와 섞여 열렸을 때 등) 팀 공용 설정의 팀으로
+    if (!teams.length) teams = teamNames();
     box.innerHTML = `<h3>팀원 관리</h3><p class="hint">불러오는 중…</p>`;
     const [q, seen] = await Promise.all([
       db.collection("members").get(),
