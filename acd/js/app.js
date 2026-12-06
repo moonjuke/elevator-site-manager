@@ -1,0 +1,236 @@
+// ACD TOOL: SVT 화면 + 키패드
+//  - 체험: 가짜 보드(demo.js)가 키에 답함
+//  - 케이블: FTDI(WebUSB)로 키 바이트를 보내고, 받은 바이트를 화면(screen.js)에 그림
+import { KEYS, keyById, DEFAULT_BYTES, encodeKey, parseBytes, toHex } from "./keys.js";
+import { Screen } from "./screen.js";
+import { FakeBoard } from "./demo.js";
+import { AcdPort, DEFAULT_LINE, lineName, parseFormat } from "../../acd-log/js/serial.js";
+import { FTDI_VENDOR_ID, chipName, chipModel } from "../../wbvf/js/ftdi.js";
+
+const VERSION = "0.1.0";
+const $ = (id) => document.getElementById(id);
+const STORE = "acd-tool-settings";
+
+// ---------- 설정 ----------
+function loadSettings() {
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem(STORE) || "{}"); } catch (e) { /* 처음 */ }
+  return { line: { ...DEFAULT_LINE, ...(s.line || {}) }, cols: s.cols || 16, bytes: s.bytes || {} };
+}
+let settings = loadSettings();
+const saveSettings = () => localStorage.setItem(STORE, JSON.stringify(settings));
+
+// ---------- 화면 ----------
+let screen = new Screen(2, settings.cols);
+const lcd = $("lcd");
+function buildLcd() {
+  lcd.style.setProperty("--cols", settings.cols);
+  document.documentElement.style.setProperty("--cols", settings.cols);
+  lcd.innerHTML = "";
+  for (let r = 0; r < 2; r++) {
+    const row = document.createElement("div");
+    row.className = "row";
+    for (let c = 0; c < settings.cols; c++) row.appendChild(document.createElement("span"));
+    lcd.appendChild(row);
+  }
+}
+function render() {
+  const lines = screen.lines();
+  lcd.querySelectorAll(".row").forEach((row, r) => {
+    [...row.children].forEach((cell, c) => {
+      const ch = lines[r][c] ?? " ";
+      if (cell.textContent !== ch) cell.textContent = ch;
+      cell.classList.toggle("cur", mode === "cable" && r === screen.row && c === screen.col);
+    });
+  });
+  lcd.setAttribute("aria-label", "SVT 화면: " + lines.join(" / "));
+}
+
+// ---------- 바이트 기록 ----------
+const logEl = $("log");
+const MAX_LOG = 200;
+function log(kind, text) {
+  const line = document.createElement("div");
+  line.className = kind;
+  const t = new Date();
+  const hh = String(t.getHours()).padStart(2, "0"), mm = String(t.getMinutes()).padStart(2, "0"), ss = String(t.getSeconds()).padStart(2, "0");
+  line.textContent = `${hh}:${mm}:${ss} ${kind === "tx" ? "→" : kind === "rx" ? "←" : "·"} ${text}`;
+  logEl.appendChild(line);
+  while (logEl.childElementCount > MAX_LOG) logEl.firstChild.remove();
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ---------- 상태 ----------
+let mode = "demo"; // demo | cable
+let board = null;
+let port = null;
+let shift = false;
+function status(title, sub, dot) {
+  $("stTitle").textContent = title;
+  $("stSub").textContent = sub;
+  $("dot").className = "dot " + dot;
+}
+
+function startDemo() {
+  mode = "demo";
+  board = new FakeBoard(settings.cols);
+  screen = new Screen(2, settings.cols);
+  buildLcd();
+  screen.feed(board.start());
+  render();
+  status("체험 화면", "가짜 보드. 통신 규격 확인 전", "demo");
+  $("btnConnect").textContent = "케이블 연결";
+}
+
+// ---------- 키 ----------
+async function press(id) {
+  const key = keyById(id);
+  if (navigator.vibrate) navigator.vibrate(12);
+  const bytes = encodeKey(id, { shift, overrides: settings.bytes });
+  const wasShift = shift;
+  if (id === "SHIFT") shift = !shift; else shift = false;
+  document.querySelector('.key[data-id="SHIFT"]').classList.toggle("latched", shift);
+
+  const label = (wasShift && id !== "SHIFT" ? "SHIFT+" : "") + key.label;
+  if (mode === "demo") {
+    log("tx", `${label}  ${bytes.length ? toHex(bytes) : "(보낼 값 없음)"}  [체험]`);
+    const out = board.press(id);
+    setTimeout(() => { screen.feed(out); render(); }, 60); // 보드가 답하는 느낌으로 조금 늦게
+    return;
+  }
+  if (!bytes.length) { log("info", `${label}: 보낼 바이트가 정해지지 않았습니다 (설정에서 정하세요)`); return; }
+  try {
+    await port.write(bytes);
+    log("tx", `${label}  ${toHex(bytes)}`);
+  } catch (e) {
+    log("info", `${label} 보내기 실패: ${e.message || e}`);
+  }
+}
+
+function buildKeys() {
+  const wrap = $("keys");
+  for (const k of KEYS) {
+    const b = document.createElement("button");
+    b.className = "key" + (k.kind ? " " + k.kind : "");
+    b.dataset.id = k.id;
+    b.textContent = k.label;
+    b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.classList.add("down"); press(k.id); });
+    const up = () => b.classList.remove("down");
+    b.addEventListener("pointerup", up);
+    b.addEventListener("pointerleave", up);
+    b.addEventListener("pointercancel", up);
+    b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); press(k.id); } });
+    wrap.appendChild(b);
+  }
+}
+
+// PC 키보드로도 (시험용): 숫자, M F S, → ←, Enter, Esc/Backspace = CLEAR, Shift
+const KEYBOARD = { m: "MODULE", f: "FUNCTION", s: "SET", ArrowRight: "GO_ON", ArrowLeft: "GO_BACK", Enter: "ENTER", Escape: "CLEAR", Backspace: "CLEAR", ".": "DOT", Shift: "SHIFT" };
+document.addEventListener("keydown", (e) => {
+  if (document.querySelector("dialog[open]") || e.repeat) return;
+  const id = /^\d$/.test(e.key) ? e.key : KEYBOARD[e.key] || KEYBOARD[e.key.toLowerCase?.()];
+  if (!id) return;
+  e.preventDefault();
+  const b = document.querySelector(`.key[data-id="${id}"]`);
+  b.classList.add("down"); setTimeout(() => b.classList.remove("down"), 120);
+  press(id);
+});
+
+// ---------- 케이블 ----------
+async function connect() {
+  if (mode === "cable") { await disconnect("연결을 끊었습니다"); return; }
+  if (!navigator.usb) { log("info", "이 브라우저는 USB 케이블을 못 씁니다. 안드로이드 크롬에서 여세요"); return; }
+  let device;
+  try {
+    const known = (await navigator.usb.getDevices()).filter((d) => d.vendorId === FTDI_VENDOR_ID);
+    device = known[0] || await navigator.usb.requestDevice({ filters: [{ vendorId: FTDI_VENDOR_ID }] });
+  } catch (e) { log("info", "케이블을 고르지 않았습니다"); return; }
+  try {
+    const p = new AcdPort(device);
+    await p.open(settings.line);
+    port = p;
+    mode = "cable";
+    screen = new Screen(2, settings.cols);
+    buildLcd(); render();
+    const name = `${chipName(device)} ${chipModel(device)}`.trim();
+    status("케이블 연결됨", `${name} · ${lineName(settings.line)} · 화면 형식 추정`, "on");
+    $("btnConnect").textContent = "끊기";
+    log("info", `연결: ${name}, ${lineName(settings.line)}`);
+    port.start((data, err) => {
+      if (data.length) { log("rx", toHex(data)); if (screen.feed(data)) render(); }
+      if (err && err.errPackets) log("info", `수신 오류 표시 ${err.errPackets}회 (속도·형식이 다를 수 있음)`);
+    }, () => disconnect("통신이 끊겼습니다. 케이블을 확인하세요"));
+  } catch (e) {
+    log("info", `연결 실패: ${e.message || e}`);
+    try { await device.close(); } catch (e2) { /* 무시 */ }
+    status("연결 실패", e.message || String(e), "bad");
+  }
+}
+async function disconnect(msg) {
+  const p = port; port = null;
+  if (p) { try { await p.close(); } catch (e) { /* 이미 빠짐 */ } }
+  log("info", msg);
+  startDemo();
+}
+if (navigator.usb) navigator.usb.addEventListener("disconnect", () => { if (mode === "cable") disconnect("케이블이 빠졌습니다"); });
+
+// ---------- 설정 화면 ----------
+const dlg = $("dlgSettings");
+function fillSettings() {
+  $("inBaud").value = String(settings.line.baud);
+  $("inFormat").value = `${settings.line.dataBits}${settings.line.parity}${settings.line.stopBits}`;
+  $("inCols").value = String(settings.cols);
+  const t = $("kbTable");
+  t.innerHTML = "";
+  for (const k of KEYS) {
+    const row = document.createElement("div");
+    const name = document.createElement("span");
+    name.textContent = k.label;
+    const input = document.createElement("input");
+    input.dataset.id = k.id;
+    input.value = settings.bytes[k.id] ?? DEFAULT_BYTES[k.id] ?? "";
+    input.setAttribute("aria-label", `${k.label} 키 바이트`);
+    input.addEventListener("input", () => input.classList.toggle("bad", parseBytes(input.value) === null));
+    row.append(name, input);
+    t.appendChild(row);
+  }
+}
+$("btnSettings").addEventListener("click", () => { fillSettings(); dlg.showModal(); });
+$("btnReset").addEventListener("click", () => { settings.bytes = {}; fillSettings(); });
+$("btnSave").addEventListener("click", async () => {
+  const fmt = parseFormat($("inFormat").value);
+  if (!fmt) { $("inFormat").focus(); return; }
+  const bytes = {};
+  for (const input of $("kbTable").querySelectorAll("input")) {
+    if (parseBytes(input.value) === null) { input.focus(); return; }
+    const v = input.value.trim().toUpperCase();
+    if (v !== (DEFAULT_BYTES[input.dataset.id] ?? "")) bytes[input.dataset.id] = v;
+  }
+  const line = { baud: +$("inBaud").value, ...fmt };
+  const lineChanged = lineName(line) !== lineName(settings.line);
+  const colsChanged = +$("inCols").value !== settings.cols;
+  settings = { line, cols: +$("inCols").value, bytes };
+  saveSettings();
+  dlg.close();
+  if (mode === "cable" && lineChanged) {
+    try { await port.setLine(line); log("info", `통신 설정 바꿈: ${lineName(line)}`); } catch (e) { log("info", `통신 설정 실패: ${e.message || e}`); }
+  }
+  if (colsChanged) { if (mode === "demo") startDemo(); else { screen = new Screen(2, settings.cols); buildLcd(); render(); } }
+});
+dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+
+// ---------- 화면 높이 (주소창·키보드 변화에 맞춤) ----------
+function fitHeight() {
+  const vv = window.visualViewport;
+  const h = window.innerHeight;
+  $("app").style.setProperty("--app-h", Math.round(vv && vv.scale === 1 ? Math.min(vv.height, h) : h) + "px");
+}
+window.addEventListener("resize", fitHeight);
+if (window.visualViewport) visualViewport.addEventListener("resize", fitHeight);
+fitHeight();
+
+// ---------- 시작 ----------
+buildKeys();
+startDemo();
+log("info", `ACD TOOL ${VERSION}. 체험 화면입니다. 키 바이트·화면 형식은 현장 기록 후 맞춥니다`);
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});

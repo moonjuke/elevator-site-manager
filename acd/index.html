@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101214">
+<title>ACD TOOL</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+/* WBVF TOOL과 같은 모양: 어두운 바탕, 단말기 LCD 초록, 엄지로 누르는 큰 키 */
+:root {
+  --bg: #101214; --border: #2C3136; --lcd: #0B1A10; --lcd-on: #8CFFA6; --lcd-off: #1A2A1E;
+  --key: #1E2328; --key-down: #2F6B45; --good: #3DDC84; --warn: #FFB74D; --bad: #EF5350; --idle: #8A9199;
+  --fn: #1F2A3A; --nav: #22302A; --clr: #3A2222; --ent: #1F3A2A;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: #fff; overflow: hidden; }
+body { font: 15px/1.45 system-ui, "Noto Sans KR", sans-serif; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--good); outline-offset: 2px; }
+
+#app {
+  height: 100vh; height: 100dvh; height: var(--app-h, 100dvh); display: flex; flex-direction: column; gap: 10px;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  max-width: 760px; margin: 0 auto;
+}
+
+header { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; border: 1px solid var(--border); border-radius: 12px; flex: none; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--idle); flex: none; }
+.dot.demo { background: var(--warn); } .dot.on { background: var(--good); } .dot.bad { background: var(--bad); }
+.st { flex: 1; display: flex; flex-direction: column; overflow: hidden; margin-left: 4px; }
+.st b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st small { font-size: 12px; color: var(--idle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tonal { background: #1f3a2a; color: #c8f5d6; border: 0; border-radius: 20px; padding: 0 14px; height: 40px; font-weight: 600; flex: none; }
+.text { background: none; border: 0; color: var(--good); padding: 0 8px; height: 40px; font-weight: 600; flex: none; text-decoration: none; display: inline-flex; align-items: center; }
+
+/* LCD: 칸마다 한 글자 (폰 글꼴과 상관없이 세로줄이 맞게) */
+#lcd { flex: none; background: var(--lcd); border: 1px solid var(--border); border-radius: 12px; padding: 14px 12px;
+  display: flex; flex-direction: column; gap: 6px; -webkit-user-select: none; user-select: none; }
+.row { display: grid; grid-template-columns: repeat(var(--cols, 16), 1fr); }
+.row span { text-align: center; font: 700 clamp(20px, calc((100vw - 60px) / var(--cols, 16) * 1.25), 46px)/1.2 ui-monospace, "Droid Sans Mono", monospace;
+  color: var(--lcd-on); text-shadow: 0 0 6px rgba(140,255,166,.35); background: var(--lcd-off); border-radius: 3px; margin: 0 1px; }
+.row span.cur { box-shadow: inset 0 -3px 0 var(--lcd-on); }
+#lcd.dim .row span { color: #4A5A4E; text-shadow: none; }
+
+/* 주고받은 바이트 (최근 몇 줄) */
+#log { flex: 1; min-height: 44px; border: 1px solid var(--border); border-radius: 12px; overflow: auto; padding: 6px 10px;
+  font: 12px/1.5 ui-monospace, "Droid Sans Mono", monospace; color: #b9c2ca; white-space: pre-wrap; word-break: break-all; }
+#log .tx { color: #7FC8FF; } #log .rx { color: var(--lcd-on); } #log .info { color: var(--idle); }
+
+/* 키패드 4칸 × 5줄 */
+#keys { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; gap: 10px;
+  height: min(62dvh, calc(var(--app-h, 100dvh) * .62), 600px); }
+.key { border: 1px solid var(--border); border-radius: 14px; background: var(--key); display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: clamp(22px, 5.5vw, 36px); letter-spacing: .5px; -webkit-user-select: none; user-select: none; touch-action: manipulation;
+  transition: background .08s, transform .08s; }
+.key.fn { background: var(--fn); font-size: clamp(14px, 3vw, 20px); color: #cfe0ff; }
+.key.mod { background: #2A2A1E; font-size: clamp(14px, 3vw, 20px); color: #ffe7b0; }
+.key.nav { background: var(--nav); font-size: clamp(14px, 3vw, 20px); color: #c8f5d6; }
+.key.clr { background: var(--clr); font-size: clamp(14px, 3vw, 20px); color: #ffc9c9; }
+.key.ent { background: var(--ent); font-size: clamp(16px, 3.4vw, 22px); color: #c8f5d6; grid-column: span 2; }
+.key.down { background: var(--key-down) !important; transform: scale(.97); }
+.key.latched { outline: 3px solid var(--warn); outline-offset: -3px; }
+
+/* 설정 */
+dialog { background: #171a1d; color: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 0; width: min(560px, 94vw); max-height: 88dvh; }
+dialog::backdrop { background: rgba(0,0,0,.6); }
+.dlg { padding: 16px; display: flex; flex-direction: column; gap: 14px; overflow: auto; max-height: 88dvh; }
+.dlg h2 { margin: 0; font-size: 18px; }
+.dlg h3 { margin: 0; font-size: 14px; color: var(--idle); font-weight: 600; }
+.dlg p { margin: 0; font-size: 13px; color: var(--idle); }
+.field { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.field label { font-size: 14px; min-width: 70px; }
+.field input, .field select { background: #0f1113; border: 1px solid var(--border); border-radius: 8px; height: 40px; padding: 0 10px; }
+.kb { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 12px; }
+.kb div { display: flex; align-items: center; gap: 8px; }
+.kb span { flex: none; width: 82px; font-size: 13px; font-weight: 600; }
+.kb input { flex: 1; width: 100%; background: #0f1113; border: 1px solid var(--border); border-radius: 8px; height: 36px; padding: 0 8px; font-family: ui-monospace, monospace; }
+.kb input.bad { border-color: var(--bad); }
+.btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.ghost { background: none; border: 1px solid var(--border); color: #dfe3e6; border-radius: 20px; padding: 0 16px; height: 40px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <a class="text" href="../" aria-label="점검 달력으로">‹ 달력</a>
+    <span class="dot demo" id="dot"></span>
+    <div class="st"><b id="stTitle">체험 화면</b><small id="stSub">가짜 보드. 통신 규격 확인 전</small></div>
+    <button class="tonal" id="btnConnect">케이블 연결</button>
+    <button class="text" id="btnSettings" aria-label="설정">설정</button>
+  </header>
+
+  <div id="lcd" aria-live="polite" aria-label="SVT 화면"></div>
+  <div id="log" aria-label="주고받은 바이트"></div>
+  <div id="keys" role="group" aria-label="SVT 키패드"></div>
+</div>
+
+<dialog id="dlgSettings">
+  <div class="dlg">
+    <h2>설정</h2>
+    <h3>통신 (추정값, 현장 확인 전)</h3>
+    <div class="field"><label for="inBaud">속도</label>
+      <select id="inBaud"><option>1200</option><option>2400</option><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select>
+      <label for="inFormat" style="min-width:auto">형식</label><input id="inFormat" size="4" value="8O1">
+    </div>
+    <div class="field"><label for="inCols">화면 칸</label>
+      <select id="inCols"><option value="16">16칸 × 2줄</option><option value="20">20칸 × 2줄</option><option value="24">24칸 × 2줄</option><option value="40">40칸 × 2줄</option></select>
+    </div>
+    <h3>키 바이트 (16진수, 예: 4D 또는 1B 4D. 빈칸 = 안 보냄)</h3>
+    <p>지금 값은 공개 단서로 짐작한 것입니다. 현장 기록으로 확인되면 여기서 고치면 이 폰에 저장됩니다.</p>
+    <div class="kb" id="kbTable"></div>
+    <div class="btns">
+      <button class="ghost" id="btnReset">기본값으로</button>
+      <button class="tonal" id="btnSave">저장</button>
+    </div>
+  </div>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
