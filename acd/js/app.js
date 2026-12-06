@@ -1,13 +1,13 @@
 // ACD TOOL: SVT 화면 + 키패드
 //  - 체험: 가짜 보드(demo.js)가 키에 답함
 //  - 케이블: FTDI(WebUSB)로 키 바이트를 보내고, 받은 바이트를 화면(screen.js)에 그림
-import { KEYS, keyById, DEFAULT_BYTES, encodeKey, parseBytes, toHex } from "./keys.js";
+import { KEYS, FUNCS, funcLabel, DEFAULT_BYTES, encodeKey, parseBytes, toHex } from "./keys.js";
 import { Screen } from "./screen.js";
 import { FakeBoard } from "./demo.js";
 import { AcdPort, DEFAULT_LINE, lineName, parseFormat } from "../../acd-log/js/serial.js";
 import { FTDI_VENDOR_ID, chipName, chipModel } from "../../wbvf/js/ftdi.js";
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 const $ = (id) => document.getElementById(id);
 const STORE = "acd-tool-settings";
 
@@ -83,22 +83,34 @@ function startDemo() {
 }
 
 // ---------- 키 ----------
-async function press(id) {
-  const key = keyById(id);
+async function press(id, { forceShift = false } = {}) {
   if (navigator.vibrate) navigator.vibrate(12);
-  const bytes = encodeKey(id, { shift, overrides: settings.bytes });
-  const wasShift = shift;
-  if (id === "SHIFT") shift = !shift; else shift = false;
-  document.querySelector('.key[data-id="SHIFT"]').classList.toggle("latched", shift);
-
-  const label = (wasShift && id !== "SHIFT" ? "SHIFT+" : "") + key.label;
-  if (mode === "demo") {
-    log("tx", `${label}  ${bytes.length ? toHex(bytes) : "(보낼 값 없음)"}  [체험]`);
-    const out = board.press(id);
-    setTimeout(() => { screen.feed(out); render(); }, 60); // 보드가 답하는 느낌으로 조금 늦게
+  if (id === "SHIFT") {
+    shift = !shift;
+    showShift();
+    const { bytes } = encodeKey("SHIFT", { overrides: settings.bytes });
+    if (mode === "cable" && bytes.length) await send("SHIFT", bytes);
     return;
   }
-  if (!bytes.length) { log("info", `${label}: 보낼 바이트가 정해지지 않았습니다 (설정에서 정하세요)`); return; }
+  const useShift = shift || forceShift;
+  const { func, bytes } = encodeKey(id, { shift: useShift, overrides: settings.bytes });
+  // SHIFT 바이트를 이미 보냈다면 이번엔 키 바이트만
+  const own = encodeKey("SHIFT", { overrides: settings.bytes }).bytes;
+  const out = useShift && shift && own.length && mode === "cable" && !(settings.bytes[func] || DEFAULT_BYTES[func]) ? bytes.slice(own.length) : bytes;
+  shift = false;
+  showShift();
+  const label = funcLabel(func);
+  if (mode === "demo") {
+    log("tx", `${label}  ${out.length ? toHex(out) : "(보낼 값 없음)"}  [체험]`);
+    const scr = board.press(func);
+    if (scr) setTimeout(() => { screen.feed(scr); render(); }, 60); // 보드가 답하는 느낌으로 조금 늦게
+    return;
+  }
+  if (!out.length) { log("info", `${label}: 보낼 바이트가 정해지지 않았습니다 (설정에서 정하세요)`); return; }
+  await send(label, out);
+}
+
+async function send(label, bytes) {
   try {
     await port.write(bytes);
     log("tx", `${label}  ${toHex(bytes)}`);
@@ -107,13 +119,26 @@ async function press(id) {
   }
 }
 
+function showShift() {
+  $("keys").classList.toggle("shifted", shift);
+  document.querySelector('.key[data-id="SHIFT"]').classList.toggle("latched", shift);
+}
+
 function buildKeys() {
   const wrap = $("keys");
   for (const k of KEYS) {
     const b = document.createElement("button");
     b.className = "key" + (k.kind ? " " + k.kind : "");
     b.dataset.id = k.id;
-    b.textContent = k.label;
+    const top = document.createElement("b");
+    top.textContent = k.label;
+    b.appendChild(top);
+    if (k.shift || k.kind === "mod") {
+      const sub = document.createElement("i");
+      sub.textContent = k.kind === "mod" ? "SHIFT" : k.shift.label;
+      b.appendChild(sub);
+    }
+    b.setAttribute("aria-label", k.id === "SHIFT" ? "SHIFT" : k.label + (k.shift && k.shift.label ? `, SHIFT ${k.shift.label}` : ""));
     b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.classList.add("down"); press(k.id); });
     const up = () => b.classList.remove("down");
     b.addEventListener("pointerup", up);
@@ -124,16 +149,17 @@ function buildKeys() {
   }
 }
 
-// PC 키보드로도 (시험용): 숫자, M F S, → ←, Enter, Esc/Backspace = CLEAR, Shift
-const KEYBOARD = { m: "MODULE", f: "FUNCTION", s: "SET", ArrowRight: "GO_ON", ArrowLeft: "GO_BACK", Enter: "ENTER", Escape: "CLEAR", Backspace: "CLEAR", ".": "DOT", Shift: "SHIFT" };
+// PC 키보드로도 (시험용): 숫자, M F S, → = GO ON, ← = GO BACK, Enter = ENTER, Esc/Backspace = CLEAR, Shift
+const KEYBOARD = { m: "MODULE", f: "FUNCTION", s: "SET", ArrowRight: "GO_ON", ArrowLeft: "GO_ON*", Enter: "CLEAR*", Escape: "CLEAR", Backspace: "CLEAR", Shift: "SHIFT" };
 document.addEventListener("keydown", (e) => {
   if (document.querySelector("dialog[open]") || e.repeat) return;
-  const id = /^\d$/.test(e.key) ? e.key : KEYBOARD[e.key] || KEYBOARD[e.key.toLowerCase?.()];
-  if (!id) return;
+  const m = /^\d$/.test(e.key) ? e.key : KEYBOARD[e.key] || KEYBOARD[e.key.toLowerCase?.()];
+  if (!m) return;
   e.preventDefault();
+  const id = m.replace("*", "");
   const b = document.querySelector(`.key[data-id="${id}"]`);
   b.classList.add("down"); setTimeout(() => b.classList.remove("down"), 120);
-  press(id);
+  press(id, { forceShift: m.endsWith("*") });
 });
 
 // ---------- 케이블 ----------
@@ -182,7 +208,7 @@ function fillSettings() {
   $("inCols").value = String(settings.cols);
   const t = $("kbTable");
   t.innerHTML = "";
-  for (const k of KEYS) {
+  for (const k of FUNCS) {
     const row = document.createElement("div");
     const name = document.createElement("span");
     name.textContent = k.label;
@@ -232,5 +258,5 @@ fitHeight();
 // ---------- 시작 ----------
 buildKeys();
 startDemo();
-log("info", `ACD TOOL ${VERSION}. 체험 화면입니다. 키 바이트·화면 형식은 현장 기록 후 맞춥니다`);
+log("info", `ACD TOOL ${VERSION}. 체험 화면입니다. M-1-1-2-3-GO ON 을 눌러 보세요. 파란 키(SHIFT) 다음에 누르면 키 아래 파란 기능`);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});

@@ -52,19 +52,25 @@ header { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px
   font: 12px/1.5 ui-monospace, "Droid Sans Mono", monospace; color: #b9c2ca; white-space: pre-wrap; word-break: break-all; }
 #log .tx { color: #7FC8FF; } #log .rx { color: var(--lcd-on); } #log .info { color: var(--idle); }
 
-/* 키패드 4칸 × 5줄 */
+/* 키패드: 교안 사진대로 4칸 × 4줄. 숫자 키 아래 파란 띠 = SHIFT 기능 */
 #keys { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; gap: 10px;
-  height: min(62dvh, calc(var(--app-h, 100dvh) * .62), 600px); }
-.key { border: 1px solid var(--border); border-radius: 14px; background: var(--key); display: flex; align-items: center; justify-content: center;
-  font-weight: 700; font-size: clamp(22px, 5.5vw, 36px); letter-spacing: .5px; -webkit-user-select: none; user-select: none; touch-action: manipulation;
-  transition: background .08s, transform .08s; }
-.key.fn { background: var(--fn); font-size: clamp(14px, 3vw, 20px); color: #cfe0ff; }
-.key.mod { background: #2A2A1E; font-size: clamp(14px, 3vw, 20px); color: #ffe7b0; }
-.key.nav { background: var(--nav); font-size: clamp(14px, 3vw, 20px); color: #c8f5d6; }
-.key.clr { background: var(--clr); font-size: clamp(14px, 3vw, 20px); color: #ffc9c9; }
-.key.ent { background: var(--ent); font-size: clamp(16px, 3.4vw, 22px); color: #c8f5d6; grid-column: span 2; }
-.key.down { background: var(--key-down) !important; transform: scale(.97); }
-.key.latched { outline: 3px solid var(--warn); outline-offset: -3px; }
+  height: min(58dvh, calc(var(--app-h, 100dvh) * .58), 560px); }
+.key { border: 1px solid var(--border); border-radius: 14px; background: var(--key); display: flex; flex-direction: column; overflow: hidden; padding: 0;
+  -webkit-user-select: none; user-select: none; touch-action: manipulation; transition: background .08s, transform .08s; }
+.key b { flex: 1.3; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: clamp(24px, 6vw, 40px); }
+.key i { flex: 1; display: flex; align-items: center; justify-content: center; font-style: normal; font-weight: 700; font-size: clamp(11px, 2.4vw, 16px);
+  line-height: 1.1; text-align: center; padding: 0 4px; background: #23408F; color: #DCE6FF; border-top: 1px solid #3557B8; }
+.key.word b { font-size: clamp(15px, 3.6vw, 24px); }
+.key.fn { background: #E8EAED; color: #15181B; }
+.key.fn b { font-size: clamp(16px, 3.8vw, 26px); font-weight: 600; }
+.key.mod { background: #4C7DFF; border-color: #6F95FF; }
+.key.mod b { display: none; }
+.key.mod i { flex: 1; background: none; border: 0; color: #fff; font-size: clamp(13px, 2.8vw, 18px); opacity: .9; }
+.key.down { transform: scale(.97); filter: brightness(1.35); }
+.key.latched { outline: 4px solid var(--warn); outline-offset: -4px; }
+/* SHIFT를 눌러 둔 동안: 파란 기능이 앞으로 */
+#keys.shifted .key i { background: #4C7DFF; color: #fff; font-size: clamp(13px, 3vw, 19px); }
+#keys.shifted .key:not(.mod) b { opacity: .35; }
 
 /* 설정 */
 dialog { background: #171a1d; color: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 0; width: min(560px, 94vw); max-height: 88dvh; }

@@ -2,8 +2,9 @@
 
 오티스 ACD(ACD3/4/5, GECB) 제어반의 정품 서비스툴(SVT) 대신 갤럭시 폰 크롬에서 쓰는 화면과 키패드.
 
-- 2줄 LCD + SVT 키 (MODULE, FUNCTION, SET, SHIFT, 0~9, ., GO ON, GO BACK, CLEAR, ENTER)
-- 처음에는 **체험 화면**: 가짜 보드(`js/demo.js`)가 키에 답함. 실제 GECB 메뉴가 아님
+- 2줄 LCD + SVT 키: 오티스 ACD3 SVT 교안 사진대로 4 × 4 (Module·7·8·9 / Function·4·5·6 / Set·1·2·3 / 파란 SHIFT·0·GO ON·CLEAR)
+- 숫자 키 아래 파란 띠 = SHIFT 다음에 누르는 기능 (DISP STATE, ENT CALL, TEST, DISP IN, SEL OUT, ON, UP, DOWN, OFF, GO BACK, ENTER)
+- 처음에는 **체험 화면**: 가짜 보드(`js/demo.js`)가 키에 답함. 교안 예시 M-1-1-2-3-GO ON (GECB 소프트웨어 버전) 한 장면만 있고 실제 GECB 메뉴가 아님
 - **케이블 연결**: FTDI 케이블(WebUSB)로 키 바이트를 보내고 받은 바이트를 화면에 그림. 포트는 `../acd-log/js/serial.js`의 `AcdPort` 재사용, 기본 9600 8O1(추정)
 - 아래 칸에 주고받은 바이트가 16진수로 보임
 
@@ -11,7 +12,7 @@
 
 | 무엇 | 지금 | 고칠 곳 |
 |---|---|---|
-| 키마다 보낼 바이트 | ASCII 추정 (MODULE 4D, ENTER 0D …) | `js/keys.js`의 `DEFAULT_BYTES` (폰 설정 화면에서도 바꿔 저장 가능) |
+| 키마다 보낼 바이트 | ASCII 추정 (MODULE 4D, ENTER 0D …). SHIFT 기능이 빈칸이면 SHIFT 바이트 + 키 바이트 | `js/keys.js`의 `DEFAULT_BYTES` (폰 설정 화면에서도 바꿔 저장 가능) |
 | 보드 화면 형식 | 글자 + CR/LF + ESC [ 제어(VT100류) 추정 | `js/screen.js`의 `Screen.feed()` |
 | 통신 속도·형식 | 9600 8O1 | 설정 화면, 또는 `acd-log/js/serial.js` `DEFAULT_LINE` |
 | 화면 칸 수 | 16칸 × 2줄 | 설정 화면 |

@@ -1,12 +1,13 @@
 // SVT 키 배치와 키 바이트
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KEYS, DEFAULT_BYTES, parseBytes, encodeKey, toHex } from "../js/keys.js";
+import { KEYS, FUNCS, DEFAULT_BYTES, parseBytes, encodeKey, toHex } from "../js/keys.js";
 
-test("키 19개, 4칸 × 5줄을 꼭 채움 (ENTER는 2칸)", () => {
-  assert.equal(KEYS.length, 19);
-  assert.equal(KEYS.reduce((n, k) => n + (k.span || 1), 0), 20);
-  for (const k of KEYS) assert.ok(k.id in DEFAULT_BYTES, k.id);
+test("교안 사진대로 4 × 4 = 16키, 왼쪽 열 Module/Function/Set/SHIFT", () => {
+  assert.equal(KEYS.length, 16);
+  assert.deepEqual([0, 4, 8, 12].map((i) => KEYS[i].id), ["MODULE", "FUNCTION", "SET", "SHIFT"]);
+  assert.deepEqual(KEYS.slice(13).map((k) => k.id), ["0", "GO_ON", "CLEAR"]);
+  for (const f of FUNCS) assert.ok(f.id in DEFAULT_BYTES, f.id);
 });
 
 test("바이트 글 읽기", () => {
@@ -19,11 +20,14 @@ test("바이트 글 읽기", () => {
   assert.equal(parseBytes("ABC"), null);
 });
 
-test("키 → 보낼 바이트: 기본값, 바꾼 값, SHIFT 다음 키", () => {
-  assert.equal(toHex(encodeKey("MODULE")), "4D");
-  assert.equal(toHex(encodeKey("7")), "37");
-  assert.equal(encodeKey("SHIFT").length, 0);
-  assert.equal(toHex(encodeKey("ENTER", { overrides: { ENTER: "0D 0A" } })), "0D 0A");
-  assert.equal(toHex(encodeKey("1", { shift: true, overrides: { SHIFT_1: "21" } })), "21");
-  assert.equal(toHex(encodeKey("2", { shift: true })), "32");
+test("키 → 기능과 바이트: 보통, SHIFT 기능, SHIFT 기능 값이 비었을 때", () => {
+  assert.deepEqual([encodeKey("MODULE").func, toHex(encodeKey("MODULE").bytes)], ["MODULE", "4D"]);
+  const ent = encodeKey("CLEAR", { shift: true });
+  assert.deepEqual([ent.func, toHex(ent.bytes)], ["ENTER", "0D"]);
+  const back = encodeKey("GO_ON", { shift: true });
+  assert.deepEqual([back.func, toHex(back.bytes)], ["GO_BACK", "3C"]);
+  const up = encodeKey("2", { shift: true, overrides: { SHIFT: "1B" } });
+  assert.deepEqual([up.func, toHex(up.bytes)], ["UP", "1B 32"]); // SHIFT 바이트 + 키 바이트
+  assert.equal(toHex(encodeKey("2", { shift: true, overrides: { UP: "75" } }).bytes), "75");
+  assert.equal(encodeKey("MODULE", { shift: true }).func, "MODULE"); // SHIFT 기능 없는 키
 });

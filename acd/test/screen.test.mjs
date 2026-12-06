@@ -29,18 +29,19 @@ test("마지막 줄 다음은 위로 밀림, 패리티 비트 무시", () => {
   assert.deepEqual(s.lines(), ["A   ", "    "]);
 });
 
-test("체험 보드: MODULE → 1 → GO ON, SETUP 값 고치기", () => {
+test("체험 보드: 교안 예시 M-1-1-2-3-GO ON → 소프트웨어 버전, GO BACK, CLEAR", () => {
   const fb = new FakeBoard(16);
   const s = new Screen(2, 16);
   s.feed(fb.start());
-  assert.match(s.lines()[1], /PRESS MODULE/);
-  s.feed(fb.press("MODULE"));
-  assert.match(s.lines()[0], /SELECT MODULE/);
-  s.feed(fb.press("1"));
-  assert.match(s.lines()[0], /^1-1 CAR POSITION/);
+  for (const f of ["MODULE", "1", "1", "2", "3"]) s.feed(fb.press(f));
+  assert.equal(s.lines()[1].trim(), "M-1-1-2-3");
   s.feed(fb.press("GO_ON"));
-  assert.match(s.lines()[0], /^1-2 DOOR STATE/);
-  s.feed(fb.press("MODULE")); s.feed(fb.press("3")); s.feed(fb.press("SET"));
-  s.feed(fb.press("1")); s.feed(fb.press("5")); s.feed(fb.press("ENTER"));
-  assert.match(s.lines()[1], /^15 /);
+  assert.deepEqual(s.lines().map((l) => l.trim()), ["Baseline used :", "No. GAA30780DAC"]);
+  s.feed(fb.press("GO_ON"));
+  assert.match(s.lines()[0], /PAGE 2/);
+  s.feed(fb.press("GO_BACK"));
+  assert.match(s.lines()[0], /Baseline/);
+  s.feed(fb.press("CLEAR"));
+  assert.match(s.lines()[0], /DEMO/);
+  assert.equal(fb.press("SHIFT"), null);
 });
