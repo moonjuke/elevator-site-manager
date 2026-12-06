@@ -86,6 +86,8 @@ header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px
 .err dt::before { content: ""; width: 4px; height: 1.1em; margin-top: .2em; border-radius: 2px; background: #6FD38C; flex: none; }
 .err dd { margin: 0; white-space: pre-line; color: #eef1f3; font-size: 15px; overflow-wrap: anywhere; }
 .err .empty { margin: 4px 0 0; color: #b9a99c; font-size: 14px; }
+.err-tag { font-size: 12px; color: #ffc9a3; border: 1px solid var(--err-line); border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
+.err-own { margin: 8px 0 0; font-size: 12px; color: #b9a99c; }
 .err .empty + .ghost { margin-top: 10px; border-color: var(--err-line); color: #ffc9a3; }
 @media (max-width: 380px) { .err dd { font-size: 14px; } .err dl { gap: 6px 8px; } }
 
@@ -214,7 +216,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
       <span class="note">세로 화면에서 키 높이를 바꿉니다. 가로 화면은 자동입니다.</span>
     </div>
     <h3>에러 설명</h3>
-    <p class="note">LCD에 ER_로 시작하는 에러가 뜨면 LCD 아래에 조건·동작·점검이 나옵니다. 설명이 없는 에러는 '설명 적기'로 이 폰에 적어 둡니다.</p>
+    <p class="note">LCD에 에러(ER_이름 [번호])가 뜨면 LCD 아래에 조건·동작·점검이 나옵니다. 설명은 팀 에러표(관리자가 점검 달력 설정에서 올림)에서 찾고, 점검 달력 앱에 팀원으로 로그인하면 이 폰에 받아 두어 기계실에서도 나옵니다. 에러표에 없는 에러는 '설명 적기'로 이 폰에 적어 둡니다.</p>
+    <p class="note" id="errTableState"></p>
     <button type="button" class="ghost" id="btnErrShare">에러 설명 나누기 (복사·붙여넣기)</button>
     <hr>
     <button type="button" class="ghost" id="btnClearLcd">LCD 화면 지우기</button>
@@ -249,7 +252,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
     <p class="note" id="errNote"></p>
   </form>
   <div class="acts">
-    <button class="text" id="btnErrReset" hidden>기본 설명으로</button>
+    <button class="text" id="btnErrReset" hidden>에러표대로</button>
     <button class="text" id="btnErrDelete" hidden>지우기</button>
     <button class="text" id="btnErrCancel">취소</button>
     <button class="text" id="btnErrSave">저장</button>
@@ -259,7 +262,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 <dialog id="dlgErrShare">
   <form method="dialog" class="dlg" id="formErrShare">
     <h2>에러 설명 나누기</h2>
-    <p class="note">아래 글을 복사하거나 '보내기'로 카톡 등에 보내면 다른 폰에서 그대로 붙여 넣을 수 있습니다.
+    <p class="note">이 폰에서 적거나 고친 설명입니다(팀 에러표는 빼고). 복사하거나 '보내기'로 카톡 등에 보내면 다른 폰에서 그대로 붙여 넣을 수 있습니다.
 받은 글은 칸을 지우고 붙여 넣은 뒤 '가져오기'를 누르세요. 같은 에러는 받은 설명으로 바뀝니다.</p>
     <textarea id="errShareText" spellcheck="false"></textarea>
   </form>

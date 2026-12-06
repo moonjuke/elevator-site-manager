@@ -1,79 +1,112 @@
-// LCD 에러 찾기·설명 찾기·나누기 글
+// LCD 에러 찾기·에러표에서 설명 찾기·나누기 글
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findErrors, lookup, allNotes, exportText, parseText, mergeNotes, BUILTIN } from "../js/errors.js";
+import { findErrors, buildIndex, resolve, lookup, exportText, parseText, mergeNotes, readTable, normName } from "../js/errors.js";
 
 const pad = (s) => s.padEnd(20).slice(0, 20);
 const screen = (...rows) => [0, 1, 2, 3].map((i) => pad(rows[i] || ""));
 
+// 시험용 에러표 (실제 에러표는 팀 서버에만 있음)
+const TABLE = [
+  { c: 1, n: "ER_P24V_OFF", t: "", cond: "24V 전원 신호 없음", act: "비상 정지", check: "P24V 점검" },
+  { c: 14, n: "ER_ MC1/MC3 _OFF", t: "", cond: "MC1 확인 신호 없음", act: "MC2 OFF", check: "MC1 점검" },
+  { c: 29, n: "ER_RUNA OFF", t: "", cond: "RUN 신호 없음", act: "비상 정지", check: "RUNA 확인" },
+  { c: 40, n: "DISABLE_AUTO", t: "", cond: "수동 작업 뒤 자동 전환", act: "에러 유지", check: "승장도어 4회" },
+  { c: 89, n: "ER_DOOR BYPASS", t: "", cond: "BYPASS 감지", act: "기동 불능", check: "BYPASS 결선" },
+  { c: 89, n: "ER_RDOOR INV", t: "", cond: "REAR 도어 인버터 에러", act: "기동 불능", check: "REAR 도어 인버터" },
+  { c: 136, n: "ER_RMS_COMM", t: "", cond: "RMS 통신 이상", act: "에러 모니터링 용", check: "RMS DATA / COMM STATUS" },
+];
+const IDX = buildIndex(TABLE);
+
 test("현장 기록 화면: 넷째 줄 ER_RMS_COMM [136]", () => {
   const lines = screen("▼    5(5  )06:08:19", "Auto_Drive", "RUN_DOWN", "ER_RMS_COMM    [136]");
-  assert.deepEqual(findErrors(lines), [{ name: "ER_RMS_COMM", num: "136", cut: false }]);
+  assert.deepEqual(findErrors(lines), [{ name: "ER_RMS_COMM", num: "136", cut: false, maybe: false }]);
 });
 
-test("번호 앞 0은 뗌, 번호가 아직 안 왔으면 빈칸", () => {
-  assert.deepEqual(findErrors(screen("None               0", "ER_P24V_OFF    [001]")), [{ name: "ER_P24V_OFF", num: "1", cut: false }]);
-  assert.deepEqual(findErrors(screen("", "", "", "ER_RMS_COMM")), [{ name: "ER_RMS_COMM", num: "", cut: false }]);
+test("번호 앞 0은 뗌, 번호가 아직 안 왔으면 빈칸, 이름 안 띄어쓰기도 이름", () => {
+  assert.deepEqual(findErrors(screen("None               0", "ER_P24V_OFF    [001]")).map((e) => [e.name, e.num]), [["ER_P24V_OFF", "1"]]);
+  assert.deepEqual(findErrors(screen("", "", "", "ER_RMS_COMM")).map((e) => [e.name, e.num]), [["ER_RMS_COMM", ""]]);
+  assert.deepEqual(findErrors(screen("ER_RUNA OFF    [029]")).map((e) => [e.name, e.num]), [["ER_RUNA OFF", "29"]]);
 });
 
-test("에러가 없거나 다른 낱말 안의 ER_는 무시", () => {
+test("에러가 없거나 다른 낱말 안의 ER_는 무시, ER_ 없는 [번호] 줄은 maybe", () => {
   assert.deepEqual(findErrors(screen("Auto_Drive", "Door_Opening", "OVER_LOAD", "")), []);
   assert.deepEqual(findErrors(screen("ER_", "", "", "")), []);
+  assert.deepEqual(findErrors(screen("DISABLE_AUTO   [040]")), [{ name: "DISABLE_AUTO", num: "40", cut: false, maybe: true }]);
 });
 
-test("같은 에러는 한 번, 여러 에러는 화면 순서대로", () => {
-  const lines = screen("ER_A1 [1]", "ER_B2 [2]", "ER_A1 [1]", "");
-  assert.deepEqual(findErrors(lines).map((e) => e.name), ["ER_A1", "ER_B2"]);
+test("같은 에러는 한 번, 여러 에러는 화면 순서대로, 줄 끝에서 잘린 이름은 cut", () => {
+  assert.deepEqual(findErrors(screen("ER_A1 [1]", "ER_B2 [2]", "ER_A1 [1]", "")).map((e) => e.name), ["ER_A1", "ER_B2"]);
+  assert.equal(findErrors(screen("", "", "", "ER_VERY_LONG_NAME_XY"))[0].cut, true);
 });
 
-test("줄 끝에서 잘린 이름은 cut", () => {
-  const [e] = findErrors(screen("", "", "", "ER_VERY_LONG_NAME_XY"));
-  assert.equal(e.cut, true);
+test("에러표: 번호로 찾고, 이름이 조금 달라도 ER_면 번호를 믿음", () => {
+  assert.equal(resolve({ name: "ER_P24V_OFF", num: "1" }, IDX).cond, "24V 전원 신호 없음");
+  assert.equal(resolve({ name: "ER_MC1_OFF", num: "14" }, IDX).n, "ER_ MC1/MC3 _OFF");
+  assert.equal(resolve({ name: "ER_RUNA_OFF", num: "" }, IDX).c, 29); // 띄어쓰기 = '_'
+  assert.equal(resolve({ name: "ER_NOPE", num: "999" }, IDX), null);
 });
 
-test("설명 찾기: 폰에 적은 것 → 기본", () => {
-  const err = { name: "ER_P24V_OFF", cut: false };
-  assert.equal(lookup(err).own, false);
-  assert.match(lookup(err).note.cond, /24V 전원 신호 없음/);
-  const own = { ER_P24V_OFF: { cond: "내 설명", act: "", check: "" } };
-  assert.deepEqual(lookup(err, own), { key: "ER_P24V_OFF", note: own.ER_P24V_OFF, own: true });
-  assert.equal(lookup({ name: "ER_RMS_COMM", cut: false }), null);
-  // 빈 설명은 없는 것과 같음 → 기본으로
-  assert.equal(lookup(err, { ER_P24V_OFF: { cond: " ", act: "", check: "" } }).own, false);
+test("같은 번호가 둘이면 이름이 맞는 쪽", () => {
+  assert.equal(resolve({ name: "ER_RDOOR INV", num: "89" }, IDX).n, "ER_RDOOR INV");
+  assert.equal(resolve({ name: "ER_DOOR BYPASS", num: "89" }, IDX).n, "ER_DOOR BYPASS");
+  assert.equal(resolve({ name: "ER_RDOOR", num: "89", cut: true }, IDX).n, "ER_RDOOR INV");
 });
 
-test("잘린 이름은 앞이 같은 것이 하나뿐일 때만", () => {
-  const own = { ER_DOOR_OPEN_TIMEOUT_X: { cond: "a" }, ER_DOOR_CLOSE_TIMEOUT: { cond: "b" } };
-  assert.equal(lookup({ name: "ER_DOOR_OPEN_TIMEOUT", cut: true }, own).key, "ER_DOOR_OPEN_TIMEOUT_X");
-  assert.equal(lookup({ name: "ER_DOOR_", cut: true }, own), null);
-  assert.equal(lookup({ name: "ER_DOOR_OPEN_TIMEOUT", cut: false }, own), null);
+test("maybe 줄은 에러표에 이름이 맞을 때만", () => {
+  assert.equal(resolve({ name: "DISABLE_AUTO", num: "40", maybe: true }, IDX).c, 40);
+  assert.equal(resolve({ name: "MAX FLOOR", num: "1", maybe: true }, IDX), null);
+});
+
+test("설명 찾기: 폰에 적은 것 → 에러표, 에러표 없으면 null", () => {
+  const err = { name: "ER_RMS_COMM", num: "136" };
+  assert.deepEqual(lookup(err, {}, IDX).own, false);
+  assert.equal(lookup(err, {}, IDX).note.cond, "RMS 통신 이상");
+  const own = { ER_RMS_COMM: { cond: "내 설명", act: "", check: "" } };
+  assert.equal(lookup(err, own, IDX).own, true);
+  assert.equal(lookup(err, own, IDX).note.cond, "내 설명");
+  assert.equal(lookup(err), null);
+  // 번호로 찾은 항목 이름으로 적어 둔 것도 찾음
+  const own2 = { "ER_ MC1/MC3 _OFF": { cond: "고친 설명" } };
+  assert.equal(lookup({ name: "ER_MC1_OFF", num: "14" }, own2, IDX).note.cond, "고친 설명");
+  // 빈 설명은 없는 것과 같음
+  assert.equal(lookup(err, { ER_RMS_COMM: { cond: " " } }, IDX).own, false);
 });
 
 test("나누기 글: 내보낸 것을 다시 읽으면 같음 (여러 줄 포함)", () => {
-  const notes = allNotes({ ER_RMS_COMM: { cond: "원격 감시 통신 끊김", act: "운행은 계속", check: "통신선 확인\nRMS 보드 전원" } });
+  const notes = { ER_RMS_COMM: { cond: "원격 감시 통신 끊김", act: "운행은 계속", check: "통신선 확인\nRMS 보드 전원" } };
   const text = exportText(notes);
-  assert.match(text, /^ER_P24V_OFF\n조건: 24V 전원 신호 없음\n  \(감지 조건 유지 시간: 50ms\)/);
-  assert.match(text, /\n\nER_RMS_COMM\n조건: 원격 감시 통신 끊김\n동작: 운행은 계속\n점검: 통신선 확인\n  RMS 보드 전원$/);
+  assert.equal(text, "ER_RMS_COMM\n조건: 원격 감시 통신 끊김\n동작: 운행은 계속\n점검: 통신선 확인\n  RMS 보드 전원");
   assert.deepEqual(parseText(text), notes);
 });
 
-test("나누기 글: 카톡에서 붙여 넣은 모양도 읽음", () => {
-  const got = parseText("[ER_X1] (12)\r\n조건 : 가\n나\n동작：다\n\n아무 말\nER_Y2 [003]\n점검: 라");
+test("나누기 글: 카톡에서 붙여 넣은 모양도 읽음 (이름 안 띄어쓰기 포함)", () => {
+  const got = parseText("[ER_X1] (12)\r\n조건 : 가\n나\n동작：다\n\n아무 말\nER_RUNA OFF [029]\n점검: 라");
   assert.deepEqual(got, {
     ER_X1: { cond: "가\n나", act: "다", check: "" },
-    ER_Y2: { cond: "", act: "", check: "라" },
+    "ER_RUNA OFF": { cond: "", act: "", check: "라" },
   });
   assert.deepEqual(parseText("ER_EMPTY\n\n"), {});
 });
 
-test("받아 온 설명 합치기: 새것·바뀐 것만 세고, 기본과 같으면 따로 안 둠", () => {
-  const base = { ...BUILTIN.ER_P24V_OFF };
-  const r1 = mergeNotes({}, { ER_P24V_OFF: base, ER_NEW: { cond: "x", act: "", check: "" } });
+test("합치기: 새것·바뀐 것만 세고, 에러표와 같으면 따로 안 둠", () => {
+  const base = { cond: "RMS 통신 이상", act: "에러 모니터링 용", check: "RMS DATA / COMM STATUS" };
+  const r1 = mergeNotes({}, { ER_RMS_COMM: base, ER_NEW: { cond: "x", act: "", check: "" } }, IDX);
   assert.deepEqual(Object.keys(r1.own), ["ER_NEW"]);
   assert.equal(r1.added, 1);
   assert.equal(r1.changed, 0);
-  const r2 = mergeNotes(r1.own, { ER_NEW: { cond: "y", act: "", check: "" }, ER_P24V_OFF: { ...base, act: "고침" } });
+  const r2 = mergeNotes(r1.own, { ER_NEW: { cond: "y" }, ER_RMS_COMM: { ...base, act: "고침" } }, IDX);
   assert.equal(r2.changed, 2);
   assert.equal(r2.own.ER_NEW.cond, "y");
-  assert.equal(r2.own.ER_P24V_OFF.act, "고침");
+  assert.equal(r2.own.ER_RMS_COMM.act, "고침");
+  // 에러표와 같게 되돌리면 폰 설명은 지움
+  const r3 = mergeNotes(r2.own, { ER_RMS_COMM: base }, IDX);
+  assert.equal("ER_RMS_COMM" in r3.own, false);
+});
+
+test("저장된 에러표 읽기: 깨졌으면 null", () => {
+  assert.equal(readTable(null), null);
+  assert.equal(readTable("{깨짐"), null);
+  assert.equal(readTable(JSON.stringify({ ver: 3, src: "WB2020", list: TABLE })).list.length, 7);
+  assert.equal(normName("ER_ MC1/MC3 _OFF"), "ERMC1/MC3OFF");
 });

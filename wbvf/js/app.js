@@ -6,7 +6,9 @@ import { ScreenHistory } from "./history.js";
 import { fileName, recordText, formatTime, clockParts } from "./record.js";
 import { FtdiPort, FTDI_VENDOR_ID, chipName, chipModel } from "./ftdi.js";
 import { KeySender, POLL_BYTES } from "./sender.js";
-import { findErrors, lookup, allNotes, exportText, parseText, mergeNotes, FIELDS, BUILTIN } from "./errors.js";
+import { findErrors, lookup, buildIndex, readTable, normName, exportText, parseText, mergeNotes, FIELDS, EMPTY_INDEX } from "./errors.js";
+
+const TABLE_KEY = "wbvf.errTable"; // 점검 달력 앱(team.js)이 팀 서버에서 받아 넣음
 
 const APP_VERSION = "웹 1.1";
 const LOG_MAX = 300;
@@ -156,34 +158,55 @@ function renderLcd() {
 }
 
 // ---------------------------------------------------------------- 에러 설명 (LCD 바로 아래)
+// 에러표는 점검 달력 앱에 팀원으로 로그인하면 받아 두는 것(wbvf.errTable), 폰에서 적은 설명은 wbvf.errNotes
 let errNotes = load("wbvf.errNotes", {});
 const saveErrNotes = () => store("wbvf.errNotes", errNotes);
+let errTable = null;
+let errIndex = EMPTY_INDEX;
+function loadErrTable() {
+  try { errTable = readTable(localStorage.getItem(TABLE_KEY)); } catch (e) { errTable = null; }
+  errIndex = buildIndex(errTable ? errTable.list : []);
+}
+loadErrTable();
+// 다른 창(점검 달력 앱)에서 에러표를 받거나 지우면 바로 반영
+addEventListener("storage", (e) => {
+  if (e.key === TABLE_KEY || e.key === null) { loadErrTable(); renderErrors(parser.lines(), true); }
+  if (e.key === "wbvf.errNotes") { errNotes = load("wbvf.errNotes", {}); renderErrors(parser.lines(), true); }
+});
 let errShown = [];
 let errSig = null;
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 function renderErrors(lines, force) {
-  const errs = findErrors(lines);
-  const sig = errs.map((e) => e.name + "/" + e.num + "/" + e.cut).join(",");
+  const found = findErrors(lines);
+  const sig = found.map((e) => e.name + "/" + e.num + "/" + e.cut).join(",");
   if (sig === errSig && !force) return;
   errSig = sig;
+  // ER_ 없이 [번호]로 끝나는 줄은 에러표에 맞는 이름이 있을 때만
+  const errs = found.map((e) => ({ ...e, hit: lookup(e, errNotes, errIndex) })).filter((e) => !e.maybe || e.hit);
   errShown = errs;
   const box = $("errBox");
   box.hidden = errs.length === 0;
   app.dataset.err = errs.length ? "on" : "off";
   box.innerHTML = errs.map((e, i) => {
-    const hit = lookup(e, errNotes);
-    const name = hit ? hit.key : e.name;
+    const hit = e.hit;
+    const entry = hit && hit.entry;
+    const name = entry ? entry.n : hit ? hit.key : e.name;
+    const num = e.num || (entry ? String(entry.c) : "");
     const head = `<div class="err-head"><span class="err-name">${esc(name)}</span>` +
-      (e.num ? `<span class="err-num">(${esc(e.num)})</span>` : "") +
+      (num ? `<span class="err-num">(${esc(num)})</span>` : "") +
+      (entry && entry.t ? `<span class="err-tag">${esc(entry.t)}</span>` : "") +
       (hit ? `<button type="button" class="text" data-edit="${i}">고치기</button>` : "") + "</div>";
     if (!hit) {
-      return `<article class="err">${head}<p class="empty">이 에러 설명이 아직 없습니다. 적어 두면 다음부터 여기에 바로 나옵니다.</p>` +
+      const why = errTable
+        ? "에러표에 없는 에러입니다. 적어 두면 다음부터 여기에 바로 나옵니다."
+        : "에러표를 아직 받지 않았습니다. 점검 달력 앱에 팀원으로 로그인하면 이 폰에 받아 둡니다.";
+      return `<article class="err">${head}<p class="empty">${why}</p>` +
         `<button type="button" class="ghost" data-edit="${i}">설명 적기</button></article>`;
     }
     const rows = FIELDS.filter(([k]) => (hit.note[k] || "").trim())
       .map(([k, label]) => `<dt>${label}</dt><dd>${esc(hit.note[k].trim())}</dd>`).join("");
-    return `<article class="err">${head}<dl>${rows}</dl></article>`;
+    return `<article class="err">${head}<dl>${rows}</dl>${hit.own ? '<p class="err-own">이 폰에서 고친 설명</p>' : ""}</article>`;
   }).join("");
 }
 $("errBox").addEventListener("click", (e) => {
@@ -195,20 +218,22 @@ const dlgErr = $("dlgErr");
 let errEditing = null;
 function openErr(err) {
   if (!err) return;
-  const hit = lookup(err, errNotes);
+  const hit = lookup(err, errNotes, errIndex);
+  const entry = hit && hit.entry;
   const key = hit ? hit.key : err.name;
   errEditing = key;
   const n = hit ? hit.note : {};
-  $("errTitle").textContent = key;
+  $("errTitle").textContent = entry ? `${entry.n} (${entry.c})` : key;
   $("errCond").value = n.cond || "";
   $("errAct").value = n.act || "";
   $("errCheck").value = n.check || "";
-  const own = !!errNotes[key];
-  const builtin = !!BUILTIN[key];
-  $("btnErrReset").hidden = !(own && builtin);
-  $("btnErrDelete").hidden = !(own && !builtin);
-  $("errNote").textContent = (err.cut && key === err.name ? "LCD 끝에서 이름이 잘렸을 수 있습니다.\n" : "") +
-    (own ? "이 폰에 적은 설명입니다." : builtin ? "기본 설명입니다. 고치면 이 폰에만 저장됩니다."
+  const own = !!(hit && hit.own);
+  $("btnErrReset").hidden = !(own && entry);
+  $("btnErrDelete").hidden = !(own && !entry);
+  $("errNote").textContent = (err.cut && !entry ? "LCD 끝에서 이름이 잘렸을 수 있습니다.\n" : "") +
+    (own && entry ? "이 폰에서 고친 설명입니다. '에러표대로'를 누르면 되돌립니다."
+      : own ? "이 폰에 적은 설명입니다."
+      : entry ? `에러표(${errTable.src || "팀"}) 설명입니다. 고치면 이 폰에만 저장됩니다.`
       : "이 폰에만 저장됩니다. 설정 > '에러 설명 나누기'로 다른 폰에 보낼 수 있습니다.");
   dlgErr.showModal();
 }
@@ -218,32 +243,39 @@ function closeErr(msg) {
   renderErrors(parser.lines(), true);
   if (msg) toast(msg);
 }
+function dropOwn(key) {
+  for (const k of Object.keys(errNotes)) if (normName(k) === normName(key)) delete errNotes[k];
+}
 $("formErr").addEventListener("submit", (e) => e.preventDefault());
 $("btnErrCancel").addEventListener("click", () => dlgErr.close());
 $("btnErrSave").addEventListener("click", () => {
   const k = errEditing;
   if (!k) return;
   const n = { cond: $("errCond").value.trim(), act: $("errAct").value.trim(), check: $("errCheck").value.trim() };
-  if (n.cond || n.act || n.check) errNotes = mergeNotes(errNotes, { [k]: n }).own; // 기본과 똑같으면 따로 두지 않음
-  else delete errNotes[k]; // 다 비우면 지움 (기본이 있으면 기본으로)
+  if (n.cond || n.act || n.check) errNotes = mergeNotes(errNotes, { [k]: n }, errIndex).own; // 에러표와 같으면 따로 두지 않음
+  else dropOwn(k); // 다 비우면 지움 (에러표가 있으면 에러표대로)
   saveErrNotes();
   closeErr("에러 설명을 저장했습니다");
 });
 $("btnErrReset").addEventListener("click", () => {
-  delete errNotes[errEditing];
+  dropOwn(errEditing);
   saveErrNotes();
-  closeErr("기본 설명으로 되돌렸습니다");
+  closeErr("에러표 설명으로 되돌렸습니다");
 });
 $("btnErrDelete").addEventListener("click", () => {
-  delete errNotes[errEditing];
+  dropOwn(errEditing);
   saveErrNotes();
   closeErr("에러 설명을 지웠습니다");
 });
 
-// 에러 설명 나누기: 글로 복사·보내기, 받은 글 붙여 넣어 가져오기
+// 에러 설명 나누기: 이 폰에서 적은 설명만 글로 복사·보내기, 받은 글 붙여 넣어 가져오기 (에러표는 팀 서버로 받음)
 const dlgErrShare = $("dlgErrShare");
+function ownText() {
+  return exportText(errNotes);
+}
 $("btnErrShare").addEventListener("click", () => {
-  $("errShareText").value = exportText(allNotes(errNotes));
+  $("errShareText").value = ownText();
+  $("errShareText").placeholder = "이 폰에서 적은 설명이 아직 없습니다. 받은 글이 있으면 여기에 붙여 넣고 '가져오기'를 누르세요.";
   $("btnErrShareSend").hidden = !navigator.share;
   dlgErrShare.showModal();
 });
@@ -260,13 +292,18 @@ $("btnErrShareSend").addEventListener("click", async () => {
 $("btnErrImport").addEventListener("click", () => {
   const got = parseText($("errShareText").value);
   if (!Object.keys(got).length) { toast("읽을 설명이 없습니다. ER_ 이름 줄 아래에 조건: 동작: 점검: 을 적으세요"); return; }
-  const r = mergeNotes(errNotes, got);
+  const r = mergeNotes(errNotes, got, errIndex);
   errNotes = r.own;
   saveErrNotes();
   renderErrors(parser.lines(), true);
-  $("errShareText").value = exportText(allNotes(errNotes));
+  $("errShareText").value = ownText();
   toast(r.added + r.changed ? `가져왔습니다: 새로 ${r.added}개, 바뀐 것 ${r.changed}개` : "이미 같은 설명입니다");
 });
+function errTableText() {
+  if (!errTable) return "팀 에러표: 아직 없음. 점검 달력 앱에 팀원으로 로그인하면 이 폰에 받아 둡니다(관리자가 올린 뒤).";
+  const mine = Object.keys(errNotes).length;
+  return `팀 에러표: ${errTable.list.length}개 · ${errTable.src || "팀"}` + (mine ? `\n이 폰에서 적거나 고친 설명: ${mine}개` : "");
+}
 function sizeLcd() {
   const wrap = $("lcdWrap");
   const inner = wrap.clientWidth - 28;
@@ -546,6 +583,7 @@ function fillSettings() {
   $("scaleLabel").textContent = `LCD 글자 크기 ${Math.round(settings.lcdScale * 100)}%`;
   $("setKeyScale").value = String(Math.round(settings.keyScale * 100));
   $("keyScaleLabel").textContent = `키 높이 ${Math.round(settings.keyScale * 100)}% (기본 100%)`;
+  $("errTableState").textContent = errTableText();
   $("aboutText").textContent =
     `버전 ${APP_VERSION} (안드로이드 앱 0.5.2 기능 + 조합 키·에러 설명)\n` +
     "케이블 칩은 FTDI만 됩니다. 크롬에서만 동작합니다.\n" +
