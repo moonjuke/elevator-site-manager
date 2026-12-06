@@ -99,6 +99,7 @@
 - `qr.js`, `vendor/jsQR.min.js` — QR·번호로 현장 찾기. 머리글의 QR 버튼으로 승강기 안 QR 스티커(국가승강기정보센터 `m.elevator.go.kr/qrcode.do?no_plaq=승강기번호`)를 찍거나 번호를 넣으면, 팀 현장이면 그 카드를 열고 아니면 공개 정보를 보여 주고 팀에 등록할 수 있게 합니다. 앱 주소에 `?no=번호`를 붙이면 그 번호를, `?scan=1`이면 카메라를 바로 엽니다. jsQR(Apache 2.0)은 BarcodeDetector가 없는 브라우저(아이폰 등)에서만 불러옵니다.
 - `net.js` — 통신 상태 표시(머리글 첫 표시와 그걸 누르면 나오는 창)
 - `wbvf/` — WBVF 키패드(웹). 머리글의 WBVF TOOL 버튼으로 열림
+- `acd-log/` — 오티스 ACD 제어반 통신 기록(웹). 규격을 모를 때 현장에서 바이트를 기록하는 도구. 아직 달력 머리글 버튼은 없고 주소로 엶. 자세한 내용은 `acd-log/README.md`
 - `worker/` — Cloudflare Worker 중계 서버. 인증키를 서버에 보관하고, 브라우저 CORS 제한을 피합니다.
 
 ## 팀 로그인 (구글 로그인, Firebase)

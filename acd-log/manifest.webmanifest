@@ -1,0 +1,15 @@
+{
+  "name": "ACD 통신 기록",
+  "short_name": "ACD 기록",
+  "description": "오티스 ACD 제어반 보드 통신 기록 (USB-RS232/RS422 FTDI 케이블, 크롬)",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101214",
+  "theme_color": "#101214",
+  "lang": "ko",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
