@@ -1,0 +1,19 @@
+# 임시 확인용(병합 전 지움): 자체점검 전산등록일자 형식 확인
+name: 임시 - 전산등록일자 형식 확인
+on:
+  push:
+    branches: [claude/project-thread-nb2uxz]
+    paths: [scripts/probe-regist.mjs, .github/workflows/probe-regist.yml]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install --no-save --no-package-lock firebase-admin@12
+      - env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node scripts/probe-regist.mjs
