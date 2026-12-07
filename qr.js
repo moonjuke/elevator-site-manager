@@ -310,7 +310,7 @@
   async function monthCheck(cfg, no){
     const rows = await callApi(cfg, "ElevatorSelfCheckService/getSelfCheckList", {pageNo: 1, numOfRows: 1, yyyymm: ym(TODAY.getFullYear(), TODAY.getMonth()), elevator_no: no});
     const r = rows.find(x=>x.selchkBeginDate);
-    return r ? {date: parseDate(r.selchkBeginDate), inspector: r.selchkUsnm || "", result: r.selchkResultNm || ""} : null;
+    return r ? {date: parseDate(r.selchkBeginDate), inspector: r.selchkUsnm || "", result: r.selchkResultNm || "", rg: rgDay(r.registDt)} : null;
   }
   async function buildingUnits(cfg, no){
     const rows = await callApi(cfg, "BuldElevatorService/getBuldElvtrList", {elevator_no: no, pageNo: 1, numOfRows: 100});
@@ -337,6 +337,7 @@
       s.company && `<span>유지관리 ${esc(s.company)}</span>`,
       chk?.inspector && `<span>점검자 ${esc(chk.inspector)}</span>`,
       chk?.result && `<span>결과 ${esc(chk.result)}</span>`,
+      chk && inputTag({done: true, ...chk}),
       s.expire && `<span>검사 유효 ~${esc(s.expire)}</span>`,
       s.lastInsp && `<span>최근 검사 ${esc(s.lastInsp)} ${esc(s.lastKind)} ${esc(s.lastResult)}</span>`,
       expireBadge(s), riskBadge(s), ageBadge(s), mngrInfo(s),
