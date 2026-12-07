@@ -132,6 +132,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .list{display:flex;flex-direction:column;gap:8px}
 .site{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:1fr auto;gap:4px 10px}
 .site .name{font-weight:600;min-width:0}
+.loc{display:inline-block;font-size:.8em;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:0 6px;margin-left:2px;vertical-align:1px;white-space:nowrap;line-height:1.5}   /* 설치 장소 '301동 1호기'·무빙워크 '1-2 상행' */
 .site .meta{grid-column:1/-1;font-size:calc(12.5px * var(--fs,1));color:var(--muted);display:flex;flex-wrap:wrap;gap:2px 10px}
 .site .addr{grid-column:1/-1;font-size:calc(12.5px * var(--fs,1));color:var(--accent);min-width:0;text-align:left;background:none;border:0;padding:2px 0;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
 .map-ic{font-size:calc(10.5px * var(--fs,1));font-weight:700;border:1px solid var(--accent);border-radius:5px;padding:0 4px;margin-left:4px;text-decoration:none;display:inline-block}
@@ -1168,7 +1169,7 @@ function riskBox(){
     .sort((a,b)=>(b.k.fail-a.k.fail) || ((a.k.left??9e9)-(b.k.left??9e9)));
   if (!list.length) return "";
   const row = ({s,k})=>`<button type="button" class="risk-row" ${riskAttr(s, k)} title="눌러서 검사 내용 보기">
-      <span class="rn">${esc(s.name)}</span>
+      <span class="rn">${esc(s.name)}${placeTag(s)}</span>
       <span class="rd">${k.fail ? "불합격" : k.left===null ? "조건부" : k.left>=0 ? `D-${k.left}` : `${-k.left}일 지남`}</span>
       <span class="rs">${s.elevNo} · ${esc(k.kind||"")} ${k.date?isoDay(k.date):""} ${esc(k.res)}${k.due?` · 보완 기한 ${isoDay(k.due)}`:""}<span class="rgo">내용 보기</span></span></button>`;
   const folded = riskFolded();
@@ -1246,7 +1247,7 @@ function compactRows(key, items){
   const g = new Map();
   items.forEach(x=>{ const k = buldKey(x.s); if (!g.has(k)) g.set(k, {name: buldName(x.s) || x.s.name, units: []}); g.get(k).units.push(x); });
   return [...g.values()].map(r=>`<div class="cmp-row"><span class="cmp-n">${esc(r.name)}</span><span class="cmp-u">${r.units.map(({s,cls,b})=>{
-    return `<button type="button" class="chip ${cls||"n"}" data-jump="${key}" ${b ? `data-b="${esc(b)}"` : `data-id="${s.id}"`} aria-label="${esc(s.name)} 카드 보기">${esc(unitLabel(s))}</button>`;
+    return `<button type="button" class="chip ${cls||"n"}" data-jump="${key}" ${b ? `data-b="${esc(b)}"` : `data-id="${s.id}"`} aria-label="${esc(s.name)}${placeLabel(s) ? " " + esc(placeLabel(s)) : ""} 카드 보기"${placeLabel(s) ? ` title="${esc(placeLabel(s))}"` : ""}>${esc(unitLabel(s))}</button>`;
   }).join("")}</span></div>`).join("");
 }
 function foldList(key, items, full, empty){
@@ -1275,6 +1276,32 @@ function mngrInfo(s){
     : d <= 60 ? `<span class="tag" style="color:var(--risk);border-color:var(--risk)">관리자 교육 D-${d}</span>` : "";
   return `<span>관리자 ${esc(m.name||"-")}${m.validEnd?` · 교육 ~${m.validEnd}`:""}</span>${warn}`;
 }
+/* 설치 장소(정보센터 installationPlace)를 호기 옆에.
+   아파트: '301-1' → '301동 1호기' (아파트·공동주택이 아니면 '1-1'처럼 1동인 건 호기와 같은 말이라 안 붙임)
+   에스컬레이터·무빙워크: 운행 구간(shuttleSection) + 방향 '1-2 상행' ('(UP)'·'(DN)'이 적혀 있으면 그대로, 없으면 층으로 판단) */
+const blankV = v => { const t = String(v ?? "").trim(); return /^-*$/.test(t) ? "" : t; };
+const floorNo = f => { const m = String(f).toUpperCase().match(/^(B|지하)?(\d+)(?:F|층)?$/); return m ? (m[1] ? -(+m[2]) : +m[2]) : null; };
+function moveDir(sect, place){
+  const raw = blankV(sect).replace(/\s+/g, ""), all = raw + "|" + place;
+  let dir = /\((?:UP|U)\)|상행|상승/i.test(all) ? "상행" : /\((?:DN|DOWN|D)\)|하행|하강/i.test(all) ? "하행" : "";
+  const sec = raw.replace(/\(.*?\)/g, "").replace(/[~∼～]/g, "-");
+  const m = sec.match(/^((?:B|지하)?\d+)(?:F|층)?-((?:B|지하)?\d+)(?:F|층)?$/i);
+  if (!dir && m){ const a = floorNo(m[1]), b = floorNo(m[2]); if (a !== b) dir = b > a ? "상행" : "하행"; }
+  return [m ? `${m[1].toUpperCase()}-${m[2].toUpperCase()}` : sec, dir].filter(Boolean).join(" ");
+}
+function placeLabel(s){
+  if (!s || s.custom) return "";
+  const p = blankV(s.place);
+  if (/에스컬레이터|무빙워크|수평보행/.test(s.kind || "")) return moveDir(s.sect, p) || p;
+  if (!p) return "";
+  const apt = /아파트|공동주택/.test(`${s.use || ""} ${s.name || ""}`);
+  let m = p.match(/^(\d{1,4})\s*동?\s*-\s*(\d{1,2})(?:호기|호)?\s*(\(.+\))?$/);
+  if (m) return apt || +m[1] > 1 ? `${+m[1]}동 ${+m[2]}호기${m[3] || ""}` : "";
+  if ((m = p.match(/^(\d{3,4})$/))) return +m[1] >= 100 && (apt || m[1].length === 3) ? `${m[1]}동` : "";
+  if (/^\d+\s*호기?$/.test(p)) return "";                   // '1호기'처럼 호기와 같은 말
+  return p;                                                  // 'A동'·'주차장-4'·'국제관-2'처럼 글로 적힌 장소는 그대로
+}
+const placeTag = s => { const t = placeLabel(s); return t ? ` <span class="loc">${esc(t)}</span>` : ""; };
 /* 승강기 한 대의 정보: 승강기 정보 + 안전관리자 + 검사이력 (요청 3건) */
 async function siteInfo(cfg, no){
   let it; try { [it] = await callApi(cfg, "ElevatorInformationService/getElevatorViewM", {elevator_no:no}); }
@@ -1287,7 +1314,8 @@ async function siteInfo(cfg, no){
     addr: it ? [it.address1, it.address2].filter(Boolean).join(" ") : "",
     kind: it?.elvtrKindNm || "", team: "", expire: ymdStr(it?.applcEnDt),
     company: it?.mntCpnyNm || "", installed: ymdStr(it?.frstInstallationDe || it?.installationDe),
-    lastInsp: ymdStr(it?.lastInspctDe), lastKind: it?.lastInspctKind || "", lastResult: it?.lastResultNm || "" };
+    lastInsp: ymdStr(it?.lastInspctDe), lastKind: it?.lastInspctKind || "", lastResult: it?.lastResultNm || "",
+    place: blankV(it?.installationPlace), sect: blankV(it?.shuttleSection), use: blankV(it?.buldPrpos) };   // 설치 장소·운행 구간·건물 용도 → placeLabel
 }
 const ApiSource = {
   async getMySites(seq){
@@ -1518,7 +1546,7 @@ function briefText(s, m = memoOf(s)){
   const map = g ? `https://map.kakao.com/link/to/${encodeURIComponent(nm)},${g.lat},${g.lng}`
                 : s.addr ? `https://map.kakao.com/link/search/${encodeURIComponent(cleanAddr(s.addr))}` : "";
   return [
-    `[현장 브리핑] ${s.name}`,
+    `[현장 브리핑] ${s.name}${placeLabel(s) ? ` (${placeLabel(s)})` : ""}`,
     s.custom ? `기기: ${s.kind} (승강기번호 없음)` : `승강기번호: ${s.elevNo}${s.kind ? ` (${s.kind})` : ""}`,
     s.addr && `주소: ${s.addr}`,
     `기계실·옥상 비번: ${m.pw || "미등록"}`,
@@ -1608,7 +1636,7 @@ function siteCard(c, opts={}){
   const res = s.custom ? (c.done && c.manualBy ? `<span>표시한 사람 ${esc(c.manualBy)}</span>` : "")
     : c.manual ? `<span class="tag m">정보센터 미입력</span>${c.manualBy?`<span>표시한 사람 ${c.manualBy}</span>`:""}` : c.done ? `<span>결과 <b class="result-${rc}">${c.result||"-"}</b></span>${c.inspector?`<span>점검자 ${c.inspector}</span>`:""}` : "";
   return `<article class="site${selCls(s)}" data-site="${s.id}">
-    <div class="name">${s.name}</div>${badge}
+    <div class="name">${s.name}${placeTag(s)}</div>${badge}
     <div class="meta">${s.custom ? `<span class="tag nono">${esc(s.kind)}</span><span>번호 없음</span>` : `<span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}`}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${inputTag(c)}${expireBadge(s)}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
     ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}" aria-label="${s.addr} 지도에서 보기">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
     ${memoLine(s)}
@@ -1850,7 +1878,7 @@ function inspBody(){
       <span class="n">${d}</span><span class="chips">${e.insp.length?`<span class="chip i">검${e.insp.length}</span>`:""}${e.exp.length?`<span class="chip x">만${e.exp.length}</span>`:""}</span></button>`;
   }
   const card = (s, top, sub)=>`<article class="site${selCls(s)}" data-site="${s.id}">
-      <div class="name">${s.name}</div>${top}
+      <div class="name">${s.name}${placeTag(s)}</div>${top}
       <div class="meta"><span class="tag">${regionOf(s.addr)}</span><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${sub||""}
         ${s.lastInsp?`<span>최종 ${s.lastKind} ${s.lastInsp} ${s.lastResult}</span>`:""}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
       ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
@@ -1932,7 +1960,7 @@ function centerAllList(m){
   const days = new Map(); rows.forEach(x=>{ const d = x.date.getDate(); if (!days.has(d)) days.set(d, []); days.get(d).push(x); });
   const card = x=>{ const s = mine.get(elvKey(x.no)), up = x.date >= TODAY;
     return `<article class="site${s ? selCls(s) : ""}" data-site="${esc(s ? s.id : x.no)}">
-      <div class="name">${esc(x.bld || "-")}${x.unit ? ` ${esc(x.unit)}` : ""}</div><span class="badge ${up ? "i" : "d"}">${esc(kindOf(x.kind))}검사${up ? " 예정" : ""}</span>
+      <div class="name">${esc(x.bld || "-")}${x.unit ? ` ${esc(x.unit)}` : ""}${s ? placeTag(s) : placeTag({place: x.place, kind: x.type, name: x.bld})}</div><span class="badge ${up ? "i" : "d"}">${esc(kindOf(x.kind))}검사${up ? " 예정" : ""}</span>
       <div class="meta"><span class="tag">${esc(x.rg)}</span><span class="num">${esc(x.no)}</span>${x.type ? `<span>${esc(x.type)}</span>` : ""}${s ? `<span class="tag m">내 현장</span>` : ""}
         ${centerInfo({...x, src: 1, inspector: x.insp})}</div>
       ${x.addr ? `<div class="meta"><span>${esc(x.addr)}</span></div>` : ""}
@@ -2187,7 +2215,7 @@ function siteMatcher(q){
   if (!toks.length) return null;
   return s=>{
     if (!s) return false;
-    const no = s.custom ? "" : String(s.elevNo||""), hay = `${s.name}|${no}|${no.replace(/^0+/, "")}|${s.addr}${s.custom ? "|" + s.kind : ""}`.toLowerCase().replace(/\s+/g, "");   // 번호 없는 기기는 종류로도 찾는다
+    const no = s.custom ? "" : String(s.elevNo||""), hay = `${s.name}|${no}|${no.replace(/^0+/, "")}|${s.addr}${s.custom ? "|" + s.kind : ""}|${placeLabel(s)}`.toLowerCase().replace(/\s+/g, "");   // 번호 없는 기기는 종류로도 찾는다
     let cho;
     return toks.every(t=>hay.includes(t) || (/^\d+$/.test(t) && hay.includes(t.replace(/^0+/, "")))
       || (/^[ㄱ-ㅎ]+$/.test(t) && (cho ??= choOf(hay)).includes(t)));

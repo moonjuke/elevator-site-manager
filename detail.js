@@ -270,7 +270,11 @@
   function head(){
     const {site: s, no} = cur, d = entry(no), v = d.p.view?.rows?.[0] || {}, me = teamSiteOf(no);
     const name = s?.name && !/^승강기 \d+$/.test(s.name) ? s.name : has(v.buldNm) ? `${v.buldNm}${has(v.elvtrAsignNo) ? ` ${v.elvtrAsignNo}호기` : ""}` : `승강기 ${no}`;
-    q("dtTitle").textContent = name;
+    // 설치 장소: 아파트 '301동 1호기', 무빙워크·에스컬레이터 '1-2 상행' (방금 받은 승강기 정보가 있으면 그걸로)
+    const loc = typeof placeLabel === "function" ? placeLabel({name, kind: s?.kind || val(v.elvtrKindNm), place: has(v.installationPlace) ? val(v.installationPlace) : s?.place,
+      sect: has(v.shuttleSection) ? val(v.shuttleSection) : s?.sect, use: has(v.buldPrpos) ? val(v.buldPrpos) : s?.use}) : "";
+    q("dtTitle").innerHTML = esc(name) + (loc ? ` <span class="loc">${esc(loc)}</span>` : "");
+    q("dtTitle").dataset.copy = name + (loc ? ` (${loc})` : "");
     const team = teamNameOf(no);
     q("dtSub").textContent = [no, s?.kind || val(v.elvtrKindNm), team, me ? "" : "우리 현장 아님"].filter(Boolean).join(" · ");
   }
@@ -305,7 +309,9 @@
     const list = x.rows.filter(r=>has(r.elevatorNo)).slice().sort((a, b)=>sortNum(a.elvtrAsignNo, b.elvtrAsignNo));
     return `<div class="dt-units"><span class="dt-units-h">같은 건물 ${list.length}대</span><div class="chips-row" role="group" aria-label="같은 건물 호기">${list.map(r=>{
       const n = String(r.elevatorNo), on = n === String(cur.no), ours = mine.has(n);
-      return `<button type="button" class="rchip${ours ? "" : " out"}" data-dt-unit="${esc(n)}" aria-pressed="${on}" title="${esc(n)}${has(r.elvtrKindNm) ? " · " + esc(r.elvtrKindNm) : ""}${ours ? "" : " · 우리 현장 아님"}">${has(r.elvtrAsignNo) ? esc(r.elvtrAsignNo) + "호기" : esc(n)}</button>`;
+      const loc = typeof placeLabel === "function" ? placeLabel(state.sites.find(s=>String(s.elevNo) === n)
+        || {place: val(r.installationPlace), sect: val(r.shuttleSection), kind: val(r.elvtrKindNm), use: val(r.buldPrpos), name: val(r.buldNm)}) : "";
+      return `<button type="button" class="rchip${ours ? "" : " out"}" data-dt-unit="${esc(n)}" aria-pressed="${on}" title="${esc(n)}${has(r.elvtrKindNm) ? " · " + esc(r.elvtrKindNm) : ""}${loc ? " · " + esc(loc) : ""}${ours ? "" : " · 우리 현장 아님"}">${has(r.elvtrAsignNo) ? esc(r.elvtrAsignNo) + "호기" : esc(n)}</button>`;
     }).join("")}</div></div>`;
   }
   /* 건물·위치 */
@@ -461,7 +467,7 @@
   }
   function failText(d8){
     const r = rowFor(d8) || {inspctDt: d8}, x = entry(cur.no).f[d8], due = dueOf(r), res = val(r.psexamYn) || val(x?.meta?.res);
-    const L = [`${q("dtTitle").textContent} (${cur.no})`,
+    const L = [`${q("dtTitle").dataset.copy || q("dtTitle").textContent} (${cur.no})`,
       [day(d8), has(r.inspctKind) ? `${kindOf(r.inspctKind)}검사` : "", res].filter(Boolean).join(" ") + (has(r.inspctInsttNm) ? ` · ${val(r.inspctInsttNm)}` : "")];
     if (due) L.push(`보완 기한 ${day(due.d)}`);
     if (x?.rows?.length){

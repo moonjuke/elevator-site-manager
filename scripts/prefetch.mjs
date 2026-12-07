@@ -77,6 +77,7 @@ function hhmm(v) {
   return h < 24 && mi < 60 ? `${String(h).padStart(2, "0")}:${String(mi).padStart(2, "0")}` : "";
 }
 const ymd = v => { const d = String(v ?? "").replace(/\D/g, ""); return d.length >= 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : ""; };
+const txt = v => { const t = String(v ?? "").trim(); return /^-*$/.test(t) ? "" : t; };   // 포털 빈 값 "--" 는 빈칸
 
 // 승강기 정보 (하루 한 번이면 충분: 새벽 4시 실행 때만. 매달 1일 0시 실행은 새 달 점검 기록만)
 // GitHub 예약 실행은 몇 시간씩 늦거나 빠질 때가 있어, 새벽 실행을 놓쳐 하루(22시간) 넘게 묵었으면 낮 실행에서 받는다.
@@ -114,7 +115,8 @@ if (doSites) {
     sites[no] = { id: no, elevNo: no, mngr, ...(risk !== undefined ? { risk } : {}), name: `${it.buldNm}${it.elvtrAsignNo ? " " + it.elvtrAsignNo + "호기" : ""}`,
       addr: [it.address1, it.address2].filter(Boolean).join(" "), kind: it.elvtrKindNm || "", team: "",
       expire: ymd(it.applcEnDt), company: it.mntCpnyNm || "", installed: ymd(it.frstInstallationDe || it.installationDe),
-      lastInsp: ymd(it.lastInspctDe), lastKind: it.lastInspctKind || "", lastResult: it.lastResultNm || "" };
+      lastInsp: ymd(it.lastInspctDe), lastKind: it.lastInspctKind || "", lastResult: it.lastResultNm || "",
+      place: txt(it.installationPlace), sect: txt(it.shuttleSection), use: txt(it.buldPrpos) };   // 설치 장소(아파트 '301-1')·운행 구간(무빙워크 '1-2(UP)')·건물 용도: 앱 placeLabel이 '301동 1호기'·'1-2 상행'으로
   });
   await db.doc("cache/sites").set({ at: admin.firestore.FieldValue.serverTimestamp(), sites });
   console.log("sites", Object.keys(sites).length, "/", NOS.length);

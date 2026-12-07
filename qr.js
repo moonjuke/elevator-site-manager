@@ -342,7 +342,7 @@
       s.lastInsp && `<span>최근 검사 ${esc(s.lastInsp)} ${esc(s.lastKind)} ${esc(s.lastResult)}</span>`,
       expireBadge(s), riskBadge(s), ageBadge(s), mngrInfo(s),
     ].filter(Boolean).join("");
-    const card = `<article class="site"><div class="name">${esc(s.name)}</div>${badge}<div class="meta">${meta}</div>
+    const card = `<article class="site"><div class="name">${esc(s.name)}${placeTag(s)}</div>${badge}<div class="meta">${meta}</div>
       ${s.addr ? `<button class="addr" data-qr="nav" aria-label="${esc(s.addr)} 지도에서 보기">${esc(s.addr)} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}</article>`;
     let reg;
     if (team) reg = `<p class="note">${esc(team)} 현장으로 등록돼 있지만 아직 불러오지 않았습니다. 설정에서 '저장하고 불러오기'를 누르면 카드로 보입니다.</p>`;
