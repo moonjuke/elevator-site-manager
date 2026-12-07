@@ -12,6 +12,8 @@
    memoAll, memoPending, loadCfg, allNos, callApi, ym, TODAY, API_COUNT_KEY)을 쓴다. 그 스크립트 다음에 불러야 한다. */
 (function(){
   const KEY = "elv-net", FAIL_HOLD_MS = 10*60e3, PING_MS = 60e3, OPEN_PING_MS = 15e3, CENTER_PING_MS = 30e3, SLOW_MS = 3000, PING_SLOW_MS = 1500, RECONNECT_MS = 20e3;
+  // 포털 일일 한도는 기능(API)마다 따로 (팀 미리 조회가 cache/quota 에 기능 이름으로 남긴다)
+  const OPS = {getSelfCheckList: "자체점검", getRecptnV1: "검사 접수", getElevatorViewM: "승강기 정보", getElvtrInspctInqireM: "검사이력", getSafeMngrList: "안전관리자"};
   const SVC = {
     ElevatorSelfCheckService: "자체점검", ElevatorInformationService: "승강기 정보·검사이력", ElevatorRecptnService: "검사 접수",
     ElevatorSafeMngrService: "안전관리자", BuldElevatorService: "건물별 승강기", ElevatorInspctExpService: "검사 유효만료",
@@ -25,6 +27,7 @@
   const N = {
     api: saved.api || {},      // okAt, ms[최근 응답 시간], fail(net|server), failAt, msg, netAt(재시도한 끊김), limitedAt, quota{서비스: 날짜}
     team: saved.team || {},    // at: 팀 공용 점검 기록을 만든 시각, seen: 그걸 이 기기가 확인한 시각
+    quota: saved.quota || null, // 팀 전체 오늘 남은 조회 수 (cache/quota): {day, at, ops:{기능:{rem, lim, at, gh, app, out}}}
     elv: saved.elv || null,    // 정보센터 자동 로그인 결과 + sched(검사일정 받은 시각)
     log: saved.log || [],      // 위쪽 표시가 바뀐 기록 [{t, lv, label}]
     fs: null,                  // 팀 서버: {live, since, err, errAt, what}
@@ -33,7 +36,7 @@
   let savedT = 0;
   function persist(){
     clearTimeout(savedT);
-    savedT = setTimeout(()=>{ try { localStorage.setItem(KEY, JSON.stringify({api: N.api, team: N.team, elv: N.elv, log: N.log.slice(-20)})); } catch(_){} }, 400);
+    savedT = setTimeout(()=>{ try { localStorage.setItem(KEY, JSON.stringify({api: N.api, team: N.team, elv: N.elv, quota: N.quota, log: N.log.slice(-20)})); } catch(_){} }, 400);
   }
   // index.html 전역 (이 파일은 그 스크립트 다음에 불러서 모두 있다)
   const pausedUntil = ()=>{ try { return apiPausedUntil; } catch(_){ return 0; } };
@@ -94,6 +97,8 @@
       }
     } else if (ev.k === "team"){
       if (ev.at) N.team = {at: ev.at, seen: now};
+    } else if (ev.k === "quota"){
+      if (ev.q) N.quota = ev.q;
     } else if (ev.k === "elvsched"){
       if (ev.at) N.elv = {...(N.elv || {}), sched: ev.at};
     }
@@ -189,7 +194,9 @@
     const r = {id: "api", name: "공공데이터포털 (점검 기록·승강기 정보)", sub: []};
     const a = N.api, p = N.ping.portal || {}, now = Date.now();
     if (!isLive()) return Object.assign(r, {lv: "off", st: "샘플 데이터", short: "", sub: ["샘플 데이터를 보고 있어 포털에 묻지 않습니다."]});
-    const quota = Object.entries(a.quota || {}).filter(([, d])=>d === dayStr()).map(([s])=>SVC[s] || s);
+    const tq = teamQuota();
+    const quota = [...new Set([...Object.entries(a.quota || {}).filter(([, d])=>d === dayStr()).map(([s])=>SVC[s] || s),
+                               ...Object.entries(tq?.ops || {}).filter(([, o])=>o.out || o.rem === 0).map(([op])=>OPS[op] || op)])];
     const med = median((a.ms || []).slice(-5));
     const failNow = a.fail && a.failAt > (a.okAt || 0) && (now - a.failAt < FAIL_HOLD_MS || !(p.okAt > a.failAt));
     const paused = pausedUntil() > now || now - (a.limitedAt || 0) < 4000;
@@ -199,7 +206,7 @@
       r.sub.push("인터넷이 끊겨 포털에 묻지 못합니다. 화면은 이 기기에 저장된 기록입니다.");
     } else if (quota.length){
       Object.assign(r, {lv: "bad", st: "한도 초과", short: "조회 한도 초과"});
-      r.sub.push(`${esc(quota.join(", "))}: 오늘 조회 한도(API별 하루 10,000건)를 다 썼습니다. 내일 다시 됩니다.`);
+      r.sub.push(`${esc(quota.join(", "))}: 오늘 조회 한도(API별 하루 10,000건, 팀 전체가 같이 씀)를 다 썼습니다. 밤 12시에 다시 됩니다. 그동안 이 기능은 묻지 않고 팀 자동 조회·저장된 기록으로 보여 줍니다.`);
     } else if (failNow && a.fail === "net"){
       Object.assign(r, {lv: "bad", st: "응답 없음", short: "포털 응답 없음"});
       r.sub.push(`${when(a.failAt)} 다섯 번 다시 물어도 답이 없었습니다.`);
@@ -233,7 +240,21 @@
       const top = Object.entries(c.by).sort((x, y)=>y[1] - x[1]).slice(0, 4).map(([s, n])=>`${SVC[s] || s} ${n.toLocaleString()}`).join(" · ");
       r.sub.push(`이 기기 오늘 조회 ${c.n.toLocaleString()}건${top ? ` (${esc(top)})` : ""}`);
     }
+    // 팀 전체 오늘 남은 수: GitHub 미리 조회가 마지막에 본 것. 자체점검이 가장 먼저 찬다
+    if (tq){
+      const ops = Object.entries(tq.ops || {}).sort(([x], [y])=>(x === "getSelfCheckList" ? -1 : y === "getSelfCheckList" ? 1 : 0));
+      const left = ops.map(([op, o])=>`${OPS[op] || op} ${Number(o.rem || 0).toLocaleString()}`).join(" · ");
+      const at = Math.max(0, ...ops.map(([, o])=>o.at || 0));
+      if (left) r.sub.push(`팀 전체 오늘 남은 조회 (${hm(at)} 기준, 하루 10,000건씩): ${esc(left)}`);
+      const sc = tq.ops?.getSelfCheckList;
+      if (sc && (sc.gh || sc.app)) r.sub.push(`오늘 자체점검 쓴 곳: 팀 자동 조회 ${Number(sc.gh || 0).toLocaleString()} · 앱(팀원 기기) ${Number(sc.app || 0).toLocaleString()}`);
+    }
     return r;
+  }
+  // 오늘(한국 날짜) 것만
+  function teamQuota(){
+    const q = N.quota, d = new Date(Date.now() + 9*3600e3).toISOString().slice(0, 10).replace(/-/g, "");
+    return q && q.day === d ? q : null;
   }
   function rowCenter(){
     const p = N.ping.center || {}, r = {id: "center", name: "정보센터 사이트 (점검 입력)", sub: []};
@@ -384,6 +405,9 @@ html[data-layout="pc"] .net-sheet,html[data-layout="wide"] .net-sheet{max-width:
     if (teamOn() && Team.readCacheAt && isLive() && (real || Date.now() - (N.team.seen || 0) > 30*60e3)){
       jobs.push(Team.readCacheAt(ym(TODAY.getFullYear(), TODAY.getMonth())).then(at=>{ if (at) onEvent({k: "team", at}); else { N.team.seen = Date.now(); } })
         .catch(e=>onEvent({k: "fs", err: e.code || e.message || "error", what: "공용 기록 읽기"})));
+    }
+    if (teamOn() && Team.readQuota && isLive() && (real || Date.now() - (N.quota?.seen || 0) > 30*60e3)){
+      jobs.push(Team.readQuota().then(x=>{ N.quota = {...(x || N.quota || {}), seen: Date.now()}; if (x) try { setTeamQuota(x); } catch(_){} persist(); }).catch(()=>{}));
     }
     if (teamOn() && Team.readElvStatus && window.TEAM_CFG?.elvLogin?.c && (real || Date.now() - elvAt > 2*60e3)){
       jobs.push(Team.readElvStatus().then(x=>{ elvAt = Date.now(); N.elv = {...(N.elv || {}), ...x}; persist(); })

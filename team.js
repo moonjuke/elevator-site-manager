@@ -156,6 +156,9 @@
     return { at: cd.at?.toMillis?.() || 0, checks: cd.checks || {}, siteAt: sd.at?.toMillis?.() || 0, sites: sd.sites || {} };
   };
 
+  // 오늘 남은 포털 조회 수(기능별, 팀 전체): GitHub 미리 조회가 응답 머리(x-ratelimit-remaining)에서 본 것 (cache/quota)
+  T.readQuota = async () => { const d = await db.doc("cache/quota").get(); return d.exists ? d.data() : null; };
+
   T.readRecptn = async () => {
     const d = await db.doc("cache/recptn").get(), x = d.exists ? d.data() : {};
     return { at: x.at?.toMillis?.() || 0, items: x.items || {} };
