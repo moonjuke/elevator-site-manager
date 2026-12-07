@@ -223,6 +223,13 @@
   const day = v => ymdStr(v) || val(v);
   const dtm = v => { const d = val(v).replace(/\D/g, ""); return d.length >= 12 && d.slice(8, 12) !== "0000" ? `${day(v)} ${d.slice(8,10)}:${d.slice(10,12)}` : day(v); };
   const wd = v => { const d = parseYmd(v); return d ? `${day(v)}(${WD[d.getDay()]})` : day(v); };
+  /* 정보센터 입력일(전산 등록일자, 날짜만 옴): 점검일부터 며칠 만에 들어갔나, 10일 넘으면 빨갛게 (기준은 index.html INPUT_DAYS) */
+  const inputCell = g => {
+    if (!has(g.rg)) return "";
+    const a = parseYmd(g.d), b = parseYmd(g.rg); if (!a || !b) return esc(dtm(g.rg));
+    const lag = dayGap(a, b);
+    return `${wd(g.rg)} <small>${lagTxt(lag)}</small>${lag > INPUT_DAYS ? ` <span class="dt-tag r">${INPUT_DAYS}일 초과</span>` : ""}`;
+  };
   const tel = v => has(v) ? `<a href="tel:${esc(val(v).replace(/[^0-9+]/g, ""))}">${esc(val(v))}</a>` : "";
   const withTel = (n, t)=> [has(n) ? esc(val(n)) : "", tel(t)].filter(Boolean).join(" · ");
   const yn = (v, y, n)=> /^(y|yes|예|유|있음|1|true)$/i.test(val(v)) ? y : /^(n|no|아니오|무|없음|0|false)$/i.test(val(v)) ? n : esc(val(v));
@@ -535,7 +542,7 @@
     let body = "";
     if (!live()){
       const me = teamSiteOf(cur.no), c = me && state.checks.find(k=>String(k.siteId) === String(me.id));
-      body = c ? kv([["점검", c.done ? `${c.date ? wd(isoDay(c.date)) : ""} ${timeRange(c)}` : "미점검"], ["점검자", c.done ? esc(c.inspector || "") : ""], ["결과", c.done ? esc(c.result || "") : ""]]) : "";
+      body = c ? kv([["점검", c.done ? `${c.date ? wd(isoDay(c.date)) : ""} ${timeRange(c)}` : "미점검"], ["점검자", c.done ? esc(c.inspector || "") : ""], ["결과", c.done ? esc(c.result || "") : ""], ["정보센터 입력", inputTag(c)]]) : "";
     } else if (!x || (x.loading && !x.rows)) body = msg("불러오는 중…");
     else if (x.err && !x.rows) body = msg(esc(x.err), "err");
     else if (!x.rows.length) body = msg(m === nowYm() ? `${mo} 자체점검 기록이 아직 없습니다.` : `${mo} 자체점검 기록이 없습니다.`);
@@ -550,7 +557,7 @@
           ["점검자", esc([g.u, g.su ? `보조 ${g.su}` : ""].filter(Boolean).join(" · "))],
           ["점검 업체", esc(g.co)],
           ["관리주체 확인", dtm(g.cf)],
-          ["전산 등록", dtm(g.rg)],
+          ["정보센터 입력", inputCell(g)],
         ])}
         ${g.items.length ? `<div class="dt-cnt">항목 ${g.items.length}개 ${cnt}</div>
         ${shown.length ? `<div class="dt-items">${shown.map(([t, i, di, r])=>`<div class="it ${resCls(val(r).toUpperCase())}"><span class="no num">${esc(t)}</span><span class="nm">${esc(i)}${di ? `<small>${esc(di)}</small>` : ""}</span><b>${esc(r)}${CODE[val(r).toUpperCase()] ? ` <small>${CODE[val(r).toUpperCase()]}</small>` : ""}</b></div>`).join("")}</div>` : msg("주의·수리 항목이 없습니다. 모두 양호(또는 해당없음)입니다.")}

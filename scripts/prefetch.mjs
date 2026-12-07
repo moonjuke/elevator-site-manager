@@ -68,7 +68,8 @@ function hhmm(v) {
   const m = s.match(/(\d{1,2}):(\d{2})/); let h, mi;
   if (m) { h = +m[1]; mi = +m[2]; }
   else {
-    const d = s.replace(/\D/g, "");
+    let d = s.replace(/\D/g, "");
+    if (d.length === 3 || d.length === 5) d = "0" + d;      // 포털은 HHmm을 숫자로 줘서 09:30이 930으로 온다
     if (d.length >= 12) { h = +d.slice(8, 10); mi = +d.slice(10, 12); }
     else if (d.length === 4 || d.length === 6) { h = +d.slice(0, 2); mi = +d.slice(2, 4); }
     else return "";
@@ -119,22 +120,28 @@ if (doSites) {
   console.log("sites", Object.keys(sites).length, "/", NOS.length);
 }
 
-// 자체점검: 이번 달 (월초 3일은 지난 달도)
+// 자체점검: 이번 달 (월초 3일은 지난 달도, 정보센터 입력일(rg)이 빠진 완료 기록이 있으면 지난 달도 한 번)
+// rg = 전산등록일자(정보센터에 입력된 날, YYYYMMDD, 시각은 포털이 안 줌). 점검일부터 10일 안에 입력해야 해서 앱이 보여 준다
+const rgDay = v => { const d = String(v ?? "").replace(/\D/g, ""); return d.length >= 8 ? d.slice(0, 8) : ""; };
 const now = new Date(Date.now() + 9 * 3600e3);
+const prevYM = now.getUTCMonth() === 0 ? [now.getUTCFullYear() - 1, 11] : [now.getUTCFullYear(), now.getUTCMonth() - 1];
+const ymOf = ([y, m]) => `${y}${String(m + 1).padStart(2, "0")}`;
 const months = [[now.getUTCFullYear(), now.getUTCMonth()]];
-if (now.getUTCDate() <= 3) months.push(now.getUTCMonth() === 0 ? [now.getUTCFullYear() - 1, 11] : [now.getUTCFullYear(), now.getUTCMonth() - 1]);
+const prevNoRg = Object.values((await db.doc("cache/" + ymOf(prevYM)).get()).data()?.checks || {}).some(c => c.done && c.rg === undefined);
+if (now.getUTCDate() <= 3 || prevNoRg) months.push(prevYM);
 for (const [y, m] of months) {
   const ym = `${y}${String(m + 1).padStart(2, "0")}`;
   const ref = db.doc("cache/" + ym), old = (await ref.get()).data()?.checks || {};
   const checks = { ...old };
-  const todo = NOS.filter(no => !old[no]?.done || old[no].st === undefined);   // 완료된 건 다시 안 부름 (점검 시간을 받기 전 기록만 한 번 더)
+  // 완료된 건 다시 안 부름 (점검 시간·정보센터 입력일을 받기 전 기록만 한 번 더)
+  const todo = NOS.filter(no => !old[no]?.done || old[no].st === undefined || old[no].rg === undefined);
   let ok = 0;
   await mapLimit(todo, CONC, async no => {
     const rows = await call("ElevatorSelfCheckService/getSelfCheckList", { pageNo: 1, numOfRows: 1, yyyymm: ym, elevator_no: no });
     if (!rows) return;
     const r = rows.find(x => x.selchkBeginDate);
     checks[no] = { done: !!r, date: r ? String(r.selchkBeginDate) : null, inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null,
-                   st: hhmm(r?.selChkStDt), en: hhmm(r?.selChkEnDt) };
+                   st: hhmm(r?.selChkStDt), en: hhmm(r?.selChkEnDt), rg: rgDay(r?.registDt) };
     ok++;
   });
   for (const no of Object.keys(checks)) if (!NOS.includes(no)) delete checks[no];
