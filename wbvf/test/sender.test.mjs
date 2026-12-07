@@ -92,3 +92,26 @@ test("제어반이 키를 눌린 상태로 알고 있는지", () => {
   run(400);
   assert.equal(k.keyOnBoard, false);
 });
+
+test("조합 키: ESC+ENT는 20 09, ▲+ENT는 20 0A 한 번에 보내고 떼기", () => {
+  const { k, sent, run } = rig();
+  k.keyDown(KEY.ESC_ENT, 0);
+  k.keyUp(KEY.ESC_ENT);
+  run(500);
+  k.keyDown(KEY.UP_ENT, 500);
+  k.keyUp(KEY.UP_ENT);
+  run(1000);
+  assert.deepEqual(at(sent), ["20 09", "00 31", "20 0a", "00 31"]);
+});
+
+test("조합 키도 길게 누르면 계속 누름", () => {
+  const { k, sent, run } = rig({ pollEnabled: false });
+  k.keyDown(KEY.UP_ENT, 0);
+  run(1000);
+  k.keyUp(KEY.UP_ENT);
+  run(1300);
+  const hex = at(sent);
+  assert.equal(hex[0], "20 0a");
+  assert.ok(hex.filter((h) => h === "20 0a").length >= 3);
+  assert.equal(hex.at(-1), "00 31");
+});

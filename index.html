@@ -80,8 +80,8 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rate .big small{font-size:calc(16px * var(--fs,1));margin-left:2px}
 .counts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 14px;font-size:calc(13px * var(--fs,1));color:var(--muted)}
 .counts b{font-family:var(--font-num);font-size:calc(16px * var(--fs,1));margin-left:4px}
-.counts .d b{color:var(--done)} .counts .t b{color:var(--todo)} .counts .m b{color:var(--manual)}
-.counts button.m{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.counts .d b{color:var(--done)} .counts .t b{color:var(--todo)} .counts .m b{color:var(--manual)} .counts .r b{color:var(--risk)}
+.counts button.m,.counts button.r{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 .bar{height:8px;border-radius:999px;background:var(--todo-soft);overflow:hidden;display:flex}
 .bar i{display:block;flex:none;height:100%;background:var(--done);transition:width .3s}
 .bar i.m{background:var(--manual)}
@@ -113,6 +113,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .chip.m{background:var(--manual-soft);color:var(--manual)}
 .badge.m{background:var(--manual-soft);color:var(--manual)}
 .tag.m{color:var(--manual);border-color:var(--manual)}
+.tag.late{color:var(--risk);border-color:var(--risk);background:var(--risk-soft)}   /* 정보센터 입력 10일 초과·입력 기한 임박 */
 .badge.i{background:var(--accent-soft);color:var(--accent)}
 .insp-sum{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;font-size:calc(14px * var(--fs,1));padding:2px 4px 8px}
 .insp-sum span{font-weight:500;font-size:calc(12px * var(--fs,1));color:var(--muted)}
@@ -131,6 +132,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .list{display:flex;flex-direction:column;gap:8px}
 .site{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:1fr auto;gap:4px 10px}
 .site .name{font-weight:600;min-width:0}
+.loc{display:inline-block;font-size:.8em;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:0 6px;margin-left:2px;vertical-align:1px;white-space:nowrap;line-height:1.5}   /* 설치 장소 '301동 1호기'·무빙워크 '1-2 상행' */
 .site .meta{grid-column:1/-1;font-size:calc(12.5px * var(--fs,1));color:var(--muted);display:flex;flex-wrap:wrap;gap:2px 10px}
 .site .addr{grid-column:1/-1;font-size:calc(12.5px * var(--fs,1));color:var(--accent);min-width:0;text-align:left;background:none;border:0;padding:2px 0;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
 .map-ic{font-size:calc(10.5px * var(--fs,1));font-weight:700;border:1px solid var(--accent);border-radius:5px;padding:0 4px;margin-left:4px;text-decoration:none;display:inline-block}
@@ -176,6 +178,10 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .risk-box:not(.folded) .rtop{display:none}
 .risk-box.folded .risk-rows{display:none}
 .risk-rows{margin-top:6px}
+.due-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+.due-h h2{font-size:calc(15px * var(--fs,1));margin:0}
+.due-h .rcnt{font-size:calc(12px * var(--fs,1));color:var(--muted)}
+.risk-row.calm .rd{color:var(--manual)}   /* 지난달 미입력이지만 기한이 아직 넉넉한 것 */
 /* 목록 접기: 펼치면 지금 카드, 접으면 건물별 한 줄에 호기만 */
 .chev{flex:none;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin:0 4px 4px 1px;transition:transform .15s}
 .fold-h{width:100%;margin-inline:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;justify-content:flex-start;align-items:center;gap:8px;padding:4px 2px}
@@ -288,6 +294,7 @@ button.sample{border:0;line-height:inherit;display:inline-flex;align-items:cente
 .sample.live[data-net="bad"]{color:var(--risk);background:var(--risk-soft)}
 .settings{background:var(--surface);border:1px solid var(--accent);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
 .settings h2{font-size:calc(15px * var(--fs,1));margin:0 0 4px}
+#sharedCfg{display:flex;flex-direction:column;gap:6px}
 .settings label{font-size:calc(12.5px * var(--fs,1));font-weight:600;color:var(--muted);margin-top:6px}
 .settings input,.settings textarea{font:inherit;font-size:calc(14px * var(--fs,1));color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px 10px;width:100%;min-width:0}
 .settings textarea{font-family:var(--font-num);resize:vertical}
@@ -356,8 +363,18 @@ button.sample{border:0;line-height:inherit;display:inline-flex;align-items:cente
 .who button{border:0;background:none;color:var(--accent);font-size:calc(12px * var(--fs,1));font-weight:600;padding:0}
 #members{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 #members h3{font-size:calc(14px * var(--fs,1));margin:8px 0 2px}
-.member{display:flex;align-items:center;gap:8px;font-size:calc(13px * var(--fs,1));border-top:1px solid var(--line);padding-top:8px}
-.member .nm{flex:1;min-width:0}
+.member{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:calc(13px * var(--fs,1));border-top:1px solid var(--line);padding-top:8px}
+.member .m-ctl{display:flex;align-items:center;gap:6px;margin-left:auto}
+.member select{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:8px;padding:6px 8px;font-size:calc(12.5px * var(--fs,1));max-width:11em}
+.member select.none{color:var(--todo);border-color:var(--todo)}
+.m-group{margin:14px 0 4px;font-size:calc(13px * var(--fs,1))}
+.m-group .num{color:var(--muted);font-weight:500;margin-left:4px}
+.m-group .m-hint{color:var(--todo);font-weight:500;margin-left:6px;font-size:calc(12px * var(--fs,1))}
+.ro-note{display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:calc(13px * var(--fs,1));background:var(--bg)}
+.ro-note span{color:var(--muted)}
+.ro-note span#myTeamLine{color:var(--fg)}
+.ro-note span:empty{display:none}
+.member .nm{flex:1 1 13em;min-width:0}
 .member small{display:block;color:var(--muted);overflow-wrap:anywhere}
 .member small.seen{color:var(--fg)}
 .member small.seen.old{color:var(--todo)}
@@ -373,6 +390,7 @@ button.sample{border:0;line-height:inherit;display:inline-flex;align-items:cente
 .rchip.st-ok{color:var(--done)} .rchip.st-man{color:var(--manual)}
 .rchip.st-ok[aria-pressed="true"]{background:var(--done);border-color:var(--done);color:var(--surface)}
 .rchip.st-man[aria-pressed="true"]{background:var(--manual);border-color:var(--manual);color:var(--surface)}
+.rchip.st-late{color:var(--risk)} .rchip.st-late[aria-pressed="true"]{background:var(--risk);border-color:var(--risk);color:var(--surface)}
 /* 남은 현장 검색: 목록/지도 버튼 옆 (좁은 화면에서는 아래 줄로). 아이폰이 입력칸을 확대하지 않게 글자 16px 이상 */
 .lv-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .lv-bar > .chips-row{flex:none}
@@ -545,6 +563,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
   </header>
 
   <section class="settings" id="settings" hidden aria-label="설정">
+    <div class="ro-note" id="roNote" hidden><b>설정은 관리자만 바꿀 수 있습니다.</b><span id="myTeamLine"></span><span>여기서는 이 기기의 화면 맞춤만 고를 수 있습니다.</span></div>
     <h2>화면 맞춤 (이 기기)</h2>
     <div class="chips-row" role="group" aria-label="화면 맞춤" id="screenPick">
       <button class="rchip" data-screen-pick="auto">자동</button>
@@ -554,6 +573,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
       <button class="rchip" data-screen-pick="pc">PC</button>
     </div>
     <p class="hint" id="screenHint"></p>
+    <div id="sharedCfg">
     <h2>승강기정보센터 연결</h2>
     <label for="svcKey">공공데이터포털 인증키 (일반 인증키)</label>
     <input id="svcKey" type="password" autocomplete="off" spellcheck="false" placeholder="data.go.kr 마이페이지의 인증키">
@@ -590,6 +610,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
     <p class="hint">남은 현장 카드의 '정보센터 입력'을 누르면 승강기번호를 복사하고 이 주소를 엽니다. 평소 점검 결과를 입력하는 화면 주소를 넣어 두세요. 비워 두면 국가승강기정보센터 첫 화면을 엽니다.</p>
     <label for="proxyUrl">중계 서버 주소 (선택)</label>
     <input id="proxyUrl" type="url" spellcheck="false" placeholder="비워 두면 apis.data.go.kr 로 바로 호출">
+    </div>
     <div class="settings-actions">
       <button id="saveSettings" class="primary">저장하고 불러오기</button>
       <button id="useSample">샘플 보기</button>
@@ -605,6 +626,13 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
       <label for="elvPw">정보센터 비밀번호</label>
       <input id="elvPw" type="password" autocomplete="new-password">
       <div class="settings-actions"><button id="elvLoginSave" class="primary">암호화해서 저장</button><button id="elvLoginDel" hidden>지우기</button></div>
+    </div>
+    <div id="wbvfErrBox" class="elv-login" hidden>
+      <h2>WBVF 키패드 에러표</h2>
+      <p class="hint">WBVF TOOL에서 LCD에 에러가 뜨면 바로 아래에 조건·동작·점검을 보여 주는 표입니다. 공개 저장소에는 넣지 않고 팀 서버에만 둡니다. 승인된 팀원이 이 앱을 열면 폰에 받아 두어 기계실(인터넷 안 됨)에서도 나옵니다.</p>
+      <p class="status" id="wbvfErrState" role="status"></p>
+      <input type="file" id="wbvfErrFile" accept=".json,application/json" hidden>
+      <div class="settings-actions"><button id="wbvfErrUp" class="primary">에러표 파일 올리기</button><button id="wbvfErrDel" hidden>지우기</button></div>
     </div>
     <div id="members"></div>
   </section>
@@ -639,6 +667,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
       <div class="counts">
         <span class="d">점검완료<b id="cDone"></b></span>
         <button type="button" class="m" id="cMan" hidden aria-label="정보센터 미입력 현장 보기">정보센터 미입력<b id="cManN"></b></button>
+        <button type="button" class="r" id="cLate" hidden aria-label="정보센터 입력 10일 초과 현장 보기">10일 초과 입력<b id="cLateN"></b></button>
         <span class="t">미점검<b id="cTodo"></b></span>
         <span>전체<b id="cAll"></b></span>
       </div>
@@ -750,6 +779,10 @@ const INSPECTORS = ["김도윤","박서준","이하린","정민재"];
 const ym = (y,m)=>`${y}${String(m+1).padStart(2,"0")}`;
 const daysIn = (y,m)=>new Date(y,m+1,0).getDate();
 
+function sampleRg(date, lag){
+  const d = new Date(date); d.setDate(d.getDate() + lag); const r = d > TODAY ? TODAY : d;
+  return `${r.getFullYear()}${String(r.getMonth()+1).padStart(2,"0")}${String(r.getDate()).padStart(2,"0")}`;
+}
 const SampleSource = {
   async getMySites(){ return SITES; },
   /* 해당 월 점검 기록. 완료 기록 + 예정일(아직 안 한 현장) */
@@ -769,7 +802,8 @@ const SampleSource = {
         inspector: INSPECTORS[(i+key)%4],
         result: done ? (r===0?"C":r<4?"B":"A") : null,
         st: done ? `${String(h).padStart(2,"0")}:${String(mi).padStart(2,"0")}` : "",
-        en: done ? `${String(h + (mi >= 30 ? 1 : 0)).padStart(2,"0")}:${String((mi + 30) % 60).padStart(2,"0")}` : ""
+        en: done ? `${String(h + (mi >= 30 ? 1 : 0)).padStart(2,"0")}:${String((mi + 30) % 60).padStart(2,"0")}` : "",
+        rg: done ? sampleRg(date, i % 11 === 4 ? 12 : (i*3 + key) % 8) : ""   // 정보센터 입력일: 대개 며칠 안, 가끔 10일 넘김
       };
     });
   }
@@ -797,7 +831,7 @@ function customSite(x){
   return { id: String(x.id), elevNo: String(x.id), custom: true, name: customName(x), addr: String(x.addr||"").trim(), kind: x.kind || "기타",
            team: "", expire: "", company: "", installed: "", lastInsp: "", lastKind: "", lastResult: "", mngr: null, risk: null };
 }
-const customCheck = x => ({ siteId: String(x.id), custom: true, done: false, date: null, inspector: "", result: null, st: "", en: "" });
+const customCheck = x => ({ siteId: String(x.id), custom: true, done: false, date: null, inspector: "", result: null, st: "", en: "", rg: "" });
 /* 호기 표시: 번호 없는 기기는 종류를 붙인다 (같은 건물 승강기 1호기와 헷갈리지 않게) */
 const unitLabel = s => { const u = unitOf(s); return s.custom ? `${s.kind}${u ? ` ${u}호기` : ""}` : u ? `${u}호기` : s.elevNo; };
 /* 팀: 현장을 팀(영종·서해구, 김포, 인천)으로 나눠 관리. 설정에 저장된 groups가 없으면(예전 목록) 주소의 구·시로 나눠 보여 준다 */
@@ -850,18 +884,47 @@ function parseDate(s){
   if (s.length < 8) return null;
   return new Date(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8));
 }
-/* 점검 시작·종료 시간 → "14:20". 포털 형식이 확실하지 않아 숫자로 맞춘다 (YYYYMMDDHHmm…, HHmm(ss), HH:mm) */
+/* 점검 시작·종료 시간 → "14:20". 포털 형식이 확실하지 않아 숫자로 맞춘다 (YYYYMMDDHHmm…, HHmm(ss), HH:mm)
+   포털은 HHmm을 숫자로 줄 때가 많아(2026-12 확인) 오전 9시 반이 930처럼 세 자리로 올 수 있다 */
 function hhmm(v){
   const s = String(v ?? "").trim(); if (!s) return "";
   const m = s.match(/(\d{1,2}):(\d{2})/); let h, mi;
   if (m){ h = +m[1]; mi = +m[2]; }
   else {
-    const d = s.replace(/\D/g, "");
+    let d = s.replace(/\D/g, "");
+    if (d.length === 3 || d.length === 5) d = "0" + d;
     if (d.length >= 12){ h = +d.slice(8,10); mi = +d.slice(10,12); }
     else if (d.length === 4 || d.length === 6){ h = +d.slice(0,2); mi = +d.slice(2,4); }
     else return "";
   }
   return h < 24 && mi < 60 ? `${String(h).padStart(2,"0")}:${String(mi).padStart(2,"0")}` : "";
+}
+/* 정보센터 입력일(자체점검 '전산등록일자' registDt): 자체점검 결과는 점검일부터 10일 이내에 정보센터에 입력해야 한다(승강기 안전관리법 제31조).
+   공공데이터는 등록 '날짜'만 준다(YYYYMMDD 숫자, 시각 없음 — 2026-12 실제 키로 확인). 없으면 "" (다시 묻지 않게 빈 값으로 둔다)
+   기한은 점검일 + 10일로 본다 (기간 계산에서 첫날은 빼고 센다: 12/1 점검 → 12/11까지) */
+const INPUT_DAYS = 10;
+const rgDay = v => { const d = String(v ?? "").replace(/\D/g, ""); return d.length >= 8 ? d.slice(0, 8) : ""; };
+const dayGap = (a, b) => Math.round((b - a) / 864e5);
+function inputInfo(c){
+  if (!c || c.custom) return null;                        // 번호 없는 기기는 정보센터에 올릴 곳이 없다
+  if (c.manual && c.manualDate){                          // 직접 완료(정보센터 미입력): 입력 기한까지 며칠
+    const due = new Date(c.manualDate); due.setDate(due.getDate() + INPUT_DAYS);
+    return {kind: "due", due, left: dayGap(TODAY, due)};
+  }
+  const at = c.done && c.rg && c.date ? parseDate(c.rg) : null;
+  if (!at) return null;                                   // 정보센터 기록: 점검일 → 입력일 며칠 걸렸나
+  const lag = dayGap(c.date, at);
+  return {kind: "in", at, lag, late: lag > INPUT_DAYS};
+}
+const lagTxt = lag => lag <= 0 ? "점검 당일" : `점검 후 ${lag}일`;
+const dueTxt = left => left > 0 ? `D-${left}` : left === 0 ? "오늘까지" : `${-left}일 지남`;
+/* 현장 카드 한 줄: 정보센터 입력일 / 직접 완료면 입력 기한 */
+function inputTag(c){
+  const x = inputInfo(c); if (!x) return "";
+  if (x.kind === "in") return x.late
+    ? `<span class="tag late" title="점검일부터 ${INPUT_DAYS}일이 지나서 정보센터에 입력됨">정보센터 입력 ${fmtDate(x.at)} · ${lagTxt(x.lag)} · ${INPUT_DAYS}일 초과</span>`
+    : `<span class="inp" title="정보센터에 점검 결과가 입력된 날 (정보센터는 날짜만 알려 줌)">정보센터 입력 ${fmtDate(x.at)} · ${lagTxt(x.lag)}</span>`;
+  return `<span class="tag ${x.left <= 3 ? "late" : "m"}" title="점검일부터 ${INPUT_DAYS}일 안에 정보센터에 입력해야 합니다">입력 기한 ${fmtDate(x.due)} · ${dueTxt(x.left)}</span>`;
 }
 const timeRange = c => c.st ? c.st + (c.en && c.en !== c.st ? "~" + c.en : "") : "";
 /* 같은 날 목록: 점검 시작 시간 순 (시간 없는 완료 → 미점검·예정은 뒤로) */
@@ -980,8 +1043,13 @@ function nextTeamRun(t){
 const nextTeamAfter = t => nextTeamRun(t + TEAM_SKIP);
 function chkFresh(c, y, m){
   if (!c) return false;
-  if (c.done) return c.st !== undefined;                  // 한 번 완료된 기록은 바뀌지 않음 (점검 시간을 받기 전에 저장한 것만 한 번 더)
   const nowKey = TODAY.getFullYear()*12+TODAY.getMonth(), key = y*12+m;
+  if (c.done){
+    if (c.st === undefined || c.rg === undefined) return false;   // 점검 시간·정보센터 입력일을 받기 전에 저장한 것은 한 번 더
+    // 정보센터에서 점검일을 고치거나 기록을 지울 수 있어, 이번 달(12일까지는 지난달도) 완료 기록은 하루 남짓 지나면 다시 확인한다.
+    // 팀 미리 조회가 새벽마다 완료 기록도 다시 확인해 주므로 팀 로그인이면 보통은 그 기록(시각 t)을 쓰고 포털에 묻지 않는다
+    return !recentMonth(key, nowKey) || Date.now() - (c.at||0) < DONE_TTL;
+  }
   if (key < nowKey) return Date.now() - c.at < 864e5;     // 지난 달 미점검: 하루
   // 이번 달 미점검: 다음 팀 미리 조회가 돌 때까지는 기기에 있는 기록을 그대로 쓴다.
   // 낮에는 2시간마다 새로 받고, 밤(20시~4시)과 새 달 첫날 새벽에는 현장마다 포털에 다시 묻지 않는다.
@@ -989,6 +1057,8 @@ function chkFresh(c, y, m){
   // 팀 공용 기록(tm)은 그 기록을 만든 실행 다음 실행까지, 이 기기가 직접 받은 기록은 그 뒤 첫 예정까지.
   return Date.now() < (c.tm ? nextTeamAfter(c.at||0) : nextTeamRun(c.at||0)) + TEAM_RUN_LATE;
 }
+const DONE_TTL = 30*3600e3;
+const recentMonth = (key, nowKey) => key === nowKey || (key === nowKey - 1 && TODAY.getDate() <= 12);
 /* 팀 공용 미리 조회 기록을 기기 보관함에 합친다 → 포털에는 빠진 것만 묻는다 */
 async function mergeShared(y, m){
   if (!window.Team?.user || !Team.readShared) return;
@@ -1002,10 +1072,39 @@ async function mergeShared(y, m){
     const p = c[no], date = x.date ? +parseDate(x.date) : null;
     // 점검 시간이 없는 예전 공용 기록이면 기기에 있던 같은 날 시간은 살린다
     const keep = x.st === undefined && p?.date === date;
-    if (!p || (p.at||0) < sh.at) c[no] = {at: sh.at, tm: 1, done: !!x.done, date, inspector: x.inspector||"", result: x.result||null,
-                                          st: keep ? p.st : x.st, en: keep ? p.en : x.en};
+    // 기록마다 정보센터에 물어본 시각(t)으로 견준다: 이 기기가 '현장 정보 전체'에서 더 나중에 받은 기록(고친 점검일 등)은 덮지 않는다
+    const rt = x.t || sh.at;
+    if (!p || (p.at||0) < rt) c[no] = {at: rt, tm: 1, done: !!x.done, date, inspector: x.inspector||"", result: x.result||null,
+                                          st: keep ? p.st : x.st, en: keep ? p.en : x.en,
+                                          rg: x.rg !== undefined ? x.rg : p?.date === date ? p?.rg : undefined};   // 정보센터 입력일이 없는 예전 공용 기록이면 기기 것을 살린다
   });
   jset(CHK_KEY, store);
+}
+/* 현장 정보 전체에서 새로 받은 그 달 자체점검을 현장 카드(기기 보관함·화면)에도 바로 반영한다.
+   정보센터에서 점검일을 고치거나 기록을 지우면 '조회'에는 바뀐 것이 보이는데 카드는 예전 그대로였다 (완료 기록은 다시 묻지 않아서).
+   recs: 그 달 점검(날짜별) [{date(ms), inspector, result, st, en, rg}], 기록이 없으면 [] */
+function syncCheck(no, k, recs){
+  const site = state.sites.find(s=>!s.custom && String(s.elevNo) === String(no)); if (!site) return;   // 우리 현장만
+  const id = String(site.id), store = jget(CHK_KEY), ck = store[k] ||= {}, p = ck[id];
+  // 한 달에 점검이 두 번이면 카드가 보던 날짜를 그대로 고른다 (없으면 가장 최근)
+  const g = recs.find(x=>x.date === p?.date) || recs[0];
+  const r = {at: Date.now(), done: !!g, date: g ? g.date : null, inspector: g?.inspector || "", result: g?.result || null, st: g?.st || "", en: g?.en || "", rg: g?.rg || ""};
+  ck[id] = r; jset(CHK_KEY, store);
+  if (state.ckKey !== k) return;                          // 지금 화면이 다른 달이면 보관함만 (그 달을 열 때 이 기록을 쓴다)
+  const c = state.checks.find(x=>String(x.siteId) === id); if (!c) return;
+  if (c.manual && !r.done) return;                       // 직접 완료 표시(정보센터 미입력)는 그대로
+  const was = !c.manual && c.done;
+  const differs = c.manual || was !== r.done || (c.date ? +c.date : null) !== r.date || (c.rg || "") !== r.rg || (c.st || "") !== r.st
+    || (c.en || "") !== r.en || (c.result || null) !== r.result || (c.inspector || "") !== r.inspector;
+  if (!differs) return;
+  Object.assign(c, {done: r.done, date: r.date ? new Date(r.date) : null, inspector: r.inspector, result: r.result, st: r.st, en: r.en, rg: r.rg, manual: false});
+  delete c.orig; delete c.manualDate; delete c.manualBy;
+  const m = state.manual?.[id];
+  if (!c.done && m) applyManual(c, m);                    // 정보센터 기록은 지워졌지만 앱에 직접 완료 표시가 있으면 그것으로
+  saveCache(k, state.sites, state.checks);
+  render();
+  toast(was && !r.done ? `${site.name}: 정보센터에서 지워진 ${+k.slice(4)}월 점검 기록을 현장 카드에서도 뺐습니다.`
+      : `${site.name}: 정보센터의 바뀐 ${+k.slice(4)}월 점검 기록을 현장 카드에도 반영했습니다.`);
 }
 /* 승강기안전관리자: 이름(가림 처리)·선임일·법정교육 유효기간 */
 async function getMngr(cfg, no){
@@ -1070,7 +1169,7 @@ function riskBox(){
     .sort((a,b)=>(b.k.fail-a.k.fail) || ((a.k.left??9e9)-(b.k.left??9e9)));
   if (!list.length) return "";
   const row = ({s,k})=>`<button type="button" class="risk-row" ${riskAttr(s, k)} title="눌러서 검사 내용 보기">
-      <span class="rn">${esc(s.name)}</span>
+      <span class="rn">${esc(s.name)}${placeTag(s)}</span>
       <span class="rd">${k.fail ? "불합격" : k.left===null ? "조건부" : k.left>=0 ? `D-${k.left}` : `${-k.left}일 지남`}</span>
       <span class="rs">${s.elevNo} · ${esc(k.kind||"")} ${k.date?isoDay(k.date):""} ${esc(k.res)}${k.due?` · 보완 기한 ${isoDay(k.due)}`:""}<span class="rgo">내용 보기</span></span></button>`;
   const folded = riskFolded();
@@ -1083,6 +1182,53 @@ function riskBox(){
       <span class="chev" aria-hidden="true"></span><h2>보완 필요 현장</h2><span class="rcnt">${list.length}곳</span><span class="rtop">${topTxt}</span>
     </button>
     <div class="risk-rows" id="riskRows">${list.map(row).join("")}</div></section>`;
+}
+/* 이번 달 화면 맨 위: 정보센터 입력 기한(점검일 + 10일)이 다가온 직접 완료 현장.
+   - 이번 달 직접 완료는 기한 3일 이내·지난 것만 (나머지는 카드의 '입력 기한 D-n'으로)
+   - 지난달 직접 완료는 달이 바뀌면 화면에서 안 보이므로 아직 정보센터에 없으면 모두 (loadPrevDue) */
+const DUE_SOON = 3;
+function dueBox(){
+  if (!isThisMonth()) return "";
+  const vis = new Set(V.sites.map(s=>String(s.id))), k = ym(state.y, state.m);
+  const cur = V.checks.filter(c=>c.manual && c.manualDate).map(c=>({id: String(c.siteId), ym: k, date: c.manualDate, by: c.manualBy || "", ...inputInfo(c)}))
+    .filter(x=>x.left <= DUE_SOON);
+  const list = [...(state.prevDue || []).filter(x=>vis.has(x.id)), ...cur].filter(x=>x.left >= -31).sort((a, b)=>a.left - b.left);
+  if (!list.length) return "";
+  const row = x=>{ const s = siteOf(x.id);
+    return `<button type="button" class="risk-row${x.left > DUE_SOON ? " calm" : ""}" data-duego="${x.ym}" data-did="${esc(x.id)}" title="${x.ym === k ? "이 현장 카드 보기" : "지난달 정보센터 미입력 현장 보기"}">
+      <span class="rn">${esc(s?.name || x.id)}</span><span class="rd">입력 기한 ${dueTxt(x.left)}</span>
+      <span class="rs">${esc(s?.elevNo || x.id)} · ${x.ym === k ? "" : "지난달 "}${fmtDate(x.date)} 점검 · 기한 ${fmtDate(x.due)}${x.by ? ` · 표시 ${esc(x.by)}` : ""}<span class="rgo">${x.ym === k ? "카드 보기" : "지난달 보기"}</span></span></button>`; };
+  return `<section class="risk-box due-box"><div class="due-h"><h2>정보센터 입력 기한</h2><span class="rcnt">${list.length}곳 · 점검일부터 ${INPUT_DAYS}일 안에 입력해야 합니다</span></div>
+    <div class="risk-rows">${list.map(row).join("")}</div></section>`;
+}
+/* 지난달 직접 완료(정보센터 미입력): 달이 바뀌어도 입력 기한은 이번 달 초까지 이어진다 (말일 점검 → 10일까지).
+   그사이 정보센터에 입력됐는지는 그 몇 대만 포털에 다시 묻는다 (2시간 안에 물어봤으면 그대로) */
+async function loadPrevDue(seq){
+  const was = (state.prevDue || []).length; state.prevDue = [];
+  if (Data !== ApiSource || !isThisMonth() || TODAY.getDate() > INPUT_DAYS + 1){ if (was) render(); return; }
+  const py = state.m ? state.y : state.y - 1, pm = state.m ? state.m - 1 : 11, k = ym(py, pm);
+  let man; try { man = await Manual.list(k); } catch(_){ return; }
+  const cfg = loadCfg(), nos = new Set(allNos(cfg).map(String));
+  const ids = Object.keys(man).filter(id=>nos.has(String(id)) && man[id]?.date);   // 번호 없는 기기는 정보센터에 올릴 곳이 없다
+  if (!ids.length || seq !== loadSeq){ if (was && seq === loadSeq) render(); return; }
+  const store = jget(CHK_KEY), ck = store[k] ||= {};
+  const rows = await mapLimit(ids, API_CONC, async id=>{
+    let c = ck[id];
+    if (!c?.done && !(c && Date.now() - (c.at || 0) < 2*3600e3)){
+      try {
+        const r = (await callApi(cfg, "ElevatorSelfCheckService/getSelfCheckList", {pageNo: 1, numOfRows: 1, yyyymm: k, elevator_no: id})).find(x=>x.selchkBeginDate);
+        c = ck[id] = {at: Date.now(), done: !!r, date: r ? +parseDate(r.selchkBeginDate) : null, inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null,
+                      st: hhmm(r?.selChkStDt), en: hhmm(r?.selChkEnDt), rg: rgDay(r?.registDt)};
+      } catch(_){}
+    }
+    if (c?.done) return null;                              // 이미 정보센터에 입력됨
+    const date = new Date(man[id].date + "T00:00:00"), x = inputInfo({manual: true, manualDate: date});
+    return {id: String(id), ym: k, date, due: x.due, left: x.left, by: man[id].name || ""};
+  });
+  jset(CHK_KEY, store);
+  if (seq !== loadSeq) return;
+  state.prevDue = rows.filter(Boolean);
+  if (state.prevDue.length || was) render();
 }
 /* 보완 필요 현장 접기: 이 기기에만 기억 */
 const RISK_FOLD_KEY = "elv-riskfold";
@@ -1101,7 +1247,7 @@ function compactRows(key, items){
   const g = new Map();
   items.forEach(x=>{ const k = buldKey(x.s); if (!g.has(k)) g.set(k, {name: buldName(x.s) || x.s.name, units: []}); g.get(k).units.push(x); });
   return [...g.values()].map(r=>`<div class="cmp-row"><span class="cmp-n">${esc(r.name)}</span><span class="cmp-u">${r.units.map(({s,cls,b})=>{
-    return `<button type="button" class="chip ${cls||"n"}" data-jump="${key}" ${b ? `data-b="${esc(b)}"` : `data-id="${s.id}"`} aria-label="${esc(s.name)} 카드 보기">${esc(unitLabel(s))}</button>`;
+    return `<button type="button" class="chip ${cls||"n"}" data-jump="${key}" ${b ? `data-b="${esc(b)}"` : `data-id="${s.id}"`} aria-label="${esc(s.name)}${placeLabel(s) ? " " + esc(placeLabel(s)) : ""} 카드 보기"${placeLabel(s) ? ` title="${esc(placeLabel(s))}"` : ""}>${esc(unitLabel(s))}</button>`;
   }).join("")}</span></div>`).join("");
 }
 function foldList(key, items, full, empty){
@@ -1130,6 +1276,32 @@ function mngrInfo(s){
     : d <= 60 ? `<span class="tag" style="color:var(--risk);border-color:var(--risk)">관리자 교육 D-${d}</span>` : "";
   return `<span>관리자 ${esc(m.name||"-")}${m.validEnd?` · 교육 ~${m.validEnd}`:""}</span>${warn}`;
 }
+/* 설치 장소(정보센터 installationPlace)를 호기 옆에.
+   아파트: '301-1' → '301동 1호기' (아파트·공동주택이 아니면 '1-1'처럼 1동인 건 호기와 같은 말이라 안 붙임)
+   에스컬레이터·무빙워크: 운행 구간(shuttleSection) + 방향 '1-2 상행' ('(UP)'·'(DN)'이 적혀 있으면 그대로, 없으면 층으로 판단) */
+const blankV = v => { const t = String(v ?? "").trim(); return /^-*$/.test(t) ? "" : t; };
+const floorNo = f => { const m = String(f).toUpperCase().match(/^(B|지하)?(\d+)(?:F|층)?$/); return m ? (m[1] ? -(+m[2]) : +m[2]) : null; };
+function moveDir(sect, place){
+  const raw = blankV(sect).replace(/\s+/g, ""), all = raw + "|" + place;
+  let dir = /\((?:UP|U)\)|상행|상승/i.test(all) ? "상행" : /\((?:DN|DOWN|D)\)|하행|하강/i.test(all) ? "하행" : "";
+  const sec = raw.replace(/\(.*?\)/g, "").replace(/[~∼～]/g, "-");
+  const m = sec.match(/^((?:B|지하)?\d+)(?:F|층)?-((?:B|지하)?\d+)(?:F|층)?$/i);
+  if (!dir && m){ const a = floorNo(m[1]), b = floorNo(m[2]); if (a !== b) dir = b > a ? "상행" : "하행"; }
+  return [m ? `${m[1].toUpperCase()}-${m[2].toUpperCase()}` : sec, dir].filter(Boolean).join(" ");
+}
+function placeLabel(s){
+  if (!s || s.custom) return "";
+  const p = blankV(s.place);
+  if (/에스컬레이터|무빙워크|수평보행/.test(s.kind || "")) return moveDir(s.sect, p) || p;
+  if (!p) return "";
+  const apt = /아파트|공동주택/.test(`${s.use || ""} ${s.name || ""}`);
+  let m = p.match(/^(\d{1,4})\s*동?\s*-\s*(\d{1,2})(?:호기|호)?\s*(\(.+\))?$/);
+  if (m) return apt || +m[1] > 1 ? `${+m[1]}동 ${+m[2]}호기${m[3] || ""}` : "";
+  if ((m = p.match(/^(\d{3,4})$/))) return +m[1] >= 100 && (apt || m[1].length === 3) ? `${m[1]}동` : "";
+  if (/^\d+\s*호기?$/.test(p)) return "";                   // '1호기'처럼 호기와 같은 말
+  return p;                                                  // 'A동'·'주차장-4'·'국제관-2'처럼 글로 적힌 장소는 그대로
+}
+const placeTag = s => { const t = placeLabel(s); return t ? ` <span class="loc">${esc(t)}</span>` : ""; };
 /* 승강기 한 대의 정보: 승강기 정보 + 안전관리자 + 검사이력 (요청 3건) */
 async function siteInfo(cfg, no){
   let it; try { [it] = await callApi(cfg, "ElevatorInformationService/getElevatorViewM", {elevator_no:no}); }
@@ -1142,7 +1314,8 @@ async function siteInfo(cfg, no){
     addr: it ? [it.address1, it.address2].filter(Boolean).join(" ") : "",
     kind: it?.elvtrKindNm || "", team: "", expire: ymdStr(it?.applcEnDt),
     company: it?.mntCpnyNm || "", installed: ymdStr(it?.frstInstallationDe || it?.installationDe),
-    lastInsp: ymdStr(it?.lastInspctDe), lastKind: it?.lastInspctKind || "", lastResult: it?.lastResultNm || "" };
+    lastInsp: ymdStr(it?.lastInspctDe), lastKind: it?.lastInspctKind || "", lastResult: it?.lastResultNm || "",
+    place: blankV(it?.installationPlace), sect: blankV(it?.shuttleSection), use: blankV(it?.buldPrpos) };   // 설치 장소·운행 구간·건물 용도 → placeLabel
 }
 const ApiSource = {
   async getMySites(seq){
@@ -1167,20 +1340,20 @@ const ApiSource = {
       catch(e){                                           // 한 대 실패로 전체를 버리지 않는다
         if (String(e.message).startsWith("NOT_REGISTERED") || all.length < 3) throw e;
         fail++; lastErr = e; progStep(seq);
-        return { siteId:no, done:false, date:null, inspector:"", result:null, st:"", en:"", failed:true };
+        return { siteId:no, done:false, date:null, inspector:"", result:null, st:"", en:"", rg:"", failed:true };
       }
       const r = rows.find(x=>x.selchkBeginDate) || null;
       return { siteId:no, done: !!r, date: r ? parseDate(r.selchkBeginDate) : null,
                inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null,
-               st: hhmm(r?.selChkStDt), en: hhmm(r?.selChkEnDt), _p: progStep(seq) };
+               st: hhmm(r?.selChkStDt), en: hhmm(r?.selChkEnDt), rg: rgDay(r?.registDt), _p: progStep(seq) };
     });
     if (nos.length && fail === nos.length && !Object.keys(cache).length) throw lastErr;
-    fetched.forEach(c=>{ if (!c.failed) cache[c.siteId] = {at: Date.now(), done: c.done, date: c.date ? +c.date : null, inspector: c.inspector, result: c.result, st: c.st, en: c.en}; });
+    fetched.forEach(c=>{ if (!c.failed) cache[c.siteId] = {at: Date.now(), done: c.done, date: c.date ? +c.date : null, inspector: c.inspector, result: c.result, st: c.st, en: c.en, rg: c.rg}; });
     store[k] = cache; Object.keys(store).sort().slice(0, -6).forEach(x=>delete store[x]);   // 최근 6달만 보관
     jset(CHK_KEY, store);
     const got = Object.fromEntries(fetched.map(c=>[c.siteId, c]));
     const out = all.map(no=>{ if (got[no]) return got[no]; const c = cache[no];
-      return { siteId:no, done: !!c?.done, date: c?.date ? new Date(c.date) : null, inspector: c?.inspector||"", result: c?.result||null, st: c?.st||"", en: c?.en||"" }; });
+      return { siteId:no, done: !!c?.done, date: c?.date ? new Date(c.date) : null, inspector: c?.inspector||"", result: c?.result||null, st: c?.st||"", en: c?.en||"", rg: c?.rg||"" }; });
     if (fail) setTimeout(()=>toast(`${fail}대는 점검 기록을 불러오지 못해 미점검으로 보입니다. 잠시 뒤 다시 불러와 주세요.`), 0);
     return out.concat(customsOf(cfg).map(customCheck));      // 번호 없는 기기: 정보센터 기록이 없으니 늘 미점검에서 시작 (완료는 앱에서 표시한 것)
   }
@@ -1205,6 +1378,10 @@ const siteOf = id=>state.sites.find(s=>s.id===id);
 /* 화면에 보이는 현장: 팀을 고르면 그 팀 현장만 (state.sites/checks 는 전체 그대로 둔다) */
 const TEAM_VIEW_KEY = "elv-teamview";
 state.team = (()=>{ try { return localStorage.getItem(TEAM_VIEW_KEY) || ""; } catch(_){ return ""; } })();
+/* 팀원의 팀: 관리자가 설정 > 팀원 관리에서 정한다 (members/{uid}.team, 팀 이름). 관리자 자신은 늘 고른 대로 */
+const myTeam = ()=>window.Team?.user && !Team.isAdmin ? String(Team.me?.team || "") : "";
+/* 팀원이 앱을 열면 내 팀이 골라져 있게 한다. 전체·다른 팀 버튼도 그대로 눌러 볼 수 있다 (관리자가 옮기면 다음에 열 때 새 팀) */
+function openMyTeam(){ const t = myTeam(); if (t) state.team = t; }
 let V = {sites: [], checks: []};
 function applyTeams(){
   const show = Data === ApiSource && state.sites.length > 0;
@@ -1372,7 +1549,7 @@ function briefText(s, m = memoOf(s)){
   const map = g ? `https://map.kakao.com/link/to/${encodeURIComponent(nm)},${g.lat},${g.lng}`
                 : s.addr ? `https://map.kakao.com/link/search/${encodeURIComponent(cleanAddr(s.addr))}` : "";
   return [
-    `[현장 브리핑] ${s.name}`,
+    `[현장 브리핑] ${s.name}${placeLabel(s) ? ` (${placeLabel(s)})` : ""}`,
     s.custom ? `기기: ${s.kind} (승강기번호 없음)` : `승강기번호: ${s.elevNo}${s.kind ? ` (${s.kind})` : ""}`,
     s.addr && `주소: ${s.addr}`,
     `기계실·옥상 비번: ${m.pw || "미등록"}`,
@@ -1462,8 +1639,8 @@ function siteCard(c, opts={}){
   const res = s.custom ? (c.done && c.manualBy ? `<span>표시한 사람 ${esc(c.manualBy)}</span>` : "")
     : c.manual ? `<span class="tag m">정보센터 미입력</span>${c.manualBy?`<span>표시한 사람 ${c.manualBy}</span>`:""}` : c.done ? `<span>결과 <b class="result-${rc}">${c.result||"-"}</b></span>${c.inspector?`<span>점검자 ${c.inspector}</span>`:""}` : "";
   return `<article class="site${selCls(s)}" data-site="${s.id}">
-    <div class="name">${s.name}</div>${badge}
-    <div class="meta">${s.custom ? `<span class="tag nono">${esc(s.kind)}</span><span>번호 없음</span>` : `<span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}`}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${expireBadge(s)}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
+    <div class="name">${s.name}${placeTag(s)}</div>${badge}
+    <div class="meta">${s.custom ? `<span class="tag nono">${esc(s.kind)}</span><span>번호 없음</span>` : `<span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}`}${s.team?`<span class="tag">${s.team}</span>`:""}${s.company?`<span>${s.company}</span>`:""}${res}${inputTag(c)}${expireBadge(s)}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
     ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}" aria-label="${s.addr} 지도에서 보기">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
     ${memoLine(s)}
     ${c.manual ? `<div class="actions"><a href="${esc(inputUrl())}" target="_blank" rel="noopener" data-copyno="${esc(s.elevNo)}">정보센터 입력</a><button data-act="undo" data-id="${s.id}">완료 취소</button></div>`
@@ -1480,6 +1657,8 @@ function renderSummary(){
   $("rate").innerHTML = `${pct}<small>%</small>`;
   $("cDone").textContent = done; $("cTodo").textContent = todo; $("cAll").textContent = total;
   $("cMan").hidden = !man; $("cManN").textContent = man;
+  const late = V.checks.filter(STAT.late.f).length;        // 점검일부터 10일 넘게 지나 정보센터에 입력된 현장
+  $("cLate").hidden = !late; $("cLateN").textContent = late;
   // 막대: 초록 = 정보센터에 점검 기록이 있는 현장, 보라 = 앱에서 직접 완료만 하고 정보센터에는 아직 기록이 없는 현장
   $("barFill").style.width = (total ? (done-man)/total*100 : 0)+"%";
   $("barMan").style.width = (total ? man/total*100 : 0)+"%";
@@ -1510,7 +1689,8 @@ function jumpToDay(d){
 }
 /* 점검 상태로 거르기 (월별·일자별): 정보센터에 점검 기록이 있는 현장 / 앱에서 직접 완료만 하고 정보센터에는 아직 기록이 없는 현장.
    직접 완료는 정보센터 기록이 없을 때만 걸리므로, 정보센터에 입력해 기록이 조회되면 저절로 '정보센터 입력' 쪽으로 옮겨 간다 */
-const STAT = {ok: {label: "정보센터 입력", f: c=>c.done && !c.manual && !c.custom}, man: {label: "정보센터 미입력", f: c=>!!c.manual}};   // 번호 없는 기기는 어느 쪽도 아님 (전체에만)
+const STAT = {ok: {label: "정보센터 입력", f: c=>c.done && !c.manual && !c.custom}, man: {label: "정보센터 미입력", f: c=>!!c.manual},   // 번호 없는 기기는 어느 쪽도 아님 (전체에만)
+              late: {label: `${INPUT_DAYS}일 초과 입력`, f: c=>!!inputInfo(c)?.late}};   // 점검일부터 10일이 지나 정보센터에 입력된 현장
 const statOn = ()=> (state.tab === "month" || state.tab === "day") && STAT[state.stat] ? state.stat : "";
 /* 검색어·상태에 맞는 점검 기록인지 보는 함수, 둘 다 없으면 null */
 function checkHit(){
@@ -1519,7 +1699,7 @@ function checkHit(){
 }
 function statChips(){
   const n = k=>V.checks.filter(STAT[k].f).length;
-  return `<div class="chips-row st-row" role="group" aria-label="점검 상태">${[["", "전체", V.checks.length], ["ok", STAT.ok.label, n("ok")], ["man", STAT.man.label, n("man")]]
+  return `<div class="chips-row st-row" role="group" aria-label="점검 상태">${[["", "전체", V.checks.length], ["ok", STAT.ok.label, n("ok")], ["man", STAT.man.label, n("man")], ["late", STAT.late.label, n("late")]]
     .map(([k, l, c])=>`<button class="rchip${k ? " st-"+k : ""}" data-stat="${k}" aria-pressed="${statOn()===k}">${l} <span class="num">${c}</span></button>`).join("")}</div>`;
 }
 /* 하루 칸의 건수: 정보센터 완료 · 직접 완료(정보센터 미입력) · 예정·미점검 */
@@ -1554,6 +1734,7 @@ function monthBody(){
     const sub = k ? `${hits.length}곳` : `${hits.length}곳 · 완료 ${dn + dm}${dm ? `(미입력 ${dm})` : ""} · 미점검 ${td}`;
     const empty = m ? `'${q}'에 맞는 ${k ? STAT[k].label+" " : ""}현장이 없습니다.`
       : k === "man" ? `${state.m+1}월에 정보센터 미입력 현장이 없습니다. 직접 완료한 현장도 모두 정보센터에 점검 기록이 있습니다.`
+      : k === "late" ? `${state.m+1}월에 점검일부터 ${INPUT_DAYS}일이 지나 정보센터에 입력된 현장이 없습니다.`
       : `${state.m+1}월에 정보센터 점검 기록이 있는 현장이 아직 없습니다.`;
     return `${cal}<div class="pane">${foldHead("month", title, sub)}
     ${foldList("month", hits.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c), `<div class="empty">${empty}</div>`)}</div>`;
@@ -1587,7 +1768,8 @@ function dayBody(){
     if (none.length) groups.push(foldHead("day", `${state.m+1}월 점검일 없음`, `${none.length}곳`)
       + foldList("day", none.map(c=>({c, s:siteOf(c.siteId), cls:checkCls(c)})), x=>siteCard(x.c), ""));
     if (!groups.length) groups.push(`<div class="empty">${q ? `'${q}'에 맞는 ${k ? STAT[k].label+" " : ""}현장이 없습니다.`
-      : k === "man" ? `${state.m+1}월에 정보센터 미입력 현장이 없습니다.` : `${state.m+1}월에 정보센터 점검 기록이 있는 현장이 아직 없습니다.`}</div>`);
+      : k === "man" ? `${state.m+1}월에 정보센터 미입력 현장이 없습니다.` : k === "late" ? `${state.m+1}월에 점검일부터 ${INPUT_DAYS}일이 지나 정보센터에 입력된 현장이 없습니다.`
+      : `${state.m+1}월에 정보센터 점검 기록이 있는 현장이 아직 없습니다.`}</div>`);
   }
   return `<div class="daylist-h" id="strip">${strip}</div><div class="list" style="gap:12px">${groups.join("")}</div>`;
 }
@@ -1699,7 +1881,7 @@ function inspBody(){
       <span class="n">${d}</span><span class="chips">${e.insp.length?`<span class="chip i">검${e.insp.length}</span>`:""}${e.exp.length?`<span class="chip x">만${e.exp.length}</span>`:""}</span></button>`;
   }
   const card = (s, top, sub)=>`<article class="site${selCls(s)}" data-site="${s.id}">
-      <div class="name">${s.name}</div>${top}
+      <div class="name">${s.name}${placeTag(s)}</div>${top}
       <div class="meta"><span class="tag">${regionOf(s.addr)}</span><span class="num">${s.elevNo}</span>${s.kind?`<span>${s.kind}</span>`:""}${sub||""}
         ${s.lastInsp?`<span>최종 ${s.lastKind} ${s.lastInsp} ${s.lastResult}</span>`:""}${riskBadge(s)}${ageBadge(s)}${mngrInfo(s)}</div>
       ${s.addr ? `<button class="addr" data-act="nav" data-id="${s.id}">${s.addr} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}
@@ -1781,7 +1963,7 @@ function centerAllList(m){
   const days = new Map(); rows.forEach(x=>{ const d = x.date.getDate(); if (!days.has(d)) days.set(d, []); days.get(d).push(x); });
   const card = x=>{ const s = mine.get(elvKey(x.no)), up = x.date >= TODAY;
     return `<article class="site${s ? selCls(s) : ""}" data-site="${esc(s ? s.id : x.no)}">
-      <div class="name">${esc(x.bld || "-")}${x.unit ? ` ${esc(x.unit)}` : ""}</div><span class="badge ${up ? "i" : "d"}">${esc(kindOf(x.kind))}검사${up ? " 예정" : ""}</span>
+      <div class="name">${esc(x.bld || "-")}${x.unit ? ` ${esc(x.unit)}` : ""}${s ? placeTag(s) : placeTag({place: x.place, kind: x.type, name: x.bld})}</div><span class="badge ${up ? "i" : "d"}">${esc(kindOf(x.kind))}검사${up ? " 예정" : ""}</span>
       <div class="meta"><span class="tag">${esc(x.rg)}</span><span class="num">${esc(x.no)}</span>${x.type ? `<span>${esc(x.type)}</span>` : ""}${s ? `<span class="tag m">내 현장</span>` : ""}
         ${centerInfo({...x, src: 1, inspector: x.insp})}</div>
       ${x.addr ? `<div class="meta"><span>${esc(x.addr)}</span></div>` : ""}
@@ -2036,7 +2218,7 @@ function siteMatcher(q){
   if (!toks.length) return null;
   return s=>{
     if (!s) return false;
-    const no = s.custom ? "" : String(s.elevNo||""), hay = `${s.name}|${no}|${no.replace(/^0+/, "")}|${s.addr}${s.custom ? "|" + s.kind : ""}`.toLowerCase().replace(/\s+/g, "");   // 번호 없는 기기는 종류로도 찾는다
+    const no = s.custom ? "" : String(s.elevNo||""), hay = `${s.name}|${no}|${no.replace(/^0+/, "")}|${s.addr}${s.custom ? "|" + s.kind : ""}|${placeLabel(s)}`.toLowerCase().replace(/\s+/g, "");   // 번호 없는 기기는 종류로도 찾는다
     let cho;
     return toks.every(t=>hay.includes(t) || (/^\d+$/.test(t) && hay.includes(t.replace(/^0+/, "")))
       || (/^[ㄱ-ㅎ]+$/.test(t) && (cho ??= choOf(hay)).includes(t)));
@@ -2122,7 +2304,7 @@ function render(){
   renderSummary();
   document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===state.tab));
   ({month:renderMonth, day:renderDay, left:renderLeft, insp:renderInsp})[state.tab]();
-  $("view").insertAdjacentHTML("afterbegin", riskBox());
+  $("view").insertAdjacentHTML("afterbegin", dueBox() + riskBox());
   if (qsel && $("siteQ")){ const i = $("siteQ"); i.focus({preventScroll: true}); try { i.setSelectionRange(...qsel); } catch(_){} }
   if (!$("kmap")) drawMap.cur = null;
   if (state.mapFull && !$("kmapWrap")) setMapFull(false);      // 지도가 없는 화면으로 바뀌면 크게 보기도 끝
@@ -2144,14 +2326,14 @@ function applyManual(c, entry){
   const dayStr = entry && entry.date;
   const d = dayStr ? new Date(dayStr+"T00:00:00") : new Date(TODAY);
   c.manualBy = (entry && entry.name) || "";
-  c.orig = {date:c.date, result:c.result, inspector:c.inspector, st:c.st, en:c.en};
+  c.orig = {date:c.date, result:c.result, inspector:c.inspector, st:c.st, en:c.en, rg:c.rg};
   // 번호 없는 기기는 정보센터에 올릴 곳이 없으니 '정보센터 미입력'(보라)이 아니라 그냥 점검완료로 센다
   c.done = true; c.manual = !c.custom; c.manualDate = d;
   c.date = (d.getFullYear()===state.y && d.getMonth()===state.m) ? d : null;  // 그 달 날짜일 때만 달력에 표시
-  c.result = null; c.inspector = ""; c.st = c.en = "";
+  c.result = null; c.inspector = ""; c.st = c.en = c.rg = "";
 }
 function undoManual(c){
-  Object.assign(c, c.orig || {date:null, result:null, inspector:"", st:"", en:""});
+  Object.assign(c, c.orig || {date:null, result:null, inspector:"", st:"", en:"", rg:""});
   c.done = false; c.manual = false; delete c.orig;
 }
 /* 완료 취소는 잘못 눌러도 바로 지워지지 않게 한 번 더 묻는다 (현장 카드·QR 카드 공용) */
@@ -2182,7 +2364,7 @@ function localView(y, m){
   const have = nos.filter(no=>sc[no]?.site?.addr);
   if (!nos.length || have.length < nos.length*0.9) return null;
   return { sites: have.map(no=>sc[no].site).concat(cus.map(customSite)),
-           checks: have.map(no=>{ const c = ck[no]; return { siteId:no, done: !!c?.done, date: c?.date ? new Date(c.date) : null, inspector: c?.inspector||"", result: c?.result||null, st: c?.st||"", en: c?.en||"" }; })
+           checks: have.map(no=>{ const c = ck[no]; return { siteId:no, done: !!c?.done, date: c?.date ? new Date(c.date) : null, inspector: c?.inspector||"", result: c?.result||null, st: c?.st||"", en: c?.en||"", rg: c?.rg||"" }; })
              .concat(cus.map(customCheck)) };
 }
 async function load(){
@@ -2228,19 +2410,23 @@ async function load(){
   catch(e){ toast("직접 완료 기록을 불러오지 못했습니다: "+(e.message||e)); }
   if (stale()) return;
   loadRunning = false;
+  state.manual = manual;                                  // 정보센터 기록이 나중에 지워지면 직접 완료로 되돌리려고 (syncCheck)
   state.checks.forEach(c=>{ if(!c.done && String(c.siteId) in manual) applyManual(c, manual[String(c.siteId)]); });
   if (state.day > daysIn(state.y,state.m)) state.day = 1;
   render();
+  loadPrevDue(seq);                                       // 지난달 직접 완료의 정보센터 입력 기한 (이번 달 초에만)
 }
 
 function goMonth(d){ state.m += d; if (state.m<0){state.m=11;state.y--;} if (state.m>11){state.m=0;state.y++;} state.day = 1; load(); }
 $("prev").onclick = ()=>goMonth(-1);
 /* 요약의 '정보센터 미입력' 숫자: 월별(일자별이면 그대로)에서 미입력 현장만 모아 보기 */
-$("cMan").onclick = ()=>{
+function showStat(k){
   if (state.tab !== "month" && state.tab !== "day") state.tab = "month";
-  state.stat = "man"; render();
+  state.stat = k; render();
   document.querySelector("#view .pane, #view .daylist-h")?.scrollIntoView({behavior:"smooth", block:"start"});
-};
+}
+$("cMan").onclick = ()=>showStat("man");
+$("cLate").onclick = ()=>showStat("late");
 $("next").onclick = ()=>goMonth(1);
 document.querySelector(".tabs").addEventListener("click", async e=>{
   const b = e.target.closest("button[data-tab]"); if(!b) return;
@@ -2263,6 +2449,20 @@ $("view").addEventListener("click", async e=>{
   if (cp){ const no = cp.dataset.copyno; copyText(no).then(ok=>toast(ok ? `승강기번호 ${no} 복사 완료. 정보센터 입력 화면에 붙여 넣으세요.` : `승강기번호 ${no}`)); return; }   // 링크는 그대로 열린다
   const rf = e.target.closest("[data-riskfold]");
   if (rf){ toggleRiskFold(rf); return; }
+  const dg = e.target.closest("[data-duego]");             // 정보센터 입력 기한 줄: 이번 달이면 그 카드로, 지난달이면 지난달 미입력 현장
+  if (dg){
+    const k = dg.dataset.duego, id = dg.dataset.did;
+    if (k === ym(state.y, state.m)){
+      showStat("man");
+      const card = document.querySelector(`#view .pane .site[data-site="${CSS.escape(id)}"]`) || document.querySelector(`#view .list [data-id="${CSS.escape(id)}"]`);
+      if (card){ card.scrollIntoView({behavior:"smooth", block:"center"}); card.classList.add("flash"); setTimeout(()=>card.classList.remove("flash"), 1600); }
+    } else {
+      state.y = +k.slice(0, 4); state.m = +k.slice(4) - 1; state.day = 1; state.stat = "man";
+      if (state.tab !== "month" && state.tab !== "day") state.tab = "month";
+      load(); window.scrollTo({top: 0, behavior: "smooth"});
+    }
+    return;
+  }
   const fh = e.target.closest("[data-fold]");
   if (fh){ foldTo(fh.dataset.fold, !isFold(fh.dataset.fold)); return; }
   const jp = e.target.closest("[data-jump]");
@@ -2324,13 +2524,13 @@ $("view").addEventListener("click", async e=>{
     const d = v && new Date(v+"T00:00:00");
     if (!d || d.getFullYear()!==state.y || d.getMonth()!==state.m){ document.getElementById("pick-"+s.id).focus(); return; }
     act.disabled = true;
-    try { const entry = await Manual.set(ym(state.y,state.m), s.id, v); applyManual(state.checks.find(c=>c.siteId===s.id), entry); }
+    try { const entry = await Manual.set(ym(state.y,state.m), s.id, v); applyManual(state.checks.find(c=>c.siteId===s.id), entry); state.manual = {...state.manual, [String(s.id)]: entry}; }
     catch(e){ toast("저장하지 못했습니다: "+(e.message||e)); }
     render();
   } else if (act.dataset.act==="undo"){
     if (!confirmUndo(s, state.checks.find(c=>c.siteId===s.id))) return;
     act.disabled = true;
-    try { await Manual.remove(ym(state.y,state.m), s.id); undoManual(state.checks.find(c=>c.siteId===s.id)); }
+    try { await Manual.remove(ym(state.y,state.m), s.id); undoManual(state.checks.find(c=>c.siteId===s.id)); if (state.manual) delete state.manual[String(s.id)]; }
     catch(e){ toast("취소하지 못했습니다. 표시한 사람이나 관리자만 취소할 수 있습니다."); }
     render();
   } else if (act.dataset.act==="nav"){
@@ -2503,7 +2703,8 @@ function repSum(rows){
   if (todo && pct === 100) pct = 99;                      // 한 대라도 남았으면 100%로 보이지 않게
   const exp = rows.filter(r=>r.exp && r.expLeft <= REP_DAYS).sort((a,b)=>a.exp-b.exp).map(r=>({...r, note: expNote(r)}));
   const manRows = cs.filter(r=>r.c.manual).sort((a,b)=>(a.c.manualDate||0)-(b.c.manualDate||0));
-  return { n: cs.length, done, todo, pct, manual: manRows.length, manRows, todoRows: cs.filter(r=>!r.c.done),
+  const lateRows = cs.filter(r=>inputInfo(r.c)?.late).map(r=>({...r, inp: inputInfo(r.c)})).sort((a,b)=>b.inp.lag-a.inp.lag);   // 점검일부터 10일 넘겨 정보센터 입력
+  return { n: cs.length, done, todo, pct, manual: manRows.length, manRows, lateRows, todoRows: cs.filter(r=>!r.c.done),
     risk: rows.filter(r=>r.risk).sort((a,b)=>(b.risk.fail-a.risk.fail) || ((a.risk.left??9e9)-(b.risk.left??9e9))),
     exp, noRec: exp.filter(r=>r.note==="미접수").length,
     edu: byBuilding(rows.filter(r=>r.edu && r.edu.left <= REP_DAYS).sort((a,b)=>a.edu.end-b.edu.end), r=>`${r.edu.name}|${+r.edu.end}`),
@@ -2572,8 +2773,13 @@ function renderReport(){
     </tbody></table>` : none(cur ? "남은 현장이 없습니다. 이번 달 점검을 모두 마쳤습니다." : "미점검 현장이 없습니다.")}</section>`;
   // 앱에서 직접 완료만 하고 정보센터에는 아직 기록이 없는 현장 (있을 때만)
   const manSec = S.manual ? `<section class="rep-sec"><h3>정보센터 미입력 · 앱에서 직접 완료<span>${S.manual}대</span></h3>
-    <table class="rep-t"><thead><tr><th>현장</th><th class="n">완료 표시일</th><th>표시한 사람</th></tr></thead><tbody>
-      ${S.manRows.map(r=>`<tr><td>${esc(r.s.name)}<small>${sub(r)}</small></td><td class="n mk">${r.c.manualDate ? fmtYmd(r.c.manualDate) : "-"}</td><td>${esc(r.c.manualBy || "-")}</td></tr>`).join("")}
+    <table class="rep-t"><thead><tr><th>현장</th><th class="n">완료 표시일 · 입력 기한</th><th>표시한 사람</th></tr></thead><tbody>
+      ${S.manRows.map(r=>{ const x = inputInfo(r.c); return `<tr><td>${esc(r.s.name)}<small>${sub(r)}</small></td><td class="n mk">${r.c.manualDate ? fmtYmd(r.c.manualDate) : "-"}${x ? `<small class="${x.left <= DUE_SOON ? "rk" : ""}">기한 ${mmdd(x.due)} ${dueTxt(x.left)}</small>` : ""}</td><td>${esc(r.c.manualBy || "-")}</td></tr>`; }).join("")}
+    </tbody></table></section>` : "";
+  // 정보센터에 입력은 됐지만 점검일부터 10일이 지나서 들어간 현장 (있을 때만)
+  const lateSec = S.lateRows.length ? `<section class="rep-sec"><h3>정보센터 입력 ${INPUT_DAYS}일 초과<span>${S.lateRows.length}대</span></h3>
+    <table class="rep-t"><thead><tr><th>현장</th><th class="n">점검일</th><th class="n">정보센터 입력일</th></tr></thead><tbody>
+      ${S.lateRows.map(r=>`<tr><td>${esc(r.s.name)}<small>${sub(r)}</small></td><td class="n">${fmtYmd(r.c.date)}</td><td class="n">${fmtYmd(r.inp.at)}<small class="rk">${lagTxt(r.inp.lag)}</small></td></tr>`).join("")}
     </tbody></table></section>` : "";
   const riskSec = `<section class="rep-sec"><h3>보완 필요 현장<span>${S.risk.length}대${fails ? ` · 불합격 ${fails}` : ""}</span></h3>
     ${S.risk.length ? `<table class="rep-t"><thead><tr><th>현장</th><th>검사 결과</th><th class="n">보완 기한</th></tr></thead><tbody>
@@ -2592,7 +2798,7 @@ function renderReport(){
   const nCus = M.mine.filter(r=>r.s.custom).length;
   const foot = `<p class="rep-foot">점검률·${todoLbl}: ${state.y}년 ${state.m+1}월 자체점검 기록(국가승강기정보센터)${S.manual ? `, 정보센터 기록 없이 앱에서 직접 완료로 표시한 ${S.manual}대 포함` : ""}${nCus ? `. 승강기번호가 없는 기기(화물용 리프트·덤웨이터 등) ${nCus}대는 앱에서 점검 완료로 표시한 것으로 셉니다` : ""}.
     보완 필요·검사 만료·관리자 교육: 작성일 기준 현재 상태. 조건부합격 보완 기한은 검사이력의 운행 종료일(보통 검사일 + 2개월)입니다.${Data!==ApiSource ? " 샘플 데이터로 만든 예시입니다." : ""}</p>`;
-  $("repPage").innerHTML = head + kpis + teamSec + todoSec + manSec + riskSec + expSec + eduSec + foot;
+  $("repPage").innerHTML = head + kpis + teamSec + todoSec + manSec + lateSec + riskSec + expSec + eduSec + foot;
 }
 /* 카톡·메일에 붙일 요약 글 */
 function reportText(){
@@ -2603,7 +2809,8 @@ function reportText(){
   M.teams.forEach(({name, x})=>L.push(`- ${name} ${x.pct}% (${x.done}/${x.n})`));
   const MAX = 30;
   if (S.todo){ L.push("", `■ ${todoLbl} ${S.todo}대`); M.todoB.slice(0, MAX).forEach(b=>L.push(`- ${b.name} ${unitsTxt(b.rows)}`)); if (M.todoB.length > MAX) L.push(`- 외 ${M.todoB.length - MAX}개 건물`); }
-  if (S.manual){ L.push("", `■ 정보센터 미입력(앱에서 직접 완료) ${S.manual}대 · 완료 ${S.done}대에 포함`); S.manRows.forEach(r=>L.push(`- ${r.s.name}${r.c.manualDate ? ` ${mmdd(r.c.manualDate)}` : ""}${r.c.manualBy ? ` ${r.c.manualBy}` : ""}`)); }
+  if (S.manual){ L.push("", `■ 정보센터 미입력(앱에서 직접 완료) ${S.manual}대 · 완료 ${S.done}대에 포함`); S.manRows.forEach(r=>{ const x = inputInfo(r.c); L.push(`- ${r.s.name}${r.c.manualDate ? ` ${mmdd(r.c.manualDate)}` : ""}${x ? ` 입력 기한 ${mmdd(x.due)}(${dueTxt(x.left)})` : ""}${r.c.manualBy ? ` ${r.c.manualBy}` : ""}`); }); }
+  if (S.lateRows.length){ L.push("", `■ 정보센터 입력 ${INPUT_DAYS}일 초과 ${S.lateRows.length}대`); S.lateRows.forEach(r=>L.push(`- ${r.s.name} 점검 ${mmdd(r.c.date)} → 입력 ${mmdd(r.inp.at)} (${lagTxt(r.inp.lag)})`)); }
   if (S.risk.length){ L.push("", `■ 보완 필요 ${S.risk.length}대`); S.risk.forEach(r=>L.push(`- ${r.s.name} ${r.risk.fail ? "불합격(재검사 필요)" : `조건부합격${r.risk.due ? ` 기한 ${fmtYmd(r.risk.due)} (${dTxt(r.risk.left)})` : ""}`}`)); }
   if (S.exp.length){ L.push("", `■ 검사 만료 ${REP_DAYS}일 이내 ${S.exp.length}대`); S.exp.forEach(r=>L.push(`- ${r.s.name} ~${fmtYmd(r.exp)} (${dTxt(r.expLeft)})${r.note ? ` ${r.note}` : ""}`)); }
   if (S.edu.length){ L.push("", `■ 관리자 교육 만료 ${REP_DAYS}일 이내 ${S.edu.length}건`); S.edu.forEach(b=>L.push(`- ${b.name} ${b.r0.edu.name} ~${fmtYmd(b.r0.edu.end)} (${dTxt(b.r0.edu.left)})`)); }
@@ -2734,23 +2941,31 @@ $("teamBoxes").addEventListener("change", e=>{
   const t = e.target.closest(".tname"); if (!t) return;
   const i = teamBoxes().indexOf(t.closest(".team-box")), now = t.value.trim() || `팀 ${i+1}`, was = t.dataset.was;
   (cuDraft||[]).forEach(x=>{ if (x.team === was) x.team = now; });
+  renTeam(was, now);
   t.dataset.was = now; paintCustoms();
 });
 
-/* 설정 화면 */
+/* 설정 화면
+   팀원(관리자 아닌 승인된 팀원)에게는 팀 공용 설정(인증키·현장 목록·바로가기·중계 서버)을 아예 보이지 않는다.
+   이 기기 화면 맞춤과 WBVF 에러표 상태만 보이고, 관리자가 정한 내 팀을 알려 준다. (서버 규칙도 settings 쓰기는 관리자만) */
 function fillSettings(){
   const c = loadCfg();
-  $("svcKey").value = c.key || ""; $("proxyUrl").value = c.proxy || ""; $("inputUrl").value = c.inputUrl || "";
   const team = !!window.Team?.user, ro = team && !Team.isAdmin;
-  cuDraft = customsOf(c).map(x=>({...x})); cuEdit = null; cuRO = ro; $("cuMsg").hidden = true;
-  paintTeamBoxes(teamGroups(c), ro);
+  $("svcKey").value = ro ? "" : c.key || ""; $("proxyUrl").value = ro ? "" : c.proxy || ""; $("inputUrl").value = ro ? "" : c.inputUrl || "";
+  cuDraft = ro ? [] : customsOf(c).map(x=>({...x})); cuEdit = null; cuRO = ro; $("cuMsg").hidden = true;
+  const gs = teamGroups(c);
+  teamRen = Object.fromEntries(gs.map(g=>[g.name, g.name]));
+  paintTeamBoxes(ro ? [] : gs, ro);
   ["svcKey","findNo","findBtn","proxyUrl","inputUrl","saveSettings","useSample"].forEach(id=>$(id).disabled = ro);
+  $("sharedCfg").hidden = ro; $("saveSettings").hidden = ro; $("useSample").hidden = ro;
+  $("roNote").hidden = !ro;
+  if (ro){ const t = gs.some(g=>g.name===myTeam()) ? myTeam() : ""; $("myTeamLine").textContent = t ? `내 팀: ${t} (관리자가 정합니다)` : "아직 팀이 정해지지 않았습니다. 관리자가 정하면 그 팀 현장이 먼저 보입니다."; }
   $("keyHint").textContent = !team ? "인증키는 이 기기 브라우저에만 저장되고, 페이지 코드에는 들어가지 않습니다."
-    : ro ? "팀 공용 설정입니다. 관리자만 바꿀 수 있습니다."
     : "팀 공용 설정입니다. 저장하면 승인된 팀원 모두가 이 인증키와 현장 목록을 씁니다.";
-  if (team && Team.isAdmin) Team.renderMembers($("members")); else $("members").innerHTML = "";
+  if (team && Team.isAdmin) Team.renderMembers($("members"), gs.map(g=>g.name)); else $("members").innerHTML = "";
   paintApiCount();
   paintElvLogin();
+  paintWbvfErr();
 }
 /* 정보센터 검사일정 자동 조회: 로그인 정보 (팀 관리자만). 저장하면 GitHub 서버가 30분 안에 로그인해 보고 결과를 남긴다 */
 async function paintElvLogin(){
@@ -2782,6 +2997,33 @@ $("elvLoginDel").onclick = async ()=>{
   if (!confirm("저장된 정보센터 로그인 정보를 지울까요? 검사일정 자동 조회가 멈춥니다.")) return;
   try { await Team.clearElvLogin(); } catch(e){ toast("지우지 못했습니다: " + (e.message||e)); }
   paintElvLogin();
+};
+/* WBVF 키패드 에러표: 관리자가 파일(JSON { src, list })을 올리면 팀 서버(settings/wbvfErr)에 두고, 팀원 폰은 앱을 열 때 받아 둔다 (team.js) */
+function paintWbvfErr(){
+  const team = !!(window.Team?.user && Team.uploadWbvfErr), admin = team && Team.isAdmin;
+  $("wbvfErrBox").hidden = !team; if (!team) return;
+  const ver = window.TEAM_CFG?.wbvfErrVer || 0, x = Team.wbvfErrLocal(), st = $("wbvfErrState");
+  st.className = "status";
+  st.textContent = ver && x?.ver === ver ? `이 폰에 받아 둠: 에러 ${x.list.length}개${x.src ? " · " + x.src : ""}`
+    : ver ? "팀 에러표가 있습니다. 앱을 새로 열면 이 폰에 받아 둡니다."
+    : admin ? "아직 없습니다. 받은 에러표 파일(.json)을 올려 주세요." : "아직 없습니다. 관리자가 올리면 여기에 나옵니다.";
+  $("wbvfErrUp").hidden = !admin;
+  $("wbvfErrDel").hidden = !(admin && ver);
+}
+$("wbvfErrUp").onclick = () => $("wbvfErrFile").click();
+$("wbvfErrFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  const st = $("wbvfErrState");
+  st.textContent = "올리는 중…"; st.className = "status";
+  try { const n = await Team.uploadWbvfErr(JSON.parse(await f.text())); toast(`WBVF 에러표 ${n}개를 올렸습니다. 팀원 폰에는 앱을 열 때 들어갑니다.`); }
+  catch(err){ toast("올리지 못했습니다: " + (err instanceof SyntaxError ? "에러표 파일(.json)이 아닙니다" : (err.message || err))); }
+  paintWbvfErr();
+};
+$("wbvfErrDel").onclick = async () => {
+  if (!confirm("팀 에러표를 지울까요? 팀원 폰에서도 다음에 앱을 열 때 지워집니다.")) return;
+  try { await Team.clearWbvfErr(); toast("WBVF 에러표를 지웠습니다"); } catch(e){ toast("지우지 못했습니다: " + (e.message||e)); }
+  paintWbvfErr();
 };
 /* 오늘 이 기기에서 보낸 조회 수: 처음 전체 조회는 현장 수에 따라 1천 건 넘게 나가므로 일일 한도를 가늠하는 데 쓴다 */
 function paintApiCount(){
@@ -2829,6 +3071,10 @@ function siteLabel(no){
   return s?.name && !/^승강기 \d+$/.test(s.name) ? s.name : (nameHint[no] || "");
 }
 const nosText = nos => nos.map(n=>{ n = String(n); const l = siteLabel(n); return l ? `${n}  ${l}` : n; }).join("\n");
+/* 팀원의 팀(members/{uid}.team)은 팀 이름으로 적혀 있다. 설정에서 팀 이름을 고치거나 팀을 지우면
+   처음 팀 이름 → 지금 팀 이름을 적어 두었다가, 관리자가 '저장하고 불러오기'로 저장할 때 팀원의 팀도 함께 바꾼다 */
+let teamRen = {};
+function renTeam(from, to){ Object.keys(teamRen).forEach(k=>{ if (teamRen[k] === from) teamRen[k] = to; }); }
 /* 설정의 팀 칸: 팀마다 이름 + 번호 목록, 팀 추가·삭제 (첫 칸 id는 예전처럼 elevNos) */
 const teamBoxes = ()=>[...document.querySelectorAll("#teamBoxes .team-box")];
 function paintTeamBoxes(gs, ro = !!window.Team?.user && !Team.isAdmin){
@@ -2860,6 +3106,7 @@ $("teamBoxes").addEventListener("click", e=>{
   const nGone = gone.nos.length + cuTeamIdx(gs).filter(t=>t===i).length, toName = gs[to].name;
   if (nGone && !confirm(`${gone.name}을(를) 지울까요? 이 팀의 ${nGone}대는 ${toName}(으)로 옮겨집니다.`)) return;
   cuTeamIdx(gs).forEach((t, k)=>{ if (t === i) cuDraft[k].team = toName; });   // 번호 없는 기기도 같은 팀으로
+  renTeam(gone.name, toName);                                                     // 그 팀 팀원도 같은 팀으로 (저장할 때)
   gs[to].nos.push(...gone.nos); gs.splice(i, 1);
   paintTeamBoxes(gs);
   $("connStatus").textContent = `${gone.name}을(를) 지웠습니다. '저장하고 불러오기'를 눌러야 반영됩니다.`; $("connStatus").className = "status";
@@ -2931,6 +3178,13 @@ $("saveSettings").onclick = async ()=>{
   if (window.Team?.user && Team.isAdmin){
     try { await Team.saveSettings({key, nos, groups, groupsVer: GROUPS_VER, inputUrl: inUrl, proxy: $("proxyUrl").value.trim(), customs}); ok = true; }
     catch(e){ st.textContent = "팀 설정을 저장하지 못했습니다: "+(e.message||e); st.className="status err"; return; }
+    // 팀 이름을 고쳤거나 지운 팀이 있으면 그 팀 팀원도 따라간다
+    const ren = Object.fromEntries(Object.entries(teamRen).filter(([a, b])=>a !== b));
+    teamRen = Object.fromEntries(groups.map(g=>[g.name, g.name]));
+    if (Object.keys(ren).length && Team.moveMemberTeams){
+      try { const n = await Team.moveMemberTeams(ren); if (n){ toast(`팀원 ${n}명의 팀도 함께 바꿨습니다.`); Team.renderMembers($("members"), groups.map(g=>g.name)); } }
+      catch(e){ toast("팀원의 팀을 바꾸지 못했습니다. 팀원 관리에서 다시 골라 주세요: " + (e.message||e)); }
+    }
   }
   const total = nos.length;
   st.textContent = ok ? `승강기 ${total}대 조회 중…` : "이 브라우저는 설정을 저장할 수 없습니다(사생활 보호 모드 등).";
@@ -2950,12 +3204,13 @@ if (!isThisMonth()) state.day = 1;
 const openInsp = ()=>{ if (new URLSearchParams(location.search).get("tab")==="insp") $("tab-insp")?.click(); };   // 알림을 눌러 열었을 때
 /* 팀 공용 검사이력으로 보완 필요 현장의 최종 결과를 확인 (보완검사 합격이면 목록에서 빠짐) */
 const afterLoad = ()=>{ openInsp(); if (window.Team?.user && Data===ApiSource) loadInspections().then(()=>{ if (state.tab!=="insp") render(); }); };
-if (window.Team) Team.boot().then(()=>{ Manual = Team.manualStore; memoListen(); load().then(afterLoad); });
+if (window.Team) Team.boot().then(()=>{ Manual = Team.manualStore; memoListen(); openMyTeam(); load().then(afterLoad); });
 else load().then(openInsp);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 <script src="qr.js"></script>
 <script src="photo.js"></script>
+<script src="paste.js"></script>
 <script src="detail.js"></script>
 <script src="net.js"></script>
 </body>

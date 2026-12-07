@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101214">
+<title>ACD 통신 기록</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+/* WBVF 키패드와 같은 어두운 바탕. 갤럭시 Z 폴드 펼친 세로 화면(약 700×800)을 기준으로 한 줄씩 쌓음 */
+:root {
+  --bg: #101214; --panel: #171a1d; --border: #2C3136; --good: #3DDC84; --warn: #FFB74D; --bad: #EF5350; --idle: #8A9199;
+  --rx: #8CFFA6; --tx: #7FC8FF; --b: #FFD27F; --note: #E0B3FF; --mono: ui-monospace, "Droid Sans Mono", "Noto Sans Mono", monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: #fff; overflow: hidden; }
+body { font: 15px/1.45 system-ui, "Noto Sans KR", sans-serif; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--good); outline-offset: 2px; }
+
+#app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 8px;
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+
+/* 상태 표시줄 */
+header { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; border: 1px solid var(--border); border-radius: 12px; flex: none; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--idle); flex: none; margin-right: 2px; }
+.dot.ok { background: var(--good); } .dot.wait { background: var(--warn); } .dot.bad { background: var(--bad); }
+.st { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.st b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st small { font-size: 12px; color: var(--idle); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.st small:empty { display: none; }
+.tonal { background: #1f3a2a; color: #c8f5d6; border: 0; border-radius: 20px; padding: 0 14px; height: 40px; font-weight: 600; flex: none; }
+.text { background: none; border: 0; color: var(--good); padding: 0 8px; height: 40px; font-weight: 600; flex: none; }
+.ghost { background: none; border: 1px solid var(--border); color: #dfe3e6; border-radius: 20px; padding: 0 14px; height: 40px; flex: none; }
+.ghost.on { background: #1f3a2a; border-color: #2F6B45; color: #c8f5d6; }
+
+/* 통신 설정 */
+.panel { border: 1px solid var(--border); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 8px; flex: none; background: var(--panel); }
+.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: #1E2328; font-variant-numeric: tabular-nums; font-weight: 600; }
+.chip.on { background: #2F6B45; border-color: var(--good); }
+.chip:disabled { opacity: .5; }
+.row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.seg button { height: 38px; min-width: 40px; padding: 0 10px; border: 0; background: #1E2328; font-weight: 600; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button.on { background: #2F6B45; }
+.lbl { font-size: 12px; color: var(--idle); }
+.grow { flex: 1; }
+
+/* 받은 양 */
+.stats { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; font-size: 13px; color: #c9ced3; padding: 0 4px; flex: none; font-variant-numeric: tabular-nums; }
+.stats b { color: #fff; font-weight: 600; }
+.stats .err b { color: var(--warn); }
+.stats .tools { margin-left: auto; display: flex; gap: 2px; }
+.stats .tools .text { height: 32px; font-size: 13px; }
+
+/* 기록 화면 */
+#log { flex: 1; min-height: 120px; overflow: auto; border: 1px solid var(--border); border-radius: 12px; padding: 6px 8px; font: 12px/1.45 var(--mono); background: #0c0e10; overscroll-behavior: contain; }
+.ev { padding: 3px 0; border-bottom: 1px solid #1a1e22; }
+.ev .h { display: flex; gap: 8px; color: var(--idle); white-space: nowrap; }
+.ev .h .t, .ev .h .tag { flex: none; }
+.ev .h .tag { font-weight: 700; }
+.ev .h .meta { overflow: hidden; text-overflow: ellipsis; }
+.ev pre { margin: 1px 0 0; font: inherit; white-space: pre; overflow-x: auto; }
+.ev.rx .tag, .ev.rx pre { color: var(--rx); }
+.ev.rx.chB .tag, .ev.rx.chB pre, .ev.rx.chD .tag, .ev.rx.chD pre { color: var(--b); }
+.ev.tx .tag, .ev.tx pre { color: var(--tx); }
+.ev.note .txt { color: var(--note); }
+.ev.cfg .txt, .ev.sys .txt { color: #dfe3e6; }
+.ev .errs { color: var(--bad); }
+.ev.txt-only .h { white-space: normal; }
+.empty { color: var(--idle); text-align: center; margin: 24px 12px; font: 14px/1.6 system-ui, sans-serif; }
+.empty b { display: block; color: #dfe3e6; font-size: 16px; margin-bottom: 6px; }
+.empty .warn { color: var(--warn); }
+#more { position: sticky; bottom: 0; display: block; margin: 6px auto 0; }
+
+/* 보내기 */
+.send input[type="text"] { flex: 1; min-width: 140px; height: 42px; border-radius: 10px; border: 1px solid var(--border); background: #101214; padding: 0 12px; font: 16px var(--mono); }
+.send input.bad { border-color: var(--bad); }
+.send select { height: 38px; border-radius: 10px; border: 1px solid var(--border); background: #1E2328; padding: 0 8px; }
+.send .num { width: 70px; height: 38px; border-radius: 10px; border: 1px solid var(--border); background: #101214; padding: 0 8px; font-variant-numeric: tabular-nums; }
+.preset { flex: none; height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid #2b4a63; background: #16293a; font: 13px var(--mono); }
+.editing .preset { border-color: var(--bad); background: #3a1a1a; }
+.editing .preset::after { content: " ✕"; color: var(--bad); }
+#sendPreview { font: 12px var(--mono); color: var(--idle); overflow-wrap: anywhere; }
+
+/* 창 */
+dialog { background: #1a1d20; color: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 0; width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); }
+dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.dlg { padding: 18px 18px 6px; overflow: auto; max-height: calc(100dvh - 110px); }
+.dlg h2 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }
+.dlg h3 { margin: 16px 0 6px; font-size: 14px; font-weight: 600; }
+.dlg p { margin: 0 0 10px; font-size: 14px; color: #c9ced3; }
+.dlg .note { font-size: 13px; color: var(--idle); white-space: pre-line; }
+.dlg label.line { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.dlg label.line span { flex: 1; }
+.dlg .field { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; font-size: 13px; color: #c9ced3; }
+.dlg input[type="text"], .dlg input[type="number"], .dlg select { font-size: 16px; color: #fff; background: #101214; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.dlg input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--good); }
+.checks { display: flex; flex-wrap: wrap; gap: 6px; }
+.checks label { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.checks input { width: 18px !important; height: 18px !important; }
+.acts { display: flex; justify-content: flex-end; gap: 4px; padding: 8px 12px 12px; flex-wrap: wrap; }
+table.res { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+table.res th, table.res td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+table.res td.s { font: 11px var(--mono); color: var(--idle); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.res tr.best td { color: var(--good); }
+table.res .text { height: 32px; }
+.bar { height: 6px; border-radius: 3px; background: #22272c; overflow: hidden; margin: 8px 0; }
+.bar i { display: block; height: 100%; width: 0; background: var(--good); transition: width .2s; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+
+#toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #2b3034; color: #fff;
+  padding: 10px 16px; border-radius: 20px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: calc(100vw - 32px); z-index: 10; }
+#toast.show { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { #toast, .bar i { transition: none; } }
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <span class="dot" id="dot"></span>
+    <div class="st"><b id="stTitle">연결 안 됨</b><small id="stDetail"></small></div>
+    <button class="tonal" id="btnConnect">접속</button>
+    <button class="text" id="btnSave">저장</button>
+    <button class="text" id="btnSettings">설정</button>
+  </header>
+
+  <section class="panel" aria-label="통신 설정">
+    <div class="chips" id="baudChips" role="group" aria-label="통신속도"></div>
+    <div class="row">
+      <span class="lbl">데이터</span><div class="seg" id="segData" role="group" aria-label="데이터비트"><button data-v="8">8</button><button data-v="7">7</button></div>
+      <span class="lbl">패리티</span><div class="seg" id="segParity" role="group" aria-label="패리티"><button data-v="N">없음</button><button data-v="O">홀수</button><button data-v="E">짝수</button></div>
+      <span class="lbl">정지</span><div class="seg" id="segStop" role="group" aria-label="정지비트"><button data-v="1">1</button><button data-v="2">2</button></div>
+      <span class="grow"></span>
+      <button class="ghost" id="btnScan">속도 찾기</button>
+    </div>
+  </section>
+
+  <div class="stats" aria-live="off">
+    <span>받음 <b id="sRx">0</b>B</span>
+    <span>보냄 <b id="sTx">0</b>B</span>
+    <span class="err">오류 <b id="sErr">0</b></span>
+    <span><b id="sRate">0</b>B/s</span>
+    <span class="tools">
+      <button class="text" id="btnMark">표시</button>
+      <button class="text" id="btnMemo">메모</button>
+      <button class="text" id="btnPause">멈춤</button>
+      <button class="text" id="btnClear">지우기</button>
+    </span>
+  </div>
+
+  <div id="log" tabindex="0" aria-label="통신 기록">
+    <div class="empty" id="empty">
+      <b>ACD 통신 기록</b>
+      <span id="emptyText">케이블을 꽂고 '접속'을 누르면 보드가 보내는 바이트가 여기에 쌓입니다.<br>
+      속도를 모르면 '속도 찾기'로 여러 속도를 차례로 들어 봅니다.<br>
+      '표시'를 누르면 그 순간이 기록에 남습니다 (정품 단말기 키를 누를 때 등).<br>
+      '저장'하면 텍스트 파일로 받거나 카톡으로 보낼 수 있습니다.</span><br><br>
+      <button class="ghost" id="btnDemo">체험: 가짜 보드로 보기</button>
+    </div>
+  </div>
+
+  <section class="panel send" aria-label="보내기">
+    <div class="row">
+      <input type="text" id="sendInput" placeholder='헥스 예: 1B 45  또는 "E"' autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send">
+      <button class="tonal" id="btnSend">보내기</button>
+    </div>
+    <div class="row">
+      <span class="lbl">끝에</span><select id="sendSuffix" aria-label="끝에 붙이기"></select>
+      <select id="sendCh" aria-label="보낼 통로" hidden></select>
+      <label class="row lbl"><input type="checkbox" id="sendRepeat"> 반복</label>
+      <input type="number" class="num" id="sendEvery" min="20" step="10" aria-label="반복 간격(ms)"><span class="lbl">ms</span>
+      <span class="grow"></span>
+      <span id="sendPreview"></span>
+    </div>
+    <div class="chips" id="presets"><button class="text" id="btnPresetAdd">＋ 저장</button><button class="text" id="btnPresetEdit">편집</button></div>
+  </section>
+</main>
+
+<dialog id="dlgScan">
+  <form method="dialog" class="dlg">
+    <h2>속도 찾기</h2>
+    <p>고른 속도·형식으로 차례로 바꿔 가며 들어 보고, 칩 오류 표시와 이상한 바이트가 적은 설정을 위로 올립니다. 보드가 계속 무언가를 보내고 있을 때만 찾을 수 있습니다.</p>
+    <h3>속도</h3><div class="checks" id="scanBauds"></div>
+    <h3>형식</h3><div class="checks" id="scanFormats"></div>
+    <div class="field" style="margin-top:12px">설정마다 듣는 시간 (초)<input type="number" id="scanDwell" min="1" max="30" step="1"></div>
+    <div id="scanRun" hidden>
+      <p id="scanStatus"></p>
+      <div class="bar"><i id="scanBar"></i></div>
+    </div>
+    <table class="res" id="scanTable" hidden>
+      <thead><tr><th>설정</th><th>점수</th><th>받음</th><th>오류</th><th>예</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="note" id="scanNote" hidden>점수는 짐작입니다. 위쪽 설정으로 바꾼 뒤 글자나 반복 모양이 보이는지 기록에서 확인하세요.</p>
+  </form>
+  <div class="acts">
+    <button class="text" id="btnScanClose">닫기</button>
+    <button class="text" id="btnScanStart">시작</button>
+  </div>
+</dialog>
+
+<dialog id="dlgMemo">
+  <form method="dialog" class="dlg" id="formMemo">
+    <h2>메모 남기기</h2>
+    <div class="quick" id="memoQuick"></div>
+    <div class="field">직접 쓰기<input type="text" id="memoText" autocomplete="off" placeholder="예: 정품 단말기 ENT 누름"></div>
+  </form>
+  <div class="acts"><button class="text" id="btnMemoCancel">취소</button><button class="text" id="btnMemoOk">남기기</button></div>
+</dialog>
+
+<dialog id="dlgSettings">
+  <form method="dialog" class="dlg" id="formSettings">
+    <h2>설정</h2>
+    <div class="field">직접 넣는 통신속도 (bps, 위 목록에 없을 때)<input type="number" id="setBaud" min="50" max="3000000" step="1" placeholder="예: 4800"></div>
+    <div class="field">덩어리 나누기: 이만큼(ms) 넘게 조용하면 새 줄
+      <input type="number" id="setGap" min="1" max="2000" step="1">
+      <span class="note">9600bps에서 한 바이트는 약 1.1ms. 보드가 화면을 조각조각 보내면 늘리고, 여러 덩어리가 한 줄로 붙으면 줄이세요.</span>
+    </div>
+    <div class="field">칩 지연 타이머 (ms)
+      <select id="setLatency"><option value="1">1 (가장 정확, 배터리 더 씀)</option><option value="4">4 (권장)</option><option value="16">16 (칩 기본값)</option></select>
+    </div>
+    <div class="field">한 줄 바이트 수<select id="setPerRow"><option>8</option><option>16</option><option>32</option></select></div>
+    <label class="line"><span>DTR 켜기</span><input type="checkbox" id="setDtr"></label>
+    <label class="line"><span>RTS 켜기</span><input type="checkbox" id="setRts"></label>
+    <p class="note">보드나 변환기가 DTR·RTS 신호를 기다리면 켜 보세요. 기본은 둘 다 끔(WBVF와 같음).</p>
+    <h3>통로 이름 (케이블 두 개로 양쪽을 들을 때)</h3>
+    <div class="field">A<input type="text" id="setNameA" placeholder="예: 보드 → 단말기" autocomplete="off"></div>
+    <div class="field">B<input type="text" id="setNameB" placeholder="예: 단말기 → 보드" autocomplete="off"></div>
+    <p class="note">처음 접속한 케이블이 A, 다음이 B입니다. FT2232 같은 2포트 케이블은 포트 순서대로 A, B.
+'케이블 추가'로 두 번째 케이블을 고를 수 있습니다.</p>
+    <button type="button" class="ghost" id="btnAddCable">케이블 추가</button>
+    <hr style="border:0;border-top:1px solid var(--border);margin:16px 0 8px">
+    <p class="note" id="aboutText"></p>
+  </form>
+  <div class="acts"><button class="text" id="btnSettingsClose">닫기</button></div>
+</dialog>
+
+<dialog id="dlgSave">
+  <form method="dialog" class="dlg">
+    <h2>기록 저장</h2>
+    <p id="saveSummary"></p>
+    <div class="field">현장 이름 (안 써도 됨)<input type="text" id="saveSite" placeholder="예: OO빌딩 1호기" autocomplete="off"></div>
+    <div class="field">기종·메모 (안 써도 됨)<input type="text" id="saveBoard" placeholder="예: ACD4, GECB, SVT 포트" autocomplete="off"></div>
+    <label class="line"><span>저장한 뒤 기록 비우기</span><input type="checkbox" id="saveClear"></label>
+    <p class="note">'파일로 받기'는 폰의 다운로드 폴더에, '보내기'는 카톡 등으로 바로 보냅니다.</p>
+  </form>
+  <div class="acts">
+    <button class="text" id="btnSaveCancel">취소</button>
+    <button class="text" id="btnCopy">복사</button>
+    <button class="text" id="btnShare" hidden>보내기</button>
+    <button class="text" id="btnDownload">파일로 받기</button>
+  </div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

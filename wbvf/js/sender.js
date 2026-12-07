@@ -4,7 +4,8 @@
 //  HOLD : 0.12초마다 키 값 재전송, 손가락을 떼면 바로 00 31 → GAP
 //  GAP  : 0.12초 쉬고 IDLE (제어반이 '뗌'을 확실히 보게)
 
-export const KEY = { ESC: 0x01, UP: 0x02, DOWN: 0x04, ENT: 0x08 };
+// 키 값은 비트라 두 키를 함께 누르면 더한 값 (ESC+ENT = 09, ▲+ENT = 0A)
+export const KEY = { ESC: 0x01, UP: 0x02, DOWN: 0x04, ENT: 0x08, ESC_ENT: 0x09, UP_ENT: 0x0A };
 export const POLL_BYTES = Uint8Array.from([0x00, 0x31]);
 export const GAP_MS = 120;
 export const LONG_PRESS_MS = 600;

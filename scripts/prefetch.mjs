@@ -68,7 +68,8 @@ function hhmm(v) {
   const m = s.match(/(\d{1,2}):(\d{2})/); let h, mi;
   if (m) { h = +m[1]; mi = +m[2]; }
   else {
-    const d = s.replace(/\D/g, "");
+    let d = s.replace(/\D/g, "");
+    if (d.length === 3 || d.length === 5) d = "0" + d;      // 포털은 HHmm을 숫자로 줘서 09:30이 930으로 온다
     if (d.length >= 12) { h = +d.slice(8, 10); mi = +d.slice(10, 12); }
     else if (d.length === 4 || d.length === 6) { h = +d.slice(0, 2); mi = +d.slice(2, 4); }
     else return "";
@@ -76,6 +77,7 @@ function hhmm(v) {
   return h < 24 && mi < 60 ? `${String(h).padStart(2, "0")}:${String(mi).padStart(2, "0")}` : "";
 }
 const ymd = v => { const d = String(v ?? "").replace(/\D/g, ""); return d.length >= 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : ""; };
+const txt = v => { const t = String(v ?? "").trim(); return /^-*$/.test(t) ? "" : t; };   // 포털 빈 값 "--" 는 빈칸
 
 // 승강기 정보 (하루 한 번이면 충분: 새벽 4시 실행 때만. 매달 1일 0시 실행은 새 달 점검 기록만)
 // GitHub 예약 실행은 몇 시간씩 늦거나 빠질 때가 있어, 새벽 실행을 놓쳐 하루(22시간) 넘게 묵었으면 낮 실행에서 받는다.
@@ -113,33 +115,46 @@ if (doSites) {
     sites[no] = { id: no, elevNo: no, mngr, ...(risk !== undefined ? { risk } : {}), name: `${it.buldNm}${it.elvtrAsignNo ? " " + it.elvtrAsignNo + "호기" : ""}`,
       addr: [it.address1, it.address2].filter(Boolean).join(" "), kind: it.elvtrKindNm || "", team: "",
       expire: ymd(it.applcEnDt), company: it.mntCpnyNm || "", installed: ymd(it.frstInstallationDe || it.installationDe),
-      lastInsp: ymd(it.lastInspctDe), lastKind: it.lastInspctKind || "", lastResult: it.lastResultNm || "" };
+      lastInsp: ymd(it.lastInspctDe), lastKind: it.lastInspctKind || "", lastResult: it.lastResultNm || "",
+      place: txt(it.installationPlace), sect: txt(it.shuttleSection), use: txt(it.buldPrpos) };   // 설치 장소(아파트 '301-1')·운행 구간(무빙워크 '1-2(UP)')·건물 용도: 앱 placeLabel이 '301동 1호기'·'1-2 상행'으로
   });
   await db.doc("cache/sites").set({ at: admin.firestore.FieldValue.serverTimestamp(), sites });
   console.log("sites", Object.keys(sites).length, "/", NOS.length);
 }
 
-// 자체점검: 이번 달 (월초 3일은 지난 달도)
+// 자체점검: 이번 달 (월초 3일은 지난 달도, 정보센터 입력일(rg)이 빠진 완료 기록이 있으면 지난 달도 한 번)
+// 정보센터에서 점검일을 고치거나 기록을 지울 수 있어, 하루 한 번(승강기 정보 받는 새벽 실행) 완료 기록도 다시 확인한다.
+// 이때 12일까지는 지난 달도 (지난 달 말 점검의 정보센터 입력 기한이 이번 달 10일까지라 그사이 고치는 일이 많다). 앱의 DONE_TTL·recentMonth와 맞춤
+// 기록마다 물어본 시각 t(ms)를 남겨, 앱이 '현장 정보 전체'에서 더 나중에 받은 기록을 예전 공용 기록으로 덮지 않게 한다
+// rg = 전산등록일자(정보센터에 입력된 날, YYYYMMDD, 시각은 포털이 안 줌). 점검일부터 10일 안에 입력해야 해서 앱이 보여 준다
+const rgDay = v => { const d = String(v ?? "").replace(/\D/g, ""); return d.length >= 8 ? d.slice(0, 8) : ""; };
 const now = new Date(Date.now() + 9 * 3600e3);
+const prevYM = now.getUTCMonth() === 0 ? [now.getUTCFullYear() - 1, 11] : [now.getUTCFullYear(), now.getUTCMonth() - 1];
+const ymOf = ([y, m]) => `${y}${String(m + 1).padStart(2, "0")}`;
 const months = [[now.getUTCFullYear(), now.getUTCMonth()]];
-if (now.getUTCDate() <= 3) months.push(now.getUTCMonth() === 0 ? [now.getUTCFullYear() - 1, 11] : [now.getUTCFullYear(), now.getUTCMonth() - 1]);
+const prevNoRg = Object.values((await db.doc("cache/" + ymOf(prevYM)).get()).data()?.checks || {}).some(c => c.done && c.rg === undefined);
+const recheck = doSites;
+if (now.getUTCDate() <= 3 || prevNoRg || (recheck && now.getUTCDate() <= 12)) months.push(prevYM);
 for (const [y, m] of months) {
   const ym = `${y}${String(m + 1).padStart(2, "0")}`;
   const ref = db.doc("cache/" + ym), old = (await ref.get()).data()?.checks || {};
   const checks = { ...old };
-  const todo = NOS.filter(no => !old[no]?.done || old[no].st === undefined);   // 완료된 건 다시 안 부름 (점검 시간을 받기 전 기록만 한 번 더)
+  // 완료된 건 새벽 실행에서만 다시 확인 (점검 시간·정보센터 입력일을 받기 전 기록은 바로 한 번 더)
+  const todo = NOS.filter(no => recheck || !old[no]?.done || old[no].st === undefined || old[no].rg === undefined);
+  let changed = 0;
   let ok = 0;
   await mapLimit(todo, CONC, async no => {
     const rows = await call("ElevatorSelfCheckService/getSelfCheckList", { pageNo: 1, numOfRows: 1, yyyymm: ym, elevator_no: no });
     if (!rows) return;
-    const r = rows.find(x => x.selchkBeginDate);
+    const r = rows.find(x => x.selchkBeginDate), o = old[no];
     checks[no] = { done: !!r, date: r ? String(r.selchkBeginDate) : null, inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null,
-                   st: hhmm(r?.selChkStDt), en: hhmm(r?.selChkEnDt) };
+                   st: hhmm(r?.selChkStDt), en: hhmm(r?.selChkEnDt), rg: rgDay(r?.registDt), t: Date.now() };
+    if (o?.done && (!r || o.date !== checks[no].date)) changed++;   // 정보센터에서 점검일을 고치거나 지운 것 (건수만 로그)
     ok++;
   });
   for (const no of Object.keys(checks)) if (!NOS.includes(no)) delete checks[no];
   await ref.set({ at: admin.firestore.FieldValue.serverTimestamp(), checks });
-  console.log(ym, "checked", ok, "/", todo.length, "done", Object.values(checks).filter(c => c.done).length, "/", NOS.length);
+  console.log(ym, "checked", ok, "/", todo.length, "done", Object.values(checks).filter(c => c.done).length, "/", NOS.length, recheck ? `recheck changed ${changed}` : "");
 }
 
 // 검사 접수(검사 예정일): 새로 잡힌 검사가 있으면 팀원 기기로 푸시 알림

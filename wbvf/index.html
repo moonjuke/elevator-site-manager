@@ -9,10 +9,11 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
-/* 앱(0.5.2)과 같은 모양: 어두운 바탕, 단말기 LCD 초록, 엄지로 누르는 큰 키 4개 */
+/* 어두운 바탕, 단말기 LCD 초록, 엄지로 누르는 큰 키 4개 + 조합 키 2개. 위에서부터 LCD → 에러 설명 → 키 */
 :root {
   --bg: #101214; --border: #2C3136; --lcd: #0B1A10; --lcd-on: #8CFFA6; --lcd-off: #4A5A4E;
   --key: #1E2328; --key-down: #2F6B45; --good: #3DDC84; --warn: #FFB74D; --bad: #EF5350; --idle: #8A9199;
+  --err: #FF9E5E; --err-bg: #1D1712; --err-line: #4A3524;
   color-scheme: dark;
 }
 * { box-sizing: border-box; min-width: 0; }
@@ -42,24 +43,53 @@ header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px
 #left { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 #area { min-height: 0; display: none; }
 #lcdWrap { flex: none; }
-#keys { flex: none; display: grid; gap: 12px; grid-template-areas: "esc up" "ent down"; grid-template-columns: 1fr 1fr; }
-#app[data-keys="row"] #keys { gap: 10px; grid-template-areas: "esc up down ent"; grid-template-columns: repeat(4, 1fr); }
+#keys { flex: none; display: grid; gap: 12px; grid-template-areas: "esc up" "ent down"; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+#app[data-keys="row"] #keys { gap: 10px; grid-template-areas: "esc up down ent"; grid-template-columns: repeat(4, 1fr); grid-template-rows: 1fr; }
+/* 조합 키 줄 (ESC+ENT, ▲+ENT): 키 칸 높이를 그만큼 늘림(--ck) */
+#app[data-combo="on"] { --ck: 1.2; }
+#app[data-combo="on"][data-keys="row"] { --ck: 1.45; }
+/* 일반 폰은 키가 이미 커서 조금만 늘리고 그 자리를 에러 설명에 */
+#app[data-combo="on"][data-layout="tall"] { --ck: 1.05; }
+#app[data-combo="on"][data-layout="tall"][data-keys="row"] { --ck: 1.3; }
+#app[data-combo="on"] #keys { grid-template-areas: "esc up" "ent down" "ce ue"; grid-template-rows: 1fr 1fr .5fr; }
+#app[data-combo="on"][data-keys="row"] #keys { grid-template-areas: "esc up down ent" "ce ce ue ue"; grid-template-rows: 1fr .5fr; }
+#app[data-combo="off"] .combo { display: none; }
 
 #app[data-layout="tall"] #left { flex: 1; }
 #app[data-layout="tall"] #area { display: flex; flex: 1; }
-#app[data-layout="tall"] #keys { height: min(calc(clamp(200px, 34dvh, 300px) * var(--key-scale, 1)), 58dvh); }
-#app[data-layout="tall"][data-keys="row"] #keys { height: min(calc(clamp(96px, 17dvh, 150px) * var(--key-scale, 1)), 40dvh); }
+#app[data-layout="tall"] #keys { height: min(calc(clamp(200px, 34dvh, 300px) * var(--key-scale, 1) * var(--ck, 1)), 58dvh); }
+#app[data-layout="tall"][data-keys="row"] #keys { height: min(calc(clamp(96px, 17dvh, 150px) * var(--key-scale, 1) * var(--ck, 1)), 40dvh); }
 
-/* 폴드 펼친 세로 화면: 키 높이를 정해 두고, 남는 공간은 LCD 위(안내·로그)로 */
+/* 폴드 펼친 세로 화면: 키 높이를 정해 두고, 남는 공간은 LCD 아래(에러 설명·안내·로그)로 */
 #app[data-layout="square"] #left { flex: 1; }
 #app[data-layout="square"] #area { display: flex; flex: 1; }
-#app[data-layout="square"] #keys { height: min(calc(clamp(180px, 26dvh, 280px) * var(--key-scale, 1)), 55dvh); }
-#app[data-layout="square"][data-keys="row"] #keys { height: min(calc(clamp(96px, 13dvh, 140px) * var(--key-scale, 1)), 35dvh); }
+#app[data-layout="square"] #keys { height: min(calc(clamp(180px, 26dvh, 280px) * var(--key-scale, 1) * var(--ck, 1)), 55dvh); }
+#app[data-layout="square"][data-keys="row"] #keys { height: min(calc(clamp(96px, 13dvh, 140px) * var(--key-scale, 1) * var(--ck, 1)), 35dvh); }
 
 #app[data-layout="wide"] #body { flex-direction: row; }
 #app[data-layout="wide"] #left { flex: 1.6; }
-#app[data-layout="wide"][data-log="on"] #area { display: flex; flex: 1; order: 2; }
+#app[data-layout="wide"][data-log="on"] #area { display: flex; flex: 1; }
 #app[data-layout="wide"] #keys { flex: 1; }
+/* 에러 설명이 떠 있으면 안내 글은 숨김 (통신 로그는 그대로) */
+#app[data-err="on"][data-log="off"] #area { display: none; }
+#app[data-err="on"][data-log="on"] #errBox { max-height: 45%; }
+
+/* 에러 설명: LCD에 ER_이름 [번호]가 뜨면 바로 아래에 조건·동작·점검 */
+#errBox { flex: 0 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain; }
+.err { background: var(--err-bg); border: 1px solid var(--err-line); border-radius: 12px; padding: 10px 12px 12px; }
+.err-head { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.err-name { color: var(--err); font: 700 18px/1.2 ui-monospace, "Droid Sans Mono", monospace; overflow-wrap: anywhere; }
+.err-num { color: #c9a58a; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.err-head .text { margin-left: auto; height: 32px; color: #ffc9a3; }
+.err dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; margin: 6px 0 0; }
+.err dt { color: var(--err); font-weight: 700; white-space: nowrap; display: flex; align-items: flex-start; gap: 7px; }
+.err dt::before { content: ""; width: 4px; height: 1.1em; margin-top: .2em; border-radius: 2px; background: #6FD38C; flex: none; }
+.err dd { margin: 0; white-space: pre-line; color: #eef1f3; font-size: 15px; overflow-wrap: anywhere; }
+.err .empty { margin: 4px 0 0; color: #b9a99c; font-size: 14px; }
+.err-tag { font-size: 12px; color: #ffc9a3; border: 1px solid var(--err-line); border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
+.err-own { margin: 8px 0 0; font-size: 12px; color: #b9a99c; }
+.err .empty + .ghost { margin-top: 10px; border-color: var(--err-line); color: #ffc9a3; }
+@media (max-width: 380px) { .err dd { font-size: 14px; } .err dl { gap: 6px 8px; } }
 
 /* 안내 (일반 폰 배치의 빈 공간) */
 .hint { margin: auto; text-align: center; color: var(--idle); font-size: 13px; line-height: 20px; }
@@ -97,6 +127,8 @@ header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px
 .key.fail { border-color: var(--bad); background: #4a1f1f; box-shadow: 0 0 0 3px var(--bad); }
 .key.off { color: var(--idle); cursor: default; }
 .k-esc { grid-area: esc; } .k-up { grid-area: up; } .k-down { grid-area: down; } .k-ent { grid-area: ent; }
+.k-ce { grid-area: ce; } .k-ue { grid-area: ue; }
+.key.combo { font-size: 20px; min-height: 44px; border-radius: 14px; letter-spacing: .02em; }
 
 /* 창 */
 dialog { background: #1a1d20; color: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 0; width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); }
@@ -108,8 +140,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .dlg label.row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .dlg label.row span { flex: 1; }
 .dlg .field { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; font-size: 13px; color: #c9ced3; }
-.dlg input[type="text"], .dlg select { font: inherit; font-size: 16px; color: #fff; background: #101214; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.dlg input[type="text"], .dlg select, .dlg textarea { font: inherit; font-size: 16px; color: #fff; background: #101214; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
 .dlg input[type="range"] { width: 100%; accent-color: var(--good); }
+.dlg textarea { resize: vertical; min-height: 64px; line-height: 1.45; }
+#errShareText { width: 100%; min-height: 220px; font-size: 14px; }
 .dlg input[type="checkbox"], .dlg input[type="radio"] { width: 22px; height: 22px; accent-color: var(--good); }
 .dlg h3 { margin: 16px 0 4px; font-size: 14px; font-weight: 600; }
 .dlg hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
@@ -122,7 +156,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 </style>
 </head>
 <body>
-<main id="app" data-layout="tall" data-keys="grid" data-log="off">
+<main id="app" data-layout="tall" data-keys="grid" data-log="off" data-combo="on" data-err="off">
   <header>
     <span class="dot" id="dot"></span>
     <div class="st"><b id="stTitle">연결 안 됨</b><small id="stDetail"></small></div>
@@ -132,10 +166,12 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
   </header>
   <div id="body">
     <div id="left">
+      <div id="lcdWrap" role="img" aria-label="LCD 화면"><div id="clock" aria-hidden="true"><span id="clockDate"></span><span id="clockTime"></span></div><div id="lcd"></div></div>
+      <section id="errBox" aria-live="polite" hidden></section>
       <div id="area">
         <div class="hint" id="hint">
           <b>WBVF 키패드</b>
-          <span id="hintText">케이블을 꽂으면 자동으로 접속합니다<br>처음 한 번은 '접속'을 눌러 케이블을 고르세요<br>키가 케이블로 나가면 키 둘레가 초록으로 번쩍입니다<br>LCD를 길게 눌렀다 떼면 화면이 복사됩니다<br>'저장'을 누르면 본 화면들이 텍스트 파일로 저장됩니다</span>
+          <span id="hintText">케이블을 꽂으면 자동으로 접속합니다<br>처음 한 번은 '접속'을 눌러 케이블을 고르세요<br>키가 케이블로 나가면 키 둘레가 초록으로 번쩍입니다<br>LCD를 길게 눌렀다 떼면 화면이 복사됩니다<br>'저장'을 누르면 본 화면들이 텍스트 파일로 저장됩니다<br>에러가 뜨면 LCD 바로 아래에 설명이 나옵니다</span>
           <br><button class="ghost" id="btnDemo">체험: 현장 기록 재생</button>
         </div>
         <div class="log" id="logBox" hidden>
@@ -143,13 +179,14 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
           <pre id="logText"></pre>
         </div>
       </div>
-      <div id="lcdWrap" role="img" aria-label="LCD 화면"><div id="clock" aria-hidden="true"><span id="clockDate"></span><span id="clockTime"></span></div><div id="lcd"></div></div>
     </div>
     <div id="keys">
       <button class="key k-esc off" data-code="1" aria-disabled="true">ESC</button>
       <button class="key k-up off" data-code="2" aria-disabled="true" aria-label="위">▲</button>
       <button class="key k-ent off" data-code="8" aria-disabled="true">ENT</button>
       <button class="key k-down off" data-code="4" aria-disabled="true" aria-label="아래">▼</button>
+      <button class="key combo k-ce off" data-code="9" aria-disabled="true" aria-label="ESC와 ENT 함께">ESC + ENT</button>
+      <button class="key combo k-ue off" data-code="10" aria-disabled="true" aria-label="위와 ENT 함께">▲ + ENT</button>
     </div>
   </div>
 </main>
@@ -168,6 +205,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
       <span class="note">키가 가끔 안 먹으면 늘리고, 한 번에 두 칸 가면 줄이세요.</span>
     </div>
     <label class="row"><span>키 한 줄 배치 (ESC ▲ ▼ ENT)</span><input type="checkbox" id="setOneRow"></label>
+    <label class="row"><span>조합 키 (ESC + ENT, ▲ + ENT)</span><input type="checkbox" id="setCombo"></label>
     <h3>화면 배치</h3>
     <label class="row"><span>자동 (화면 모양에 맞춤)</span><input type="radio" name="layout" value="auto"></label>
     <label class="row"><span>폴드 펼친 화면용</span><input type="radio" name="layout" value="square"></label>
@@ -177,6 +215,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
     <div class="field"><span id="keyScaleLabel">키 높이</span><input type="range" id="setKeyScale" min="60" max="160" step="10">
       <span class="note">세로 화면에서 키 높이를 바꿉니다. 가로 화면은 자동입니다.</span>
     </div>
+    <h3>에러 설명</h3>
+    <p class="note">LCD에 에러(ER_이름 [번호])가 뜨면 LCD 아래에 조건·동작·점검이 나옵니다. 설명은 팀 에러표(관리자가 점검 달력 설정에서 올림)에서 찾고, 점검 달력 앱에 팀원으로 로그인하면 이 폰에 받아 두어 기계실에서도 나옵니다. 에러표에 없는 에러는 '설명 적기'로 이 폰에 적어 둡니다.</p>
+    <p class="note" id="errTableState"></p>
+    <button type="button" class="ghost" id="btnErrShare">에러 설명 나누기 (복사·붙여넣기)</button>
     <hr>
     <button type="button" class="ghost" id="btnClearLcd">LCD 화면 지우기</button>
     <button type="button" class="ghost" id="btnDemo2">체험: 현장 기록 재생</button>
@@ -198,6 +240,37 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
     <button class="text" id="btnSaveCancel">취소</button>
     <button class="text" id="btnShare" hidden>보내기</button>
     <button class="text" id="btnDownload">파일로 받기</button>
+  </div>
+</dialog>
+
+<dialog id="dlgErr">
+  <form method="dialog" class="dlg" id="formErr">
+    <h2 id="errTitle">에러 설명</h2>
+    <div class="field">조건 (언제 뜨나)<textarea id="errCond" rows="2"></textarea></div>
+    <div class="field">동작 (그때 승강기는)<textarea id="errAct" rows="2"></textarea></div>
+    <div class="field">점검 (어디를 보나)<textarea id="errCheck" rows="3"></textarea></div>
+    <p class="note" id="errNote"></p>
+  </form>
+  <div class="acts">
+    <button class="text" id="btnErrReset" hidden>에러표대로</button>
+    <button class="text" id="btnErrDelete" hidden>지우기</button>
+    <button class="text" id="btnErrCancel">취소</button>
+    <button class="text" id="btnErrSave">저장</button>
+  </div>
+</dialog>
+
+<dialog id="dlgErrShare">
+  <form method="dialog" class="dlg" id="formErrShare">
+    <h2>에러 설명 나누기</h2>
+    <p class="note">이 폰에서 적거나 고친 설명입니다(팀 에러표는 빼고). 복사하거나 '보내기'로 카톡 등에 보내면 다른 폰에서 그대로 붙여 넣을 수 있습니다.
+받은 글은 칸을 지우고 붙여 넣은 뒤 '가져오기'를 누르세요. 같은 에러는 받은 설명으로 바뀝니다.</p>
+    <textarea id="errShareText" spellcheck="false"></textarea>
+  </form>
+  <div class="acts">
+    <button class="text" id="btnErrShareClose">닫기</button>
+    <button class="text" id="btnErrShareSend" hidden>보내기</button>
+    <button class="text" id="btnErrShareCopy">복사</button>
+    <button class="text" id="btnErrImport">가져오기</button>
   </div>
 </dialog>
 

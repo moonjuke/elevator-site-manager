@@ -110,7 +110,12 @@
     const call = p => { if (cur?.no === no) cur.calls++; return callApi(loadCfg(), path, p); };
     const run = k === "spec" ? specRows(no, call, params) : call(params);
     return fly[id] = run
-      .then(rows=>{ box[slot] = {at: Date.now(), rows: k === "chk" ? slimChk(rows) : rows}; })
+      .then(rows=>{
+        box[slot] = {at: Date.now(), rows: k === "chk" ? slimChk(rows) : rows};
+        // 정보센터에서 점검일을 고치거나 지웠으면 현장 카드에도 바로 (index.html syncCheck)
+        if (k === "chk" && window.syncCheck) syncCheck(no, m, box[slot].rows.filter(g=>parseYmd(g.d))
+          .map(g=>({date: +parseYmd(g.d), inspector: g.u, result: g.rn || null, st: g.st, en: g.en, rg: rgDay(g.rg)})));
+      })
       .catch(e=>{
         const nr = String(e?.message || "").startsWith("NOT_REGISTERED"); if (nr) setNoreg(path);
         box[slot] = {...(x && x.rows ? {at: x.at, rows: x.rows} : {at: Date.now()}), err: errText(e), noreg: nr};
@@ -223,6 +228,13 @@
   const day = v => ymdStr(v) || val(v);
   const dtm = v => { const d = val(v).replace(/\D/g, ""); return d.length >= 12 && d.slice(8, 12) !== "0000" ? `${day(v)} ${d.slice(8,10)}:${d.slice(10,12)}` : day(v); };
   const wd = v => { const d = parseYmd(v); return d ? `${day(v)}(${WD[d.getDay()]})` : day(v); };
+  /* 정보센터 입력일(전산 등록일자, 날짜만 옴): 점검일부터 며칠 만에 들어갔나, 10일 넘으면 빨갛게 (기준은 index.html INPUT_DAYS) */
+  const inputCell = g => {
+    if (!has(g.rg)) return "";
+    const a = parseYmd(g.d), b = parseYmd(g.rg); if (!a || !b) return esc(dtm(g.rg));
+    const lag = dayGap(a, b);
+    return `${wd(g.rg)} <small>${lagTxt(lag)}</small>${lag > INPUT_DAYS ? ` <span class="dt-tag r">${INPUT_DAYS}일 초과</span>` : ""}`;
+  };
   const tel = v => has(v) ? `<a href="tel:${esc(val(v).replace(/[^0-9+]/g, ""))}">${esc(val(v))}</a>` : "";
   const withTel = (n, t)=> [has(n) ? esc(val(n)) : "", tel(t)].filter(Boolean).join(" · ");
   const yn = (v, y, n)=> /^(y|yes|예|유|있음|1|true)$/i.test(val(v)) ? y : /^(n|no|아니오|무|없음|0|false)$/i.test(val(v)) ? n : esc(val(v));
@@ -258,7 +270,11 @@
   function head(){
     const {site: s, no} = cur, d = entry(no), v = d.p.view?.rows?.[0] || {}, me = teamSiteOf(no);
     const name = s?.name && !/^승강기 \d+$/.test(s.name) ? s.name : has(v.buldNm) ? `${v.buldNm}${has(v.elvtrAsignNo) ? ` ${v.elvtrAsignNo}호기` : ""}` : `승강기 ${no}`;
-    q("dtTitle").textContent = name;
+    // 설치 장소: 아파트 '301동 1호기', 무빙워크·에스컬레이터 '1-2 상행' (방금 받은 승강기 정보가 있으면 그걸로)
+    const loc = typeof placeLabel === "function" ? placeLabel({name, kind: s?.kind || val(v.elvtrKindNm), place: has(v.installationPlace) ? val(v.installationPlace) : s?.place,
+      sect: has(v.shuttleSection) ? val(v.shuttleSection) : s?.sect, use: has(v.buldPrpos) ? val(v.buldPrpos) : s?.use}) : "";
+    q("dtTitle").innerHTML = esc(name) + (loc ? ` <span class="loc">${esc(loc)}</span>` : "");
+    q("dtTitle").dataset.copy = name + (loc ? ` (${loc})` : "");
     const team = teamNameOf(no);
     q("dtSub").textContent = [no, s?.kind || val(v.elvtrKindNm), team, me ? "" : "우리 현장 아님"].filter(Boolean).join(" · ");
   }
@@ -269,7 +285,8 @@
       : c.done ? `<span class="badge d">${mon} 점검완료${c.date ? " " + fmtDate(c.date) : ""}${timeRange(c) ? " " + timeRange(c) : ""}</span>`
       : `<span class="badge t">${mon} 미점검</span>`;
     let rest = ""; try { rest = expireBadge(me) + riskBadge(me) + ageBadge(me); } catch(_){}
-    return chk || rest ? `<div class="dt-badges">${chk}${rest}</div>` : "";
+    const inp = c ? inputTag(c) : "";                      // 정보센터 입력일 · 점검 후 며칠 (직접 완료면 입력 기한)
+    return chk || rest ? `<div class="dt-badges">${chk}${inp}${rest}</div>` : "";
   }
   function actions(){
     const me = teamSiteOf(cur.no), s = me || pseudo();
@@ -292,7 +309,9 @@
     const list = x.rows.filter(r=>has(r.elevatorNo)).slice().sort((a, b)=>sortNum(a.elvtrAsignNo, b.elvtrAsignNo));
     return `<div class="dt-units"><span class="dt-units-h">같은 건물 ${list.length}대</span><div class="chips-row" role="group" aria-label="같은 건물 호기">${list.map(r=>{
       const n = String(r.elevatorNo), on = n === String(cur.no), ours = mine.has(n);
-      return `<button type="button" class="rchip${ours ? "" : " out"}" data-dt-unit="${esc(n)}" aria-pressed="${on}" title="${esc(n)}${has(r.elvtrKindNm) ? " · " + esc(r.elvtrKindNm) : ""}${ours ? "" : " · 우리 현장 아님"}">${has(r.elvtrAsignNo) ? esc(r.elvtrAsignNo) + "호기" : esc(n)}</button>`;
+      const loc = typeof placeLabel === "function" ? placeLabel(state.sites.find(s=>String(s.elevNo) === n)
+        || {place: val(r.installationPlace), sect: val(r.shuttleSection), kind: val(r.elvtrKindNm), use: val(r.buldPrpos), name: val(r.buldNm)}) : "";
+      return `<button type="button" class="rchip${ours ? "" : " out"}" data-dt-unit="${esc(n)}" aria-pressed="${on}" title="${esc(n)}${has(r.elvtrKindNm) ? " · " + esc(r.elvtrKindNm) : ""}${loc ? " · " + esc(loc) : ""}${ours ? "" : " · 우리 현장 아님"}">${has(r.elvtrAsignNo) ? esc(r.elvtrAsignNo) + "호기" : esc(n)}</button>`;
     }).join("")}</div></div>`;
   }
   /* 건물·위치 */
@@ -448,7 +467,7 @@
   }
   function failText(d8){
     const r = rowFor(d8) || {inspctDt: d8}, x = entry(cur.no).f[d8], due = dueOf(r), res = val(r.psexamYn) || val(x?.meta?.res);
-    const L = [`${q("dtTitle").textContent} (${cur.no})`,
+    const L = [`${q("dtTitle").dataset.copy || q("dtTitle").textContent} (${cur.no})`,
       [day(d8), has(r.inspctKind) ? `${kindOf(r.inspctKind)}검사` : "", res].filter(Boolean).join(" ") + (has(r.inspctInsttNm) ? ` · ${val(r.inspctInsttNm)}` : "")];
     if (due) L.push(`보완 기한 ${day(due.d)}`);
     if (x?.rows?.length){
@@ -535,7 +554,7 @@
     let body = "";
     if (!live()){
       const me = teamSiteOf(cur.no), c = me && state.checks.find(k=>String(k.siteId) === String(me.id));
-      body = c ? kv([["점검", c.done ? `${c.date ? wd(isoDay(c.date)) : ""} ${timeRange(c)}` : "미점검"], ["점검자", c.done ? esc(c.inspector || "") : ""], ["결과", c.done ? esc(c.result || "") : ""]]) : "";
+      body = c ? kv([["점검", c.done ? `${c.date ? wd(isoDay(c.date)) : ""} ${timeRange(c)}` : "미점검"], ["점검자", c.done ? esc(c.inspector || "") : ""], ["결과", c.done ? esc(c.result || "") : ""], ["정보센터 입력", inputTag(c)]]) : "";
     } else if (!x || (x.loading && !x.rows)) body = msg("불러오는 중…");
     else if (x.err && !x.rows) body = msg(esc(x.err), "err");
     else if (!x.rows.length) body = msg(m === nowYm() ? `${mo} 자체점검 기록이 아직 없습니다.` : `${mo} 자체점검 기록이 없습니다.`);
@@ -550,7 +569,7 @@
           ["점검자", esc([g.u, g.su ? `보조 ${g.su}` : ""].filter(Boolean).join(" · "))],
           ["점검 업체", esc(g.co)],
           ["관리주체 확인", dtm(g.cf)],
-          ["전산 등록", dtm(g.rg)],
+          ["정보센터 입력", inputCell(g)],
         ])}
         ${g.items.length ? `<div class="dt-cnt">항목 ${g.items.length}개 ${cnt}</div>
         ${shown.length ? `<div class="dt-items">${shown.map(([t, i, di, r])=>`<div class="it ${resCls(val(r).toUpperCase())}"><span class="no num">${esc(t)}</span><span class="nm">${esc(i)}${di ? `<small>${esc(di)}</small>` : ""}</span><b>${esc(r)}${CODE[val(r).toUpperCase()] ? ` <small>${CODE[val(r).toUpperCase()]}</small>` : ""}</b></div>`).join("")}</div>` : msg("주의·수리 항목이 없습니다. 모두 양호(또는 해당없음)입니다.")}

@@ -310,7 +310,7 @@
   async function monthCheck(cfg, no){
     const rows = await callApi(cfg, "ElevatorSelfCheckService/getSelfCheckList", {pageNo: 1, numOfRows: 1, yyyymm: ym(TODAY.getFullYear(), TODAY.getMonth()), elevator_no: no});
     const r = rows.find(x=>x.selchkBeginDate);
-    return r ? {date: parseDate(r.selchkBeginDate), inspector: r.selchkUsnm || "", result: r.selchkResultNm || ""} : null;
+    return r ? {date: parseDate(r.selchkBeginDate), inspector: r.selchkUsnm || "", result: r.selchkResultNm || "", rg: rgDay(r.registDt)} : null;
   }
   async function buildingUnits(cfg, no){
     const rows = await callApi(cfg, "BuldElevatorService/getBuldElvtrList", {elevator_no: no, pageNo: 1, numOfRows: 100});
@@ -337,11 +337,12 @@
       s.company && `<span>유지관리 ${esc(s.company)}</span>`,
       chk?.inspector && `<span>점검자 ${esc(chk.inspector)}</span>`,
       chk?.result && `<span>결과 ${esc(chk.result)}</span>`,
+      chk && inputTag({done: true, ...chk}),
       s.expire && `<span>검사 유효 ~${esc(s.expire)}</span>`,
       s.lastInsp && `<span>최근 검사 ${esc(s.lastInsp)} ${esc(s.lastKind)} ${esc(s.lastResult)}</span>`,
       expireBadge(s), riskBadge(s), ageBadge(s), mngrInfo(s),
     ].filter(Boolean).join("");
-    const card = `<article class="site"><div class="name">${esc(s.name)}</div>${badge}<div class="meta">${meta}</div>
+    const card = `<article class="site"><div class="name">${esc(s.name)}${placeTag(s)}</div>${badge}<div class="meta">${meta}</div>
       ${s.addr ? `<button class="addr" data-qr="nav" aria-label="${esc(s.addr)} 지도에서 보기">${esc(s.addr)} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}</article>`;
     let reg;
     if (team) reg = `<p class="note">${esc(team)} 현장으로 등록돼 있지만 아직 불러오지 않았습니다. 설정에서 '저장하고 불러오기'를 누르면 카드로 보입니다.</p>`;
@@ -419,13 +420,13 @@
       const v = q("qrPick").value, d = v && new Date(v + "T00:00:00");
       if (!d || d.getFullYear() !== state.y || d.getMonth() !== state.m){ q("qrPick").focus(); return; }
       act.disabled = true;
-      try { const entry = await Manual.set(ym(state.y, state.m), s.id, v); applyManual(c, entry); }
+      try { const entry = await Manual.set(ym(state.y, state.m), s.id, v); applyManual(c, entry); state.manual = {...state.manual, [String(s.id)]: entry}; }
       catch(err){ toast("저장하지 못했습니다: " + (err.message || err)); }
       render(); if (cur?.site === s) paintMine();
     } else if (k === "undo" && c){
       if (!confirmUndo(s, c)) return;
       act.disabled = true;
-      try { await Manual.remove(ym(state.y, state.m), s.id); undoManual(c); }
+      try { await Manual.remove(ym(state.y, state.m), s.id); undoManual(c); if (state.manual) delete state.manual[String(s.id)]; }
       catch(err){ toast("취소하지 못했습니다. 표시한 사람이나 관리자만 취소할 수 있습니다."); }
       render(); if (cur?.site === s) paintMine();
     }
