@@ -6,9 +6,13 @@ admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.F
 const db = admin.firestore();
 
 const YM = "202612", DAY = "2026-12-07";
-const KEYS = ["으뜸", "검단중앙", "검단프라자", "한성", "인현", "라온"];
-// 2단계(적용): 아래를 채우면 기록한다. 비어 있으면 찾아보기만 한다.
-const APPLY = { done: [], notes: {} };
+const KEYS = ["중앙"];                                   // 검단중앙빌딩: 이름 그대로는 없어서 검단구·서구의 '중앙'만 다시 찾아본다
+// 찾아보기(1차 실행) 결과 이름이 하나로 맞는 현장만 기록한다.
+// 으뜸빌딩 2079086, 검단프라자 2033379, 한성빌딩 2121664, 인현빌딩=정보센터 이름 '인현' 2280832 ('차인현건물'은 다른 건물로 봄), 라온하우스3차 A동 2060312·B동 2060313
+const APPLY = {
+  done: ["2079086", "2033379", "2121664", "2280832", "2060312", "2060313"],
+  notes: { "2280832": "12/7 조속기 텐션시브 조정", "2121664": "점검 통보는 문자로 (관리자분 한동안 쉬심, 12/7)" },
+};
 
 const cfg = (await db.doc("settings/app").get()).data() || {};
 const nos = [...new Set((cfg.nos || []).map(String))];
@@ -32,9 +36,9 @@ const norm = t => String(t).replace(/[\s·•.\-()]/g, "").toLowerCase();
 const gu = a => String(a || "").split(/\s+/).slice(0, 2).join(" ");
 const bKey = s => `${String(s.addr || "").trim()}|${buld(s)}`;
 
-if (!APPLY.done.length && !Object.keys(APPLY.notes).length) {
+{
   for (const k of KEYS) {
-    const hit = all.filter(s => norm(buld(s)).includes(norm(k)));
+    const hit = all.filter(s => norm(buld(s)).includes(norm(k)) && /검단구|서구/.test(gu(s.addr)));
     console.log(`\n[${k}] ${hit.length}대`);
     const by = new Map(); hit.forEach(s => { const b = bKey(s); by.set(b, [...(by.get(b) || []), s]); });
     for (const [, list] of by) {
@@ -46,7 +50,6 @@ if (!APPLY.done.length && !Object.keys(APPLY.notes).length) {
       }
     }
   }
-  process.exit(0);
 }
 
 if (!me) { console.log("관리자를 찾지 못해 멈춥니다"); process.exit(1); }
