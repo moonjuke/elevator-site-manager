@@ -980,6 +980,31 @@ function countApi(svc){                                   // 서비스(API)별�
         localStorage.setItem(API_COUNT_KEY, JSON.stringify({d, n: (c.d===d ? c.n : 0) + 1, by})); } catch(_){}
 }
 function apiCountToday(){ try { const c = JSON.parse(localStorage.getItem(API_COUNT_KEY)||"{}"); return c.d===new Date().toDateString() ? c.n : 0; } catch(_){ return 0; } }
+/* 포털 일일 한도: 기능(API 주소)마다 하루 10,000건, 한국 시각 0시에 다시 찬다. 팀 전체(앱 + GitHub 미리 조회)가 같은 인증키로 나눠 쓴다.
+   다 쓰면 429 + LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR 가 온다. 예전엔 이것을 '초당 제한'으로 보고 한 대에 일곱 번씩 다시 묻고,
+   다음 현장으로 넘어가 또 물어서 한 번 불러오기에 1,600건 넘게 헛되이 보냈다 (2026-12-07).
+   이제 한 번 받으면 그 기능은 오늘 이 기기에서 더 묻지 않는다. 팀 미리 조회가 남긴 남은 수(cache/quota)가 0이어도 같다 */
+const QUOTA_KEY = "elv-quota";
+const kstDay = ()=>new Date(Date.now() + 9*3600e3).toISOString().slice(0, 10);
+const apiOp = path=>String(path).split("?")[0];
+function quotaOut(path){ try { return JSON.parse(localStorage.getItem(QUOTA_KEY)||"{}")[apiOp(path)] === kstDay(); } catch(_){ return false; } }
+function markQuota(path){
+  try { const q = JSON.parse(localStorage.getItem(QUOTA_KEY)||"{}"), d = kstDay();
+        Object.keys(q).forEach(k=>{ if (q[k] !== d) delete q[k]; }); q[apiOp(path)] = d;
+        localStorage.setItem(QUOTA_KEY, JSON.stringify(q)); } catch(_){}
+}
+function quotaErr(path){
+  const e = new Error("오늘 쓸 수 있는 조회 횟수를 다 썼습니다(공공데이터포털 일일 한도, 팀 전체가 같이 씀). 밤 12시에 다시 됩니다. 그동안은 팀 자동 조회·이 기기에 저장된 기록으로 보여 줍니다.");
+  e.quota = true; e.op = apiOp(path); return e;
+}
+/* 팀 미리 조회가 마지막에 본 오늘 남은 수: {day:"20261207", ops:{getSelfCheckList:{rem, lim, at, gh, app}}} (cache/quota) */
+let teamQuota = null;
+function setTeamQuota(q){ teamQuota = q; }                // net.js '통신 상태'가 새로 읽었을 때
+function teamLeft(path){
+  const op = apiOp(path).split("/").pop(), q = teamQuota;
+  if (!q || q.day !== kstDay().replace(/-/g, "") || !q.ops?.[op]) return null;
+  return q.ops[op].rem;
+}
 /* 통신 상태(net.js)에 알린다. net.js 를 불러오기 전에 생긴 소식은 쌓아 두었다가 넘긴다 */
 function netTell(ev){ try { window.netObs ? window.netObs(ev) : (window.netQ ||= []).push(ev); } catch(_){} }
 async function callApi(cfg, path, params){
@@ -988,12 +1013,15 @@ async function callApi(cfg, path, params){
   if (cfg.key) q.set("serviceKey", cfg.key);              // 중계 서버를 쓰면 키는 서버에 보관
   let res, text, ms = 0;
   const svc = path.split("/")[0];
+  if (quotaOut(path) || teamLeft(path) === 0) throw quotaErr(path);   // 오늘 한도를 다 쓴 기능: 묻지 않는다
   for (let i=0; ; i++){                                   // 공공데이터포털은 가끔 연결을 끊음 → 재시도
     await apiSlot(); countApi(svc);
     const t0 = performance.now();
     try { res = await fetch(`${base}/B553664/${path}?${q}`); text = await res.text(); }
     catch(e){ netTell({k:"api", svc, fail:"net", last: i>=4}); if (i>=4) throw new Error("NETWORK"); await wait(800*(i+1)); continue; }
     ms = performance.now() - t0;
+    // 일일 한도(429 + ..._REQUESTS_EXCEEDS_ERROR): 다시 묻지 않는다. 초당 제한은 ..._PER_SECOND_EXCEEDS_ERROR 라 여기 안 걸림
+    if (/REQUESTS_EXCEEDS/.test(text)){ markQuota(path); netTell({k:"api", svc, ms, status: res.status, head: text.slice(0, 600)}); throw quotaErr(path); }
     // 초당 제한에 걸리면 모두 함께 잠시 멈췄다가 다시 (드물어야 정상)
     if (res.status===429 || /PER_SECOND_EXCEEDS/.test(text)){ apiLimited(i); netTell({k:"api", svc, ms, limited:true}); if (i < 6) continue; }
     else apiPassed();
@@ -1001,7 +1029,6 @@ async function callApi(cfg, path, params){
   }
   netTell({k:"api", svc, ms, status: res.status, head: text.slice(0, 600)});   // 응답 시간·오류 종류 (통신 상태 표시)
   if (/PER_SECOND_EXCEEDS/.test(text)) throw new Error("포털 호출이 너무 많아 잠시 막혔습니다. 조금 뒤 다시 시도해 주세요.");
-  if (/REQUESTS_EXCEEDS/.test(text)) throw new Error("오늘 쓸 수 있는 조회 횟수를 다 썼습니다(공공데이터포털 일일 한도). 내일 다시 불러오거나 포털에서 운영계정을 신청해 주세요.");
   if (text.trim().startsWith("<")){                       // 오류는 XML로 옴
     const doc = new DOMParser().parseFromString(text,"text/xml");
     const err = doc.querySelector("returnAuthMsg,errMsg,resultMsg")?.textContent || "알 수 없는 응답";
@@ -1045,7 +1072,9 @@ function chkFresh(c, y, m){
   if (!c) return false;
   const nowKey = TODAY.getFullYear()*12+TODAY.getMonth(), key = y*12+m;
   if (c.done){
-    if (c.st === undefined || c.rg === undefined) return false;   // 점검 시간·정보센터 입력일을 받기 전에 저장한 것은 한 번 더
+    // 점검 시간·정보센터 입력일을 받기 전에 저장한 것은 한 번 더. 단 이번 달(12일까지 지난달)만:
+    // 예전 달을 열 때마다 627대를 다시 물으면 기기 몇 대만으로 하루 한도가 찬다. 예전 달 입력일은 '현장 정보 전체'에서 그 현장만 받는다
+    if ((c.st === undefined || c.rg === undefined) && recentMonth(key, nowKey)) return false;
     // 정보센터에서 점검일을 고치거나 기록을 지울 수 있어, 이번 달(12일까지는 지난달도) 완료 기록은 하루 남짓 지나면 다시 확인한다.
     // 팀 미리 조회가 새벽마다 완료 기록도 다시 확인해 주므로 팀 로그인이면 보통은 그 기록(시각 t)을 쓰고 포털에 묻지 않는다
     return !recentMonth(key, nowKey) || Date.now() - (c.at||0) < DONE_TTL;
@@ -1058,12 +1087,16 @@ function chkFresh(c, y, m){
   return Date.now() < (c.tm ? nextTeamAfter(c.at||0) : nextTeamRun(c.at||0)) + TEAM_RUN_LATE;
 }
 const DONE_TTL = 30*3600e3;
+const QUOTA_KEEP = 1000;                                   // 팀 남은 조회가 이만큼은 남게: 현장에서 '현장 정보 전체'·QR로 한 대씩 볼 몫
 const recentMonth = (key, nowKey) => key === nowKey || (key === nowKey - 1 && TODAY.getDate() <= 12);
 /* 팀 공용 미리 조회 기록을 기기 보관함에 합친다 → 포털에는 빠진 것만 묻는다 */
 async function mergeShared(y, m){
   if (!window.Team?.user || !Team.readShared) return;
   let sh; try { sh = await Team.readShared(ym(y,m)); } catch(e){ netTell({k:"fs", err: e.code || e.message || "error", what:"공용 기록 읽기"}); return; }
-  if (ym(y,m) === ym(TODAY.getFullYear(), TODAY.getMonth())) netTell({k:"team", at: sh.at});
+  if (ym(y,m) === ym(TODAY.getFullYear(), TODAY.getMonth())){
+    netTell({k:"team", at: sh.at});
+    if (Team.readQuota) try { teamQuota = await Team.readQuota(); netTell({k:"quota", q: teamQuota}); } catch(_){}
+  }
   const sc = jget(SITE_KEY);
   Object.entries(sh.sites).forEach(([no, x])=>{ if (!sc[no] || sc[no].at < sh.siteAt) sc[no] = {at: sh.siteAt, site: x}; });
   jset(SITE_KEY, sc);
@@ -1305,7 +1338,10 @@ const placeTag = s => { const t = placeLabel(s); return t ? ` <span class="loc">
 /* 승강기 한 대의 정보: 승강기 정보 + 안전관리자 + 검사이력 (요청 3건) */
 async function siteInfo(cfg, no){
   let it; try { [it] = await callApi(cfg, "ElevatorInformationService/getElevatorViewM", {elevator_no:no}); }
-  catch(e){ if (String(e.message).startsWith("NOT_REGISTERED") || (cfg.nos||[]).length < 3) throw e; }
+  catch(e){
+    if (e.quota){ const c = jget(SITE_KEY)[no]; if (c?.site?.addr) return c.site; }   // 한도: 기기에 있던 지난 정보 (오래됐어도)
+    else if (String(e.message).startsWith("NOT_REGISTERED") || (cfg.nos||[]).length < 3) throw e;
+  }
   const mngr = it ? await getMngr(cfg, no) : undefined;
   // 검사이력: 가장 최근 결과가 조건부·불합격인지 본다
   const hist = it ? await callApi(cfg, "ElevatorInformationService/getElvtrInspctInqireM", {pageNo:1, numOfRows:30, elevator_no:no}).catch(()=>null) : null;
@@ -1332,12 +1368,17 @@ const ApiSource = {
   },
   async getSelfChecks(y,m,seq){
     const cfg = loadCfg(), all = allNos(cfg), k = ym(y,m), store = jget(CHK_KEY), cache = store[k] || {};
-    const nos = all.filter(no=>!chkFresh(cache[no], y, m)); let fail = 0, lastErr;
+    const CHK = "ElevatorSelfCheckService/getSelfCheckList";
+    let nos = all.filter(no=>!chkFresh(cache[no], y, m)), fail = 0, lastErr, quotaHit = 0;
+    // 팀 전체 남은 수(팀 미리 조회가 마지막에 본 것)가 이번에 물을 대수 + 현장에서 쓸 몫보다 적으면 한꺼번에 묻지 않는다 (저장된 기록으로)
+    const left = teamLeft(CHK);
+    if (nos.length > 10 && left !== null && left < nos.length + QUOTA_KEEP){ quotaHit = nos.filter(no=>cache[no]).length; nos = nos.filter(no=>!cache[no]); }
     progAdd(seq, nos.length);
     const fetched = await mapLimit(nos, API_CONC, async no=>{
       let rows;
-      try { rows = await callApi(cfg, "ElevatorSelfCheckService/getSelfCheckList", {pageNo:1, numOfRows:1, yyyymm:ym(y,m), elevator_no:no}); }
+      try { rows = await callApi(cfg, CHK, {pageNo:1, numOfRows:1, yyyymm:ym(y,m), elevator_no:no}); }
       catch(e){                                           // 한 대 실패로 전체를 버리지 않는다
+        if (e.quota && cache[no]){ quotaHit++; progStep(seq); return {siteId: no, kept: true}; }   // 한도: 저장된 기록 그대로 (다음 현장도 묻지 않고 바로 여기로)
         if (String(e.message).startsWith("NOT_REGISTERED") || all.length < 3) throw e;
         fail++; lastErr = e; progStep(seq);
         return { siteId:no, done:false, date:null, inspector:"", result:null, st:"", en:"", rg:"", failed:true };
@@ -1348,13 +1389,14 @@ const ApiSource = {
                st: hhmm(r?.selChkStDt), en: hhmm(r?.selChkEnDt), rg: rgDay(r?.registDt), _p: progStep(seq) };
     });
     if (nos.length && fail === nos.length && !Object.keys(cache).length) throw lastErr;
-    fetched.forEach(c=>{ if (!c.failed) cache[c.siteId] = {at: Date.now(), done: c.done, date: c.date ? +c.date : null, inspector: c.inspector, result: c.result, st: c.st, en: c.en, rg: c.rg}; });
+    fetched.forEach(c=>{ if (!c.failed && !c.kept) cache[c.siteId] = {at: Date.now(), done: c.done, date: c.date ? +c.date : null, inspector: c.inspector, result: c.result, st: c.st, en: c.en, rg: c.rg}; });
     store[k] = cache; Object.keys(store).sort().slice(0, -6).forEach(x=>delete store[x]);   // 최근 6달만 보관
     jset(CHK_KEY, store);
-    const got = Object.fromEntries(fetched.map(c=>[c.siteId, c]));
+    const got = Object.fromEntries(fetched.filter(c=>!c.kept).map(c=>[c.siteId, c]));
     const out = all.map(no=>{ if (got[no]) return got[no]; const c = cache[no];
       return { siteId:no, done: !!c?.done, date: c?.date ? new Date(c.date) : null, inspector: c?.inspector||"", result: c?.result||null, st: c?.st||"", en: c?.en||"", rg: c?.rg||"" }; });
-    if (fail) setTimeout(()=>toast(`${fail}대는 점검 기록을 불러오지 못해 미점검으로 보입니다. 잠시 뒤 다시 불러와 주세요.`), 0);
+    if (quotaHit) setTimeout(()=>toast(`오늘 포털 조회 한도(팀 전체)가 ${left === 0 || quotaOut(CHK) ? "다 차서" : "얼마 안 남아"} ${quotaHit}대는 팀 자동 조회·저장된 기록으로 보여 줍니다. 밤 12시에 다시 됩니다.`), 0);
+    else if (fail) setTimeout(()=>toast(`${fail}대는 점검 기록을 불러오지 못해 미점검으로 보입니다. 잠시 뒤 다시 불러와 주세요.`), 0);
     return out.concat(customsOf(cfg).map(customCheck));      // 번호 없는 기기: 정보센터 기록이 없으니 늘 미점검에서 시작 (완료는 앱에서 표시한 것)
   }
 };
@@ -2350,6 +2392,7 @@ let Manual = LocalManual;
 function explain(e){
   const m = String(e.message||e);
   if (m==="NETWORK") return "공공데이터포털 서버가 응답하지 않았습니다. 인증키와 번호는 저장되어 있습니다.";
+  if (e.quota) return m;
   if (m.startsWith("NOT_REGISTERED:ElevatorSelfCheckService")) return "이 인증키는 '승강기자체점검결과정보' API에 활용신청이 되어 있지 않습니다. 공공데이터포털에서 이 API도 활용신청해 주세요.";
   if (m.startsWith("NOT_REGISTERED")) return "등록되지 않은 인증키입니다. 일반 인증키(Decoding)를 그대로 붙여 넣었는지 확인해 주세요.";
   return "조회 실패: "+m;
