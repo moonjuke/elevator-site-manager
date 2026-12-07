@@ -110,7 +110,12 @@
     const call = p => { if (cur?.no === no) cur.calls++; return callApi(loadCfg(), path, p); };
     const run = k === "spec" ? specRows(no, call, params) : call(params);
     return fly[id] = run
-      .then(rows=>{ box[slot] = {at: Date.now(), rows: k === "chk" ? slimChk(rows) : rows}; })
+      .then(rows=>{
+        box[slot] = {at: Date.now(), rows: k === "chk" ? slimChk(rows) : rows};
+        // 정보센터에서 점검일을 고치거나 지웠으면 현장 카드에도 바로 (index.html syncCheck)
+        if (k === "chk" && window.syncCheck) syncCheck(no, m, box[slot].rows.filter(g=>parseYmd(g.d))
+          .map(g=>({date: +parseYmd(g.d), inspector: g.u, result: g.rn || null, st: g.st, en: g.en, rg: rgDay(g.rg)})));
+      })
       .catch(e=>{
         const nr = String(e?.message || "").startsWith("NOT_REGISTERED"); if (nr) setNoreg(path);
         box[slot] = {...(x && x.rows ? {at: x.at, rows: x.rows} : {at: Date.now()}), err: errText(e), noreg: nr};
@@ -276,7 +281,8 @@
       : c.done ? `<span class="badge d">${mon} 점검완료${c.date ? " " + fmtDate(c.date) : ""}${timeRange(c) ? " " + timeRange(c) : ""}</span>`
       : `<span class="badge t">${mon} 미점검</span>`;
     let rest = ""; try { rest = expireBadge(me) + riskBadge(me) + ageBadge(me); } catch(_){}
-    return chk || rest ? `<div class="dt-badges">${chk}${rest}</div>` : "";
+    const inp = c ? inputTag(c) : "";                      // 정보센터 입력일 · 점검 후 며칠 (직접 완료면 입력 기한)
+    return chk || rest ? `<div class="dt-badges">${chk}${inp}${rest}</div>` : "";
   }
   function actions(){
     const me = teamSiteOf(cur.no), s = me || pseudo();

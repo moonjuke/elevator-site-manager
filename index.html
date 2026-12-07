@@ -1042,8 +1042,13 @@ function nextTeamRun(t){
 const nextTeamAfter = t => nextTeamRun(t + TEAM_SKIP);
 function chkFresh(c, y, m){
   if (!c) return false;
-  if (c.done) return c.st !== undefined && c.rg !== undefined;   // 한 번 완료된 기록은 바뀌지 않음 (점검 시간·정보센터 입력일을 받기 전에 저장한 것만 한 번 더)
   const nowKey = TODAY.getFullYear()*12+TODAY.getMonth(), key = y*12+m;
+  if (c.done){
+    if (c.st === undefined || c.rg === undefined) return false;   // 점검 시간·정보센터 입력일을 받기 전에 저장한 것은 한 번 더
+    // 정보센터에서 점검일을 고치거나 기록을 지울 수 있어, 이번 달(12일까지는 지난달도) 완료 기록은 하루 남짓 지나면 다시 확인한다.
+    // 팀 미리 조회가 새벽마다 완료 기록도 다시 확인해 주므로 팀 로그인이면 보통은 그 기록(시각 t)을 쓰고 포털에 묻지 않는다
+    return !recentMonth(key, nowKey) || Date.now() - (c.at||0) < DONE_TTL;
+  }
   if (key < nowKey) return Date.now() - c.at < 864e5;     // 지난 달 미점검: 하루
   // 이번 달 미점검: 다음 팀 미리 조회가 돌 때까지는 기기에 있는 기록을 그대로 쓴다.
   // 낮에는 2시간마다 새로 받고, 밤(20시~4시)과 새 달 첫날 새벽에는 현장마다 포털에 다시 묻지 않는다.
@@ -1051,6 +1056,8 @@ function chkFresh(c, y, m){
   // 팀 공용 기록(tm)은 그 기록을 만든 실행 다음 실행까지, 이 기기가 직접 받은 기록은 그 뒤 첫 예정까지.
   return Date.now() < (c.tm ? nextTeamAfter(c.at||0) : nextTeamRun(c.at||0)) + TEAM_RUN_LATE;
 }
+const DONE_TTL = 30*3600e3;
+const recentMonth = (key, nowKey) => key === nowKey || (key === nowKey - 1 && TODAY.getDate() <= 12);
 /* 팀 공용 미리 조회 기록을 기기 보관함에 합친다 → 포털에는 빠진 것만 묻는다 */
 async function mergeShared(y, m){
   if (!window.Team?.user || !Team.readShared) return;
@@ -1064,11 +1071,39 @@ async function mergeShared(y, m){
     const p = c[no], date = x.date ? +parseDate(x.date) : null;
     // 점검 시간이 없는 예전 공용 기록이면 기기에 있던 같은 날 시간은 살린다
     const keep = x.st === undefined && p?.date === date;
-    if (!p || (p.at||0) < sh.at) c[no] = {at: sh.at, tm: 1, done: !!x.done, date, inspector: x.inspector||"", result: x.result||null,
+    // 기록마다 정보센터에 물어본 시각(t)으로 견준다: 이 기기가 '현장 정보 전체'에서 더 나중에 받은 기록(고친 점검일 등)은 덮지 않는다
+    const rt = x.t || sh.at;
+    if (!p || (p.at||0) < rt) c[no] = {at: rt, tm: 1, done: !!x.done, date, inspector: x.inspector||"", result: x.result||null,
                                           st: keep ? p.st : x.st, en: keep ? p.en : x.en,
                                           rg: x.rg !== undefined ? x.rg : p?.date === date ? p?.rg : undefined};   // 정보센터 입력일이 없는 예전 공용 기록이면 기기 것을 살린다
   });
   jset(CHK_KEY, store);
+}
+/* 현장 정보 전체에서 새로 받은 그 달 자체점검을 현장 카드(기기 보관함·화면)에도 바로 반영한다.
+   정보센터에서 점검일을 고치거나 기록을 지우면 '조회'에는 바뀐 것이 보이는데 카드는 예전 그대로였다 (완료 기록은 다시 묻지 않아서).
+   recs: 그 달 점검(날짜별) [{date(ms), inspector, result, st, en, rg}], 기록이 없으면 [] */
+function syncCheck(no, k, recs){
+  const site = state.sites.find(s=>!s.custom && String(s.elevNo) === String(no)); if (!site) return;   // 우리 현장만
+  const id = String(site.id), store = jget(CHK_KEY), ck = store[k] ||= {}, p = ck[id];
+  // 한 달에 점검이 두 번이면 카드가 보던 날짜를 그대로 고른다 (없으면 가장 최근)
+  const g = recs.find(x=>x.date === p?.date) || recs[0];
+  const r = {at: Date.now(), done: !!g, date: g ? g.date : null, inspector: g?.inspector || "", result: g?.result || null, st: g?.st || "", en: g?.en || "", rg: g?.rg || ""};
+  ck[id] = r; jset(CHK_KEY, store);
+  if (state.ckKey !== k) return;                          // 지금 화면이 다른 달이면 보관함만 (그 달을 열 때 이 기록을 쓴다)
+  const c = state.checks.find(x=>String(x.siteId) === id); if (!c) return;
+  if (c.manual && !r.done) return;                       // 직접 완료 표시(정보센터 미입력)는 그대로
+  const was = !c.manual && c.done;
+  const differs = c.manual || was !== r.done || (c.date ? +c.date : null) !== r.date || (c.rg || "") !== r.rg || (c.st || "") !== r.st
+    || (c.en || "") !== r.en || (c.result || null) !== r.result || (c.inspector || "") !== r.inspector;
+  if (!differs) return;
+  Object.assign(c, {done: r.done, date: r.date ? new Date(r.date) : null, inspector: r.inspector, result: r.result, st: r.st, en: r.en, rg: r.rg, manual: false});
+  delete c.orig; delete c.manualDate; delete c.manualBy;
+  const m = state.manual?.[id];
+  if (!c.done && m) applyManual(c, m);                    // 정보센터 기록은 지워졌지만 앱에 직접 완료 표시가 있으면 그것으로
+  saveCache(k, state.sites, state.checks);
+  render();
+  toast(was && !r.done ? `${site.name}: 정보센터에서 지워진 ${+k.slice(4)}월 점검 기록을 현장 카드에서도 뺐습니다.`
+      : `${site.name}: 정보센터의 바뀐 ${+k.slice(4)}월 점검 기록을 현장 카드에도 반영했습니다.`);
 }
 /* 승강기안전관리자: 이름(가림 처리)·선임일·법정교육 유효기간 */
 async function getMngr(cfg, no){
@@ -2344,6 +2379,7 @@ async function load(){
   catch(e){ toast("직접 완료 기록을 불러오지 못했습니다: "+(e.message||e)); }
   if (stale()) return;
   loadRunning = false;
+  state.manual = manual;                                  // 정보센터 기록이 나중에 지워지면 직접 완료로 되돌리려고 (syncCheck)
   state.checks.forEach(c=>{ if(!c.done && String(c.siteId) in manual) applyManual(c, manual[String(c.siteId)]); });
   if (state.day > daysIn(state.y,state.m)) state.day = 1;
   render();
@@ -2457,13 +2493,13 @@ $("view").addEventListener("click", async e=>{
     const d = v && new Date(v+"T00:00:00");
     if (!d || d.getFullYear()!==state.y || d.getMonth()!==state.m){ document.getElementById("pick-"+s.id).focus(); return; }
     act.disabled = true;
-    try { const entry = await Manual.set(ym(state.y,state.m), s.id, v); applyManual(state.checks.find(c=>c.siteId===s.id), entry); }
+    try { const entry = await Manual.set(ym(state.y,state.m), s.id, v); applyManual(state.checks.find(c=>c.siteId===s.id), entry); state.manual = {...state.manual, [String(s.id)]: entry}; }
     catch(e){ toast("저장하지 못했습니다: "+(e.message||e)); }
     render();
   } else if (act.dataset.act==="undo"){
     if (!confirmUndo(s, state.checks.find(c=>c.siteId===s.id))) return;
     act.disabled = true;
-    try { await Manual.remove(ym(state.y,state.m), s.id); undoManual(state.checks.find(c=>c.siteId===s.id)); }
+    try { await Manual.remove(ym(state.y,state.m), s.id); undoManual(state.checks.find(c=>c.siteId===s.id)); if (state.manual) delete state.manual[String(s.id)]; }
     catch(e){ toast("취소하지 못했습니다. 표시한 사람이나 관리자만 취소할 수 있습니다."); }
     render();
   } else if (act.dataset.act==="nav"){

@@ -420,13 +420,13 @@
       const v = q("qrPick").value, d = v && new Date(v + "T00:00:00");
       if (!d || d.getFullYear() !== state.y || d.getMonth() !== state.m){ q("qrPick").focus(); return; }
       act.disabled = true;
-      try { const entry = await Manual.set(ym(state.y, state.m), s.id, v); applyManual(c, entry); }
+      try { const entry = await Manual.set(ym(state.y, state.m), s.id, v); applyManual(c, entry); state.manual = {...state.manual, [String(s.id)]: entry}; }
       catch(err){ toast("저장하지 못했습니다: " + (err.message || err)); }
       render(); if (cur?.site === s) paintMine();
     } else if (k === "undo" && c){
       if (!confirmUndo(s, c)) return;
       act.disabled = true;
-      try { await Manual.remove(ym(state.y, state.m), s.id); undoManual(c); }
+      try { await Manual.remove(ym(state.y, state.m), s.id); undoManual(c); if (state.manual) delete state.manual[String(s.id)]; }
       catch(err){ toast("취소하지 못했습니다. 표시한 사람이나 관리자만 취소할 수 있습니다."); }
       render(); if (cur?.site === s) paintMine();
     }
