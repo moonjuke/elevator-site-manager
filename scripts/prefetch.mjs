@@ -121,6 +121,9 @@ if (doSites) {
 }
 
 // 자체점검: 이번 달 (월초 3일은 지난 달도, 정보센터 입력일(rg)이 빠진 완료 기록이 있으면 지난 달도 한 번)
+// 정보센터에서 점검일을 고치거나 기록을 지울 수 있어, 하루 한 번(승강기 정보 받는 새벽 실행) 완료 기록도 다시 확인한다.
+// 이때 12일까지는 지난 달도 (지난 달 말 점검의 정보센터 입력 기한이 이번 달 10일까지라 그사이 고치는 일이 많다). 앱의 DONE_TTL·recentMonth와 맞춤
+// 기록마다 물어본 시각 t(ms)를 남겨, 앱이 '현장 정보 전체'에서 더 나중에 받은 기록을 예전 공용 기록으로 덮지 않게 한다
 // rg = 전산등록일자(정보센터에 입력된 날, YYYYMMDD, 시각은 포털이 안 줌). 점검일부터 10일 안에 입력해야 해서 앱이 보여 준다
 const rgDay = v => { const d = String(v ?? "").replace(/\D/g, ""); return d.length >= 8 ? d.slice(0, 8) : ""; };
 const now = new Date(Date.now() + 9 * 3600e3);
@@ -128,25 +131,28 @@ const prevYM = now.getUTCMonth() === 0 ? [now.getUTCFullYear() - 1, 11] : [now.g
 const ymOf = ([y, m]) => `${y}${String(m + 1).padStart(2, "0")}`;
 const months = [[now.getUTCFullYear(), now.getUTCMonth()]];
 const prevNoRg = Object.values((await db.doc("cache/" + ymOf(prevYM)).get()).data()?.checks || {}).some(c => c.done && c.rg === undefined);
-if (now.getUTCDate() <= 3 || prevNoRg) months.push(prevYM);
+const recheck = doSites;
+if (now.getUTCDate() <= 3 || prevNoRg || (recheck && now.getUTCDate() <= 12)) months.push(prevYM);
 for (const [y, m] of months) {
   const ym = `${y}${String(m + 1).padStart(2, "0")}`;
   const ref = db.doc("cache/" + ym), old = (await ref.get()).data()?.checks || {};
   const checks = { ...old };
-  // 완료된 건 다시 안 부름 (점검 시간·정보센터 입력일을 받기 전 기록만 한 번 더)
-  const todo = NOS.filter(no => !old[no]?.done || old[no].st === undefined || old[no].rg === undefined);
+  // 완료된 건 새벽 실행에서만 다시 확인 (점검 시간·정보센터 입력일을 받기 전 기록은 바로 한 번 더)
+  const todo = NOS.filter(no => recheck || !old[no]?.done || old[no].st === undefined || old[no].rg === undefined);
+  let changed = 0;
   let ok = 0;
   await mapLimit(todo, CONC, async no => {
     const rows = await call("ElevatorSelfCheckService/getSelfCheckList", { pageNo: 1, numOfRows: 1, yyyymm: ym, elevator_no: no });
     if (!rows) return;
-    const r = rows.find(x => x.selchkBeginDate);
+    const r = rows.find(x => x.selchkBeginDate), o = old[no];
     checks[no] = { done: !!r, date: r ? String(r.selchkBeginDate) : null, inspector: r?.selchkUsnm || "", result: r?.selchkResultNm || null,
-                   st: hhmm(r?.selChkStDt), en: hhmm(r?.selChkEnDt), rg: rgDay(r?.registDt) };
+                   st: hhmm(r?.selChkStDt), en: hhmm(r?.selChkEnDt), rg: rgDay(r?.registDt), t: Date.now() };
+    if (o?.done && (!r || o.date !== checks[no].date)) changed++;   // 정보센터에서 점검일을 고치거나 지운 것 (건수만 로그)
     ok++;
   });
   for (const no of Object.keys(checks)) if (!NOS.includes(no)) delete checks[no];
   await ref.set({ at: admin.firestore.FieldValue.serverTimestamp(), checks });
-  console.log(ym, "checked", ok, "/", todo.length, "done", Object.values(checks).filter(c => c.done).length, "/", NOS.length);
+  console.log(ym, "checked", ok, "/", todo.length, "done", Object.values(checks).filter(c => c.done).length, "/", NOS.length, recheck ? `recheck changed ${changed}` : "");
 }
 
 // 검사 접수(검사 예정일): 새로 잡힌 검사가 있으면 팀원 기기로 푸시 알림
