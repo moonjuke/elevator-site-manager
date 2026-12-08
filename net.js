@@ -240,16 +240,48 @@
       const top = Object.entries(c.by).sort((x, y)=>y[1] - x[1]).slice(0, 4).map(([s, n])=>`${SVC[s] || s} ${n.toLocaleString()}`).join(" · ");
       r.sub.push(`이 기기 오늘 조회 ${c.n.toLocaleString()}건${top ? ` (${esc(top)})` : ""}`);
     }
-    // 팀 전체 오늘 남은 수: GitHub 미리 조회가 마지막에 본 것. 자체점검이 가장 먼저 찬다
-    if (tq){
-      const ops = Object.entries(tq.ops || {}).sort(([x], [y])=>(x === "getSelfCheckList" ? -1 : y === "getSelfCheckList" ? 1 : 0));
-      const left = ops.map(([op, o])=>`${OPS[op] || op} ${Number(o.rem || 0).toLocaleString()}`).join(" · ");
-      const at = Math.max(0, ...ops.map(([, o])=>o.at || 0));
-      if (left) r.sub.push(`팀 전체 오늘 남은 조회 (${hm(at)} 기준, 하루 10,000건씩): ${esc(left)}`);
-      const sc = tq.ops?.getSelfCheckList;
-      if (sc && (sc.gh || sc.app)) r.sub.push(`오늘 자체점검 쓴 곳: 팀 자동 조회 ${Number(sc.gh || 0).toLocaleString()} · 앱(팀원 기기) ${Number(sc.app || 0).toLocaleString()}`);
-    }
+    // 팀 전체 오늘 한도: 기능마다 몇 % 남았는지 막대로 (GitHub 미리 조회가 마지막에 본 남은 수 + 이 기기가 오늘 받은 '한도 다 씀')
+    r.quotaHtml = quotaBlock(tq);
     return r;
+  }
+  /* 한도 퍼센트: 남은 % 는 내림(남은 걸 부풀리지 않게), 1건이라도 남았으면 1%. 사용 % = 100 - 남은 %.
+     사용 중 팀 자동 조회·앱 몫은 쓴 건수 비율로 나눈다 (두 몫을 더하면 사용 % 와 같게) */
+  function quotaPct(o){
+    const lim = Number(o.lim) > 0 ? Number(o.lim) : 10000, rem = Math.max(0, Math.min(lim, Number(o.rem) || 0));
+    const left = o.out || rem <= 0 ? 0 : Math.max(1, Math.floor(rem * 100 / lim)), used = 100 - left;
+    const gh = Math.max(0, Number(o.gh) || 0), app = Math.max(0, Number(o.app) || 0);
+    const ghP = gh + app > 0 ? Math.round(used * gh / (gh + app)) : 0, appP = gh + app > 0 ? used - ghP : 0;
+    // 색: 자체점검 미리 조회는 남은 3,000건(30%) 이하면 덜 급한 조회를 멈추고 500건(5%)은 현장 몫으로 남긴다 → 그 두 선에 맞춤
+    const lv = left === 0 ? "bad" : rem <= lim * 0.05 ? "bad" : rem <= lim * 0.3 ? "warn" : "ok";
+    return {lim, rem: o.out ? 0 : rem, left, used, gh, app, ghP, appP, unP: gh + app > 0 ? 0 : used, lv};
+  }
+  // 이 기기가 오늘 '한도 다 씀'을 받은 기능 (index.html elv-quota: {"서비스/기능": "2026-12-08"})
+  function deviceOut(){
+    const d = new Date(Date.now() + 9*3600e3).toISOString().slice(0, 10), out = {};
+    try { Object.entries(JSON.parse(localStorage.getItem("elv-quota") || "{}")).forEach(([k, v])=>{ if (v === d) out[k.split("/").pop()] = true; }); } catch(_){}
+    return out;
+  }
+  function quotaBlock(tq){
+    const mine = deviceOut(), ops = {...(tq?.ops || {})};
+    Object.keys(mine).forEach(op=>{ ops[op] = {...(ops[op] || {lim: 10000}), out: true, rem: 0, mine: true}; });
+    const order = Object.keys(OPS), list = Object.entries(ops).sort(([x], [y])=>((order.indexOf(x) + 1 || 99) - (order.indexOf(y) + 1 || 99)));
+    if (!list.length) return "";
+    const at = Math.max(0, ...list.map(([, o])=>o.at || 0));
+    const items = list.map(([op, o])=>{
+      const p = quotaPct(o), name = OPS[op] || op;
+      const tiny = (n, pc)=>pc === 0 && n > 0 ? "1% 미만" : `${pc}%`;   // 쓴 건 있는데 0% 로 보이지 않게
+      const usedTxt = p.used === 1 && (p.lim - p.rem) * 100 < p.lim ? "1% 미만" : `${p.used}%`;
+      const split = p.gh + p.app > 0 && p.used && usedTxt !== "1% 미만" ? ` (자동 조회 ${tiny(p.gh, p.ghP)} · 앱 ${tiny(p.app, p.appP)})` : "";
+      const own = o.at && at - o.at > 5*60e3 ? ` · ${hm(o.at)} 기준` : "";
+      const tail = o.mine && !tq?.ops?.[op]?.out ? "이 기기가 오늘 '한도 다 씀'을 받음" : `${p.rem.toLocaleString()} / ${p.lim.toLocaleString()}건 남음${own}`;
+      return `<li data-lv="${p.lv}"><div class="nq-top"><b>${esc(name)}</b><strong>${p.left === 0 ? "다 씀 · 남은 0%" : `남은 ${p.left}%`}</strong></div>
+        <div class="nq-bar" role="img" aria-label="${esc(name)} 사용 ${p.used}%, 남은 ${p.left}%"><i class="nq-gh" style="width:${p.ghP}%"></i><i class="nq-app" style="width:${p.appP}%"></i><i class="nq-un" style="width:${p.unP}%"></i><i class="nq-left" style="width:${p.left}%"></i></div>
+        <small><span>사용 ${usedTxt}${split}</span><span>${esc(tail)}</span></small></li>`;
+    }).join("");
+    return `<div class="net-quota"><div class="nq-head"><b>팀 전체 오늘 조회 한도</b><span>${at ? `${hm(at)} 기준 · ` : ""}기능별 하루 10,000건, 밤 12시 초기화</span></div>
+      <ul>${items}</ul>
+      <p class="nq-key"><span><i class="nq-left"></i>남은 양</span><span><i class="nq-gh"></i>팀 자동 조회가 씀</span><span><i class="nq-app"></i>앱(팀원 기기)이 씀</span>${ops.getSelfCheckList ?
+        `<span class="nq-rule">자체점검은 남은 30%(3,000건) 이하면 자동 조회가 지난 달·완료 다시 확인을 멈추고, 5%(500건)는 현장 몫으로 남깁니다.</span>` : ""}</p></div>`;
   }
   // 오늘(한국 날짜) 것만
   function teamQuota(){
@@ -339,6 +371,25 @@
 .net-row .st{font-size:calc(13px * var(--fs,1));font-weight:700;white-space:nowrap;color:var(--muted)}
 .net-row[data-lv="ok"] .st{color:var(--done)} .net-row[data-lv="warn"] .st{color:var(--todo)} .net-row[data-lv="bad"] .st{color:var(--risk)}
 .net-row small{grid-column:2 / 4;color:var(--muted);font-size:calc(12px * var(--fs,1));line-height:1.45}
+.net-quota{grid-column:2 / 4;margin-top:8px;word-break:keep-all;padding:10px 12px;border-radius:12px;background:var(--bg);display:flex;flex-direction:column;gap:8px}
+.nq-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 10px}
+.nq-head b{font-size:calc(13px * var(--fs,1));font-weight:700}
+.nq-head span,.nq-key{font-size:calc(11.5px * var(--fs,1));color:var(--muted)}
+.net-quota ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
+.nq-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.nq-top b{font-size:calc(13px * var(--fs,1));font-weight:600}
+.nq-top strong{font-size:calc(16px * var(--fs,1));font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted)}
+.net-quota li[data-lv="ok"] .nq-top strong{color:var(--done)} .net-quota li[data-lv="warn"] .nq-top strong{color:var(--todo)} .net-quota li[data-lv="bad"] .nq-top strong{color:var(--risk)}
+.nq-bar{display:flex;height:9px;margin:4px 0 3px;border-radius:5px;background:var(--line);overflow:hidden}
+.nq-bar i{display:block;height:100%;flex:none;border-radius:0}
+.net-quota .nq-gh{background:var(--muted)} .net-quota .nq-app{background:var(--muted);opacity:.45} .net-quota .nq-un{background:var(--muted);opacity:.7}
+.net-quota .nq-left{background:var(--done)} .net-quota li[data-lv="warn"] .nq-left{background:var(--todo)} .net-quota li[data-lv="bad"] .nq-left{background:var(--risk)}
+.net-quota li small{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 10px;color:var(--muted);font-size:calc(11.5px * var(--fs,1));line-height:1.4;font-variant-numeric:tabular-nums}
+.net-quota li small span{white-space:nowrap}
+.nq-key{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px;line-height:1.4}
+.nq-key span{display:inline-flex;align-items:center;gap:5px}
+.nq-key i{width:12px;height:7px;border-radius:2px;display:inline-block}
+.nq-key .nq-rule{display:block;flex-basis:100%}
 .net-log{font-size:calc(12.5px * var(--fs,1))}
 .net-log summary{cursor:pointer;color:var(--muted);font-weight:600}
 .net-log ol{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:3px}
@@ -431,7 +482,7 @@ html[data-layout="pc"] .net-sheet,html[data-layout="wide"] .net-sheet{max-width:
     now.innerHTML = `<i></i><span>${msg}</span>`;
     q("netClock").innerHTML = `<b></b>실시간 ${hm(Date.now())}:${String(new Date().getSeconds()).padStart(2, "0")}`;
     q("netRows").innerHTML = rs.map(r=>`<li class="net-row" data-lv="${r.lv}"><i></i><b>${esc(r.name)}</b><span class="st">${esc(r.st)}</span>${
-      r.sub.length ? `<small>${r.sub.join("<br>")}</small>` : ""}</li>`).join("");
+      r.sub.length ? `<small>${r.sub.join("<br>")}</small>` : ""}${r.quotaHtml || ""}</li>`).join("");
     const log = N.log.slice(-10).reverse();
     q("netLogBox").hidden = !log.length;
     q("netLog").innerHTML = log.map(x=>`<li data-lv="${x.lv}"><i></i><time>${esc(when(x.t).replace(/ \(.*\)$/, ""))}</time><span>${esc(x.label)}</span></li>`).join("");
