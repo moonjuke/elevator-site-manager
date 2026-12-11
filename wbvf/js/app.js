@@ -1,16 +1,17 @@
 // WBVF 키패드 (웹) — 갤럭시 폰 크롬에서 USB-RS232(FTDI) 케이블로 현대 WBVF 제어반에 접속
 // 통신 규칙·키 보내기·LCD 해석·현장 기록은 안드로이드 앱 0.5.2와 같음
-// 웹에만 있는 것: 조합 키(ESC+ENT, ▲+ENT), LCD에 뜬 에러의 설명(조건·동작·점검)
+// 웹에만 있는 것: 조합 키(ESC+ENT, ▲+ENT), LCD에 뜬 에러의 설명(조건·동작·점검), I/O 표 줄의 비트별 신호 이름
 import { LcdParser, isIcon, levelMask, ICON_UP, ICON_DOWN, toHex } from "./lcd.js";
 import { ScreenHistory } from "./history.js";
 import { fileName, recordText, formatTime, clockParts } from "./record.js";
 import { FtdiPort, FTDI_VENDOR_ID, chipName, chipModel } from "./ftdi.js";
 import { KeySender, POLL_BYTES } from "./sender.js";
 import { findErrors, lookup, buildIndex, readTable, normName, nameFits, exportText, parseText, mergeNotes, FIELDS, EMPTY_INDEX } from "./errors.js";
+import { buildIo, findIo, cellOf, diffBits, termOf, mentions, ioKey, EMPTY_IO } from "./io.js";
 
 const TABLE_KEY = "wbvf.errTable"; // 점검 달력 앱(team.js)이 팀 서버에서 받아 넣음
 
-const APP_VERSION = "웹 1.2";
+const APP_VERSION = "웹 1.3";
 const LOG_MAX = 300;
 const SAVE_LOG_MAX = 4000;
 const NEW_SITE_GAP_MS = 10 * 60 * 1000; // 오래 끊겼다 다시 접속하면 새 현장
@@ -163,9 +164,11 @@ let errNotes = load("wbvf.errNotes", {});
 const saveErrNotes = () => store("wbvf.errNotes", errNotes);
 let errTable = null;
 let errIndex = EMPTY_INDEX;
+let ioIdx = EMPTY_IO; // I/O 신호표 (에러표 파일에 함께 들어옴)
 function loadErrTable() {
   try { errTable = readTable(localStorage.getItem(TABLE_KEY)); } catch (e) { errTable = null; }
   errIndex = buildIndex(errTable ? errTable.list : []);
+  ioIdx = buildIo(errTable && errTable.io);
 }
 loadErrTable();
 // 다른 창(점검 달력 앱)에서 에러표를 받거나 지우면 바로 반영
@@ -175,6 +178,8 @@ addEventListener("storage", (e) => {
 });
 let errShown = [];
 let errSig = null;
+let ioShown = [];
+let ioSel = null; // 누른 I/O 칸 { k: 줄 이름, bit: 8~1 } → 에러표에서 그 신호가 나오는 곳
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 // 보드는 한 화면을 여러 조각으로 그림(이름 줄 → 16~50ms 뒤 CODE 줄). 그리는 도중 모습(ER_SAFEP_SW, 이전 CODE 번호)에
@@ -182,10 +187,12 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const ERR_SETTLE_MS = 150;
 let errWait = 0;
 let errWaitSig = null;
-const errSigOf = (found) => found.map((e) => e.name + "/" + e.num + "/" + e.cut + "/" + e.state).join(",");
+const errSigOf = (found, ios) => found.map((e) => e.name + "/" + e.num + "/" + e.cut + "/" + e.state).join(",") +
+  "|" + ios.map((x) => x.k + "=" + (x.bits || x.value)).join(",");
 function renderErrors(lines, force) {
   const found = findErrors(lines);
-  const sig = errSigOf(found);
+  const ios = findIo(lines, ioIdx);
+  const sig = errSigOf(found, ios);
   if (!force) {
     if (sig === errSig) { clearTimeout(errWait); errWaitSig = null; return; }
     if (sig !== errWaitSig) {
@@ -201,10 +208,13 @@ function renderErrors(lines, force) {
   // ER_ 없이 [번호]로 끝나는 줄은 에러표에 맞는 이름이 있을 때만
   const errs = found.map((e) => ({ ...e, hit: lookup(e, errNotes, errIndex) })).filter((e) => !e.maybe || e.hit);
   errShown = errs;
+  const ioKeys = ios.map((x) => ioKey(x.row.k)).join(",");
+  const newIo = ioKeys !== ioShown.map((x) => ioKey(x.row.k)).join(",");
+  ioShown = ios;
   const box = $("errBox");
-  box.hidden = errs.length === 0;
-  app.dataset.err = errs.length ? "on" : "off";
-  box.innerHTML = errs.map((e, i) => {
+  box.hidden = errs.length === 0 && ios.length === 0;
+  app.dataset.err = box.hidden ? "off" : "on";
+  box.innerHTML = ios.map(ioHtml).join("") + errs.map((e, i) => {
     const hit = e.hit;
     const entry = hit && hit.entry;
     // 제목은 LCD에 보이는 이름. 매뉴얼 이름이 다르면(INSPECTION_ON ↔ INSPECT_SWITCH_ON) 꼬리표로
@@ -228,11 +238,83 @@ function renderErrors(lines, force) {
       .map(([k, label]) => `<dt>${label}</dt><dd>${esc(hit.note[k].trim())}</dd>`).join("");
     return `<article class="err">${head}<dl>${rows}</dl>${hit.own ? '<p class="err-own">이 폰에서 고친 설명</p>' : ""}</article>`;
   }).join("");
+  if (newIo && ios.length) box.scrollTop = 0; // INPUT_1 → INPUT_2 로 넘기면 표가 보이게 맨 위로
 }
 $("errBox").addEventListener("click", (e) => {
   const b = e.target.closest("[data-edit]");
   if (b) openErr(errShown[Number(b.dataset.edit)]);
+  const bit = e.target.closest("[data-bit]");
+  if (bit) {
+    const x = ioShown[Number(bit.dataset.io)];
+    if (!x) return;
+    const k = ioKey(x.row.k);
+    const n = Number(bit.dataset.bit);
+    ioSel = ioSel && ioSel.k === k && ioSel.bit === n ? null : { k, bit: n };
+    renderErrors(parser.lines(), true);
+    // 펼친 설명이 아래로 가려지면 그만큼만 내림 (상자 안에서만)
+    const box = $("errBox");
+    const more = box.querySelector(".io-more");
+    if (more) {
+      const b = box.getBoundingClientRect();
+      const m = more.getBoundingClientRect();
+      if (m.bottom > b.bottom) box.scrollTop += Math.min(m.bottom - b.bottom, m.top - b.top);
+    }
+  }
 });
+
+// ---------------------------------------------------------------- I/O 표 줄 (INPUT_1: 11010000 → 비트별 신호 이름)
+// 왼쪽 글자가 8번 비트. (1)/(0)은 매뉴얼 표기(동작 시 High/Low) 그대로 보여 주고, 동작·정지 판정은 하지 않음
+const IO_MORE_MAX = 6;
+function ioHtml(x, i) {
+  const r = x.row;
+  const head = `<div class="io-head"><span class="io-name">${esc(x.k)}</span>` +
+    (x.bits ? `<span class="io-bits">${esc(x.bits)}</span>` : `<span class="io-val">${esc(x.value)}${x.unit ? " " + esc(x.unit) : ""}</span>`) +
+    (r.g ? `<span class="io-tag">${esc(r.g)}</span>` : "") +
+    (r.p ? `<span class="io-tag" title="${esc(ioIdx.src)}">p${esc(r.p)}</span>` : "") + "</div>";
+  if (!x.bits) {
+    const alt = r.alt && r.alt.d && r.alt.d !== r.d ? `<p class="io-note">p${esc(r.alt.p)} 표: ${esc(r.alt.d)}</p>` : "";
+    return `<article class="io">${head}<p class="io-d">${esc(r.d)}</p>${alt}</article>`;
+  }
+  const k = ioKey(r.k);
+  const cells = r.b.map(cellOf);
+  const grid = cells.map((c, j) => {
+    const bit = 8 - j;
+    const v = x.bits[j];
+    const cls = "bit" + (v === "1" ? " on" : "") + (c.name ? "" : " none") + (ioSel && ioSel.k === k && ioSel.bit === bit ? " sel" : "");
+    const inner = `<span class="b-top"><span class="b-no">${bit}</span><span class="b-val">${v}</span></span>` +
+      `<span class="b-name">${c.name ? esc(c.name) : "·"}${c.act ? `<small>(${c.act})</small>` : ""}</span>` +
+      (c.sub ? `<span class="b-sub">${esc(c.sub)}</span>` : "");
+    return c.name
+      ? `<button type="button" class="${cls}" data-io="${i}" data-bit="${bit}" aria-label="${bit}번 ${esc(c.name)} 값 ${v}">${inner}</button>`
+      : `<div class="${cls}" aria-label="${bit}번 이름 없음 값 ${v}">${inner}</div>`;
+  }).join("");
+  const notes = [];
+  if (!cells.some((c) => c.name)) notes.push(`매뉴얼 표(p${r.p})에 이 줄의 신호 이름이 없습니다.`);
+  else notes.push((cells.some((c) => c.act) && ioIdx.legend ? ioIdx.legend + " · " : "") + "칸을 누르면 에러표에서 그 신호가 나오는 곳");
+  for (const c of cells) {
+    const t = termOf(c.name, ioIdx.terms);
+    if (t) notes.push(`${c.name}${t.o ? ` (${t.o})` : ""}: ${t.d} · p${t.p}`);
+  }
+  const diff = diffBits(r);
+  if (diff.length) notes.push(`p${r.alt.p} 표는 다름: ` + diff.map((d) => `${d.bit}번 ${d.alt || "빈칸"}`).join(", "));
+  let more = "";
+  if (ioSel && ioSel.k === k) {
+    const c = cells[8 - ioSel.bit];
+    if (c && c.name) {
+      const hits = mentions(c.name, r.k, errTable ? errTable.list : [], [...ioIdx.rows.values()].map((y) => y.k));
+      const list = hits.slice(0, IO_MORE_MAX).map((h) =>
+        `<li><b>${esc(h.n)}</b> <span class="io-c">(${esc(h.c)})</span>${h.t ? ` <span class="io-c">${esc(h.t)}</span>` : ""}` +
+        h.lines.slice(0, 2).map((l) => `<span class="io-l">${esc(l)}</span>`).join("") + "</li>").join("");
+      more = `<div class="io-more"><p><b>${esc(c.name)}</b> · ${esc(r.k)} ${ioSel.bit}번 = ${x.bits[8 - ioSel.bit]}` +
+        (c.act ? ` · 매뉴얼 표기 (${c.act})` : "") + "</p>" +
+        (hits.length ? `<p class="io-c">에러표에서 이 신호가 나오는 곳 ${hits.length}개</p><ul>${list}</ul>` +
+          (hits.length > IO_MORE_MAX ? `<p class="io-c">외 ${hits.length - IO_MORE_MAX}개</p>` : "")
+          : `<p class="io-c">${errTable ? "에러표에 이 신호 이름이 나오는 곳이 없습니다." : "에러표가 없습니다."}</p>`) + "</div>";
+    }
+  }
+  return `<article class="io">${head}<div class="bits">${grid}</div>${more}` +
+    notes.map((n) => `<p class="io-note">${esc(n)}</p>`).join("") + "</article>";
+}
 
 const dlgErr = $("dlgErr");
 let errEditing = null;
@@ -322,7 +404,9 @@ $("btnErrImport").addEventListener("click", () => {
 function errTableText() {
   if (!errTable) return "팀 에러표: 아직 없음. 점검 달력 앱에 팀원으로 로그인하면 이 폰에 받아 둡니다(관리자가 올린 뒤).";
   const mine = Object.keys(errNotes).length;
-  return `팀 에러표: ${errTable.list.length}개 · ${errTable.src || "팀"}` + (mine ? `\n이 폰에서 적거나 고친 설명: ${mine}개` : "");
+  return `팀 에러표: ${errTable.list.length}개 · ${errTable.src || "팀"}` +
+    (ioIdx.size ? `\nI/O 신호표: ${ioIdx.size}줄 · ${ioIdx.src || "팀"}` : "\nI/O 신호표: 없음 (관리자가 신호표가 든 에러표 파일을 올리면 받음)") +
+    (mine ? `\n이 폰에서 적거나 고친 설명: ${mine}개` : "");
 }
 function sizeLcd() {
   const wrap = $("lcdWrap");
@@ -605,7 +689,7 @@ function fillSettings() {
   $("keyScaleLabel").textContent = `키 높이 ${Math.round(settings.keyScale * 100)}% (기본 100%)`;
   $("errTableState").textContent = errTableText();
   $("aboutText").textContent =
-    `버전 ${APP_VERSION} (안드로이드 앱 0.5.2 기능 + 조합 키·에러 설명)\n` +
+    `버전 ${APP_VERSION} (안드로이드 앱 0.5.2 기능 + 조합 키·에러 설명·I/O 신호 이름)\n` +
     "케이블 칩은 FTDI만 됩니다. 크롬에서만 동작합니다.\n" +
     "'한 번 누르면 한 칸'을 끄면 기존 앱 방식입니다 (한 번에 여러 칸 넘어갈 수 있음).\n" +
     "접속 직후 화면 일부가 비어 있으면 ESC를 한 번 누르세요.";
@@ -670,7 +754,8 @@ function buildRecord() {
     savedAt: now,
     connection: state === "CONNECTED" ? `${chip} · ${settings.baud} bps · 8N1` : `연결 안 됨 (설정 ${settings.baud} bps)`,
     appVersion: APP_VERSION,
-    errTable: errTable ? `${errTable.list.length}개 · ${errTable.src || "팀"}` : "없음 (점검 달력 앱에 팀원으로 로그인하면 받음)",
+    errTable: errTable ? `${errTable.list.length}개 · ${errTable.src || "팀"}` + (ioIdx.size ? ` · I/O 신호표 ${ioIdx.size}줄` : " · I/O 신호표 없음")
+      : "없음 (점검 달력 앱에 팀원으로 로그인하면 받음)",
     current: parser.lines(),
     history: history.snapshot(now),
     log: $("saveLog").checked ? saveLog.slice() : null,

@@ -91,6 +91,36 @@ header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px
 .err .empty + .ghost { margin-top: 10px; border-color: var(--err-line); color: #ffc9a3; }
 @media (max-width: 380px) { .err dd { font-size: 14px; } .err dl { gap: 6px 8px; } }
 
+/* I/O 표 줄 (INPUT_1: 11010000): 8칸에 비트 번호·값·매뉴얼 신호 이름. 값 1인 칸은 밝게. 왼쪽이 8번 비트 */
+.io { background: #0F1A14; border: 1px solid #24402E; border-radius: 12px; padding: 8px 10px 10px; container-type: inline-size; }
+.io-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 28px; }
+.io-name { color: #8CFFA6; font: 700 17px/1.2 ui-monospace, "Droid Sans Mono", monospace; }
+.io-bits, .io-val { color: #eef1f3; font: 600 16px/1.2 ui-monospace, "Droid Sans Mono", monospace; letter-spacing: .08em; }
+.io-tag { font-size: 12px; color: #a8d8b6; border: 1px solid #24402E; border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
+.io-d { margin: 4px 0 0; color: #eef1f3; font-size: 15px; }
+.bits { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 6px; }
+@container (min-width: 560px) { .bits { grid-template-columns: repeat(8, 1fr); } }
+.bit { display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: 4px 6px 5px; border-radius: 8px; border: 1px solid #2C3136;
+  background: #151A1D; color: #9aa4ab; text-align: left; font: inherit; min-height: 44px; }
+.bit.on { background: #173823; border-color: #3DDC84; color: #eafff0; }
+.bit.none { opacity: .55; }
+.bit.sel { box-shadow: 0 0 0 2px #FFB74D; }
+.b-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; }
+.b-no { color: #8A9199; }
+.b-val { font: 700 15px/1 ui-monospace, "Droid Sans Mono", monospace; }
+.bit.on .b-val { color: #8CFFA6; }
+.b-name { font: 600 13px/1.2 ui-monospace, "Droid Sans Mono", monospace; overflow-wrap: anywhere; }
+.b-name small { font-size: 11px; font-weight: 400; margin-left: 2px; color: #8A9199; }
+.bit.on .b-name small { color: #a8d8b6; }
+.b-sub { font-size: 10px; color: #8A9199; overflow-wrap: anywhere; }
+.io-note { margin: 6px 0 0; font-size: 12px; color: #9aa4ab; }
+.io-more { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #1A1F22; border: 1px solid #3a3326; font-size: 14px; }
+.io-more p { margin: 0 0 4px; }
+.io-more ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.io-more li b { color: var(--err); font-family: ui-monospace, "Droid Sans Mono", monospace; }
+.io-c { color: #9aa4ab; font-size: 12px; }
+.io-l { display: block; color: #dfe3e6; font-size: 13px; }
+
 /* 안내 (일반 폰 배치의 빈 공간) */
 .hint { margin: auto; text-align: center; color: var(--idle); font-size: 13px; line-height: 20px; }
 .hint b { display: block; font-size: 16px; color: var(--idle); margin-bottom: 6px; }
@@ -171,7 +201,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
       <div id="area">
         <div class="hint" id="hint">
           <b>WBVF 키패드</b>
-          <span id="hintText">케이블을 꽂으면 자동으로 접속합니다<br>처음 한 번은 '접속'을 눌러 케이블을 고르세요<br>키가 케이블로 나가면 키 둘레가 초록으로 번쩍입니다<br>LCD를 길게 눌렀다 떼면 화면이 복사됩니다<br>'저장'을 누르면 본 화면들이 텍스트 파일로 저장됩니다<br>에러가 뜨면 LCD 바로 아래에 설명이 나옵니다</span>
+          <span id="hintText">케이블을 꽂으면 자동으로 접속합니다<br>처음 한 번은 '접속'을 눌러 케이블을 고르세요<br>키가 케이블로 나가면 키 둘레가 초록으로 번쩍입니다<br>LCD를 길게 눌렀다 떼면 화면이 복사됩니다<br>'저장'을 누르면 본 화면들이 텍스트 파일로 저장됩니다<br>에러가 뜨면 LCD 바로 아래에 설명이 나옵니다<br>I/O 표(INPUT_1 같은 줄)를 보면 비트별 신호 이름이 나옵니다</span>
           <br><button class="ghost" id="btnDemo">체험: 현장 기록 재생</button>
         </div>
         <div class="log" id="logBox" hidden>

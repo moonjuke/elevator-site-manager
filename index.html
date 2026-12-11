@@ -629,7 +629,7 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
     </div>
     <div id="wbvfErrBox" class="elv-login" hidden>
       <h2>WBVF 키패드 에러표</h2>
-      <p class="hint">WBVF TOOL에서 LCD에 에러가 뜨면 바로 아래에 조건·동작·점검을 보여 주는 표입니다. 공개 저장소에는 넣지 않고 팀 서버에만 둡니다. 승인된 팀원이 이 앱을 열면 폰에 받아 두어 기계실(인터넷 안 됨)에서도 나옵니다.</p>
+      <p class="hint">WBVF TOOL에서 LCD에 에러가 뜨면 바로 아래에 조건·동작·점검을, I/O 표(INPUT_1 같은 줄)를 보면 비트별 신호 이름을 보여 주는 표입니다. 공개 저장소에는 넣지 않고 팀 서버에만 둡니다. 승인된 팀원이 이 앱을 열면 폰에 받아 두어 기계실(인터넷 안 됨)에서도 나옵니다.</p>
       <p class="status" id="wbvfErrState" role="status"></p>
       <input type="file" id="wbvfErrFile" accept=".json,application/json" hidden>
       <div class="settings-actions"><button id="wbvfErrUp" class="primary">에러표 파일 올리기</button><button id="wbvfErrDel" hidden>지우기</button></div>
@@ -3047,7 +3047,7 @@ function paintWbvfErr(){
   $("wbvfErrBox").hidden = !team; if (!team) return;
   const ver = window.TEAM_CFG?.wbvfErrVer || 0, x = Team.wbvfErrLocal(), st = $("wbvfErrState");
   st.className = "status";
-  st.textContent = ver && x?.ver === ver ? `이 폰에 받아 둠: 에러 ${x.list.length}개${x.src ? " · " + x.src : ""}`
+  st.textContent = ver && x?.ver === ver ? `이 폰에 받아 둠: 에러 ${x.list.length}개${x.io?.rows?.length ? ` · I/O 신호표 ${x.io.rows.length}줄` : ""}${x.src ? " · " + x.src : ""}`
     : ver ? "팀 에러표가 있습니다. 앱을 새로 열면 이 폰에 받아 둡니다."
     : admin ? "아직 없습니다. 받은 에러표 파일(.json)을 올려 주세요." : "아직 없습니다. 관리자가 올리면 여기에 나옵니다.";
   $("wbvfErrUp").hidden = !admin;
@@ -3059,7 +3059,7 @@ $("wbvfErrFile").onchange = async e => {
   if (!f) return;
   const st = $("wbvfErrState");
   st.textContent = "올리는 중…"; st.className = "status";
-  try { const n = await Team.uploadWbvfErr(JSON.parse(await f.text())); toast(`WBVF 에러표 ${n}개를 올렸습니다. 팀원 폰에는 앱을 열 때 들어갑니다.`); }
+  try { const r = await Team.uploadWbvfErr(JSON.parse(await f.text())); toast(`WBVF 에러표 ${r.n}개${r.io ? `·I/O 신호표 ${r.io}줄` : ""}을 올렸습니다. 팀원 폰에는 앱을 열 때 들어갑니다.`); }
   catch(err){ toast("올리지 못했습니다: " + (err instanceof SyntaxError ? "에러표 파일(.json)이 아닙니다" : (err.message || err))); }
   paintWbvfErr();
 };
