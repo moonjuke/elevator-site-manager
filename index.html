@@ -1550,6 +1550,8 @@ function memoLine(s){
   if (m.pw) bits.push(`<span>출입 비밀번호 있음</span>`);
   if (m.ctrl) bits.push(`<span>제어반 ${esc(m.ctrl)}</span>`);
   if (m.note) bits.push(`<span>${esc(m.note.length>40 ? m.note.slice(0,40)+"…" : m.note)}</span>`);
+  const pn = window.SitePhoto?.count(s.elevNo) || 0;           // 특이사항 사진은 이 폰에만 (photo.js)
+  if (pn) bits.push(`<span>사진 ${pn}장</span>`);
   return `<div class="memo-line">${bits.join("")}<span class="memo-btns"><button class="memo-btn" data-act="memo" data-id="${s.id}">${bits.length?"메모 보기":"메모 쓰기"}</button><button class="memo-btn" data-act="brief" data-id="${s.id}">브리핑 복사</button><button class="memo-btn" data-act="cert" data-id="${s.id}">완료확인서</button>${canMoveTeam() ? `<button class="memo-btn" data-act="team" data-id="${s.id}">팀 옮기기</button>` : ""}</span></div>`;
 }
 let memoSite = null, memoOpen = null;
@@ -1565,6 +1567,7 @@ function openMemo(s){
   $("memoUnitH").textContent = `이 호기 · ${s.custom ? `${s.kind} · 번호 없음` : s.elevNo}`;
   $("mPw").value = m.pw||""; $("mContact").value = m.contact||""; $("mPark").value = m.park||"";
   $("mCtrl").value = m.ctrl||""; $("mNote").value = m.note||"";
+  window.SitePhoto?.mount(s);                                   // 특이사항 사진 (이 폰에만 저장)
   paintMemoBy();
   $("memoSheet").hidden = false;
 }
@@ -2679,6 +2682,8 @@ $("memoSheet").addEventListener("click", e=>{
   }
   if (e.target.id==="memoSheet" || e.target.id==="memoClose"){ $("memoSheet").hidden = true; memoSite = memoOpen = null; }
 });
+/* 특이사항 사진 수가 바뀌면 카드의 '사진 N장'을 새로 그린다 (photo.js) */
+window.addEventListener("sitephoto", ()=>{ if (!loadRunning && state.sites.length) render(); });
 $("mapSheet").addEventListener("click", e=>{
   if (e.target.closest("[data-sheet-navi]") && sheetSite){ const g = geoOf(sheetSite); if (g) startKakaoNavi(buldName(sheetSite), g); $("mapSheet").hidden = true; return; }
   if (e.target.id==="mapSheet" || e.target.id==="mapClose" || e.target.closest(".map-app")) { $("mapSheet").hidden = true; $("mapCopy").textContent = "주소 복사"; }
@@ -3252,6 +3257,7 @@ else load().then(openInsp);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 <script src="qr.js"></script>
+<script src="photo.js"></script>
 <script src="paste.js"></script>
 <script src="detail.js"></script>
 <script src="net.js"></script>
