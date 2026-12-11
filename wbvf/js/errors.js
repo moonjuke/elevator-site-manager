@@ -1,7 +1,7 @@
 // LCD에 뜬 에러(ER_이름 [번호])를 찾아 설명(조건·동작·점검)을 붙임
 //  에러표: 팀 서버(settings/wbvfErr)에만 두고 공개 저장소에는 넣지 않음.
 //    점검 달력 앱에 팀원으로 로그인하면 이 폰 localStorage(wbvf.errTable)에 받아 두어 기계실에서도 씀
-//    모양 { ver, src, list: [{ c: 번호, n: 이름, t: '관통일때' 같은 꼬리표, cond, act, check }] }
+//    모양 { ver, src, list: [{ c: 번호, n: 이름, t: '관통일때' 같은 꼬리표, cond, act, check }], io: I/O 신호표 (io.js) }
 //  폰에서 적거나 고친 설명은 localStorage(wbvf.errNotes)에 따로 두고 그쪽을 먼저 씀
 //  찾는 순서: LCD의 [번호] → 이름. 같은 번호가 둘(표준·관통)이면 이름이 맞는 쪽
 //  나누기 글 모양 (카톡 등으로 주고받기):
@@ -194,7 +194,9 @@ export function mergeNotes(own, incoming, index = EMPTY_INDEX) {
 export function readTable(raw) {
   try {
     const t = JSON.parse(raw);
-    if (t && Array.isArray(t.list)) return { ver: t.ver || 0, src: String(t.src || ""), list: t.list };
+    if (t && Array.isArray(t.list)) {
+      return { ver: t.ver || 0, src: String(t.src || ""), list: t.list, io: t.io && typeof t.io === "object" ? t.io : null };
+    }
   } catch (e) { /* 없음 */ }
   return null;
 }

@@ -239,7 +239,8 @@
   function forgetMemos(){ try { window.memoForget?.(); } catch(e){} try { localStorage.removeItem(WBVF_ERR_KEY); } catch(e){} }
 
   /* WBVF 키패드 에러표 (트러블슈팅 매뉴얼의 에러별 조건·동작·점검). 공개 저장소에 넣지 않고 팀 서버에만 둔다.
-     settings/wbvfErr = { src, list:[{c,n,t,cond,act,check}], by, at }  (관리자만 올림, 승인된 팀원이 읽음 — settings 규칙 그대로)
+     settings/wbvfErr = { src, list:[{c,n,t,cond,act,check}], io, by, at }  (관리자만 올림, 승인된 팀원이 읽음 — settings 규칙 그대로)
+     io = 같은 매뉴얼의 I/O 신호표(INPUT_1 같은 줄의 비트별 신호 이름) — 없어도 됨
      settings/app.wbvfErrVer 가 바뀌었을 때만 받아서 이 기기 localStorage(wbvf.errTable)에 넣는다 → WBVF 키패드(wbvf/)가 기계실에서도 읽음 */
   const WBVF_ERR_KEY = "wbvf.errTable";
   const readWbvfLocal = () => { try { return JSON.parse(localStorage.getItem(WBVF_ERR_KEY)); } catch(e){ return null; } };
@@ -250,7 +251,24 @@
     const d = await db.doc("settings/wbvfErr").get();
     if (!d.exists){ localStorage.removeItem(WBVF_ERR_KEY); return; }
     const x = d.data();
-    localStorage.setItem(WBVF_ERR_KEY, JSON.stringify({ ver, src: x.src || "", list: x.list || [], at: Date.now() }));
+    localStorage.setItem(WBVF_ERR_KEY, JSON.stringify({ ver, src: x.src || "", list: x.list || [], io: x.io || null, at: Date.now() }));
+  }
+  // I/O 신호표: 줄 { k, g, p, b:[8칸] 또는 d, alt } · 단자 설명 terms. 모양만 맞춰 남김
+  const str = (v, n = 200) => String(v ?? "").slice(0, n);
+  function cleanWbvfIo(io){
+    if (!io || !Array.isArray(io.rows)) return null;
+    const side = a => !a ? null : Array.isArray(a.b) ? (a.b.length === 8 ? { p:Number(a.p) || 0, b:a.b.map(x => str(x, 40)) } : null)
+      : a.d ? { p:Number(a.p) || 0, d:str(a.d) } : null;
+    const rows = io.rows.filter(r => r && r.k && (Array.isArray(r.b) ? r.b.length === 8 : r.d)).slice(0, 300).map(r => {
+      const o = { k:str(r.k, 30), g:str(r.g, 40), p:Number(r.p) || 0 };
+      if (Array.isArray(r.b)) o.b = r.b.map(x => str(x, 40)); else o.d = str(r.d);
+      const alt = side(r.alt); if (alt) o.alt = alt;
+      return o;
+    });
+    if (!rows.length) return null;
+    const terms = {};
+    for (const [k, t] of Object.entries(io.terms || {}).slice(0, 100)) if (t && t.d) terms[str(k, 20)] = { p:Number(t.p) || 0, o:str(t.o, 40), d:str(t.d) };
+    return { src:str(io.src), legend:str(io.legend), rows, terms };
   }
   T.wbvfErrLocal = readWbvfLocal;
   // 관리자: 에러표 파일(JSON { src, list }) 올리기 / 지우기
@@ -258,13 +276,13 @@
     const list = (table?.list || []).filter(e => e && e.n && Number.isFinite(Number(e.c)))
       .map(e => ({ c:Number(e.c), n:String(e.n), t:String(e.t || ""), cond:String(e.cond || ""), act:String(e.act || ""), check:String(e.check || "") }));
     if (!list.length) throw new Error("에러표 파일이 아닙니다 (에러 목록이 없음)");
-    const src = String(table.src || "");
-    await db.doc("settings/wbvfErr").set({ src, list, by:T.user.uid, at:ts() });
+    const src = String(table.src || ""), io = cleanWbvfIo(table.io);
+    await db.doc("settings/wbvfErr").set({ src, list, io, by:T.user.uid, at:ts() });
     const ver = Date.now();
     await db.doc("settings/app").set({ wbvfErrVer: ver }, { merge:true });
     window.TEAM_CFG = { ...(window.TEAM_CFG || {}), wbvfErrVer: ver };
-    localStorage.setItem(WBVF_ERR_KEY, JSON.stringify({ ver, src, list, at: Date.now() }));
-    return list.length;
+    localStorage.setItem(WBVF_ERR_KEY, JSON.stringify({ ver, src, list, io, at: Date.now() }));
+    return { n: list.length, io: io ? io.rows.length : 0 };
   };
   T.clearWbvfErr = async () => {
     await db.doc("settings/app").set({ wbvfErrVer: 0 }, { merge:true });
