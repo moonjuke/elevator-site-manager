@@ -1,17 +1,19 @@
 // WBVF 키패드 (웹) — 갤럭시 폰 크롬에서 USB-RS232(FTDI) 케이블로 현대 WBVF 제어반에 접속
 // 통신 규칙·키 보내기·LCD 해석·현장 기록은 안드로이드 앱 0.5.2와 같음
-// 웹에만 있는 것: 조합 키(ESC+ENT, ▲+ENT), LCD에 뜬 에러의 설명(조건·동작·점검), I/O 표 줄의 비트별 신호 이름
+// 웹에만 있는 것: 조합 키(ESC+ENT, ▲+ENT), LCD에 뜬 에러의 설명(조건·동작·점검), I/O 표 줄의 비트별 신호 이름,
+//   키가 안 먹는 보드 시험(통신 형식·받기 오류 수·직접 보내기·값 차례로 보내기)
 import { LcdParser, isIcon, levelMask, ICON_UP, ICON_DOWN, toHex } from "./lcd.js";
 import { ScreenHistory } from "./history.js";
 import { fileName, recordText, formatTime, clockParts } from "./record.js";
-import { FtdiPort, FTDI_VENDOR_ID, chipName, chipModel } from "./ftdi.js";
+import { FtdiPort, FTDI_VENDOR_ID, chipName, chipModel, formatName, errorTotal } from "./ftdi.js";
 import { KeySender, POLL_BYTES } from "./sender.js";
 import { findErrors, lookup, buildIndex, readTable, normName, nameFits, exportText, parseText, mergeNotes, FIELDS, EMPTY_INDEX } from "./errors.js";
 import { buildIo, findIo, cellOf, diffBits, termOf, mentions, ioKey, EMPTY_IO } from "./io.js";
+import { Probe, PRESETS, parseHex, parseTemplate, hex as hexOf } from "./probe.js";
 
 const TABLE_KEY = "wbvf.errTable"; // 점검 달력 앱(team.js)이 팀 서버에서 받아 넣음
 
-const APP_VERSION = "웹 1.3";
+const APP_VERSION = "웹 1.4";
 const LOG_MAX = 300;
 const SAVE_LOG_MAX = 4000;
 const NEW_SITE_GAP_MS = 10 * 60 * 1000; // 오래 끊겼다 다시 접속하면 새 현장
@@ -23,7 +25,8 @@ const app = $("app");
 const usbOk = "usb" in navigator && window.isSecureContext;
 
 // ---------------------------------------------------------------- 설정 (이 폰에만 저장)
-const DEFAULTS = { baud: 115200, pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, combo: true, layout: "auto", showLog: false, lcdScale: 1, keyScale: 1 };
+const DEFAULTS = { baud: 115200, format: "8N1", pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, combo: true, layout: "auto", showLog: false, lcdScale: 1, keyScale: 1,
+  probeMode: false, probePreset: "panel", probePress: "20 ??", probeRelease: "00 31", probeFrom: 0 };
 
 // 키 누름 확인: 누르는 순간 진동·초록 바탕(짧게 눌러도 이만큼은 보이게), 케이블로 나가면 둘레가 번쩍
 const VIBE_PRESS = 40;
@@ -66,7 +69,9 @@ const sender = new KeySender((bytes, log, note) => {
   p.write(bytes)
     .then(() => {
       if (keyCode) flashKey(keyCode, "sent", SENT_FLASH_MS);
+      // 키 시험 줄을 켜면 접속 신호·계속 누름 재전송도 남김 (보드가 무엇을 받았는지 다 보이게)
       if (log) addLog("TX " + toHex(bytes) + (note ? ` (${note})` : ""));
+      else if (settings.probeMode) addLog("TX " + toHex(bytes) + (keyCode ? " (계속 누름)" : " (접속 신호)"));
     })
     .catch((e) => {
       addLog("TX 실패: " + (e.message || e.name));
@@ -76,6 +81,20 @@ const sender = new KeySender((bytes, log, note) => {
       toast("키를 보내지 못했습니다. 케이블을 확인하세요");
     });
 }, settings);
+
+// 키 시험: 값 차례로 보내기 (화면이 바뀌면 멈춤)
+const probe = new Probe((bytes, note) => {
+  const p = port;
+  if (!p) return;
+  p.write(bytes)
+    .then(() => addLog("TX " + toHex(bytes) + ` (${note})`))
+    .catch((e) => addLog("TX 실패: " + (e.message || e.name)));
+});
+let probeBase = ""; // 시작·이어 갈 때의 화면 (이것과 달라지면 멈춤)
+let probeHit = null; // { at, values:[...] } 화면이 바뀌어 멈춘 때
+let probeHits = 0;
+let probeCheck = 0;
+let errLogged = 0; // 마지막으로 로그에 남긴 받기 오류 수
 
 function buzz(pattern) {
   if (settings.vibrate && navigator.vibrate) navigator.vibrate(pattern);
@@ -442,6 +461,7 @@ function onData(bytes) {
   if (parser.feed(bytes)) {
     renderLcd();
     if (!demo) history.record(Date.now(), parser.lines());
+    if (probe.running) watchProbe(performance.now());
   }
   lastRxAt = Date.now();
   if (!demo) addLog("RX " + toHex(bytes));
@@ -487,7 +507,8 @@ function renderStatus() {
   $("stTitle").textContent = title;
   // 좁은 화면(접은 폴드)에서도 다 보이게 칩·속도는 둘째 줄에
   $("stDetail").textContent = noReply ? "제어반 응답 없음 · 통신속도와 케이블을 확인하세요"
-    : connected && !message ? `${chip} · ${settings.baud} bps` : message;
+    : connected && !message ? `${chip} · ${settings.baud} bps` + (formatName(settings.format) !== "8N1" ? " · " + formatName(settings.format) : "") +
+      (port && errorTotal(port.errors) ? ` · 받기 오류 ${errorTotal(port.errors)}` : "") : message;
   $("btnConnect").textContent = connected || state === "CONNECTING" ? "해제" : state === "DEMO" ? "체험 끝" : "접속";
   lcdEl.classList.toggle("on", connected || state === "DEMO");
   for (const k of document.querySelectorAll(".key")) {
@@ -502,7 +523,7 @@ function setState(s, msg = "") {
   message = msg;
   renderStatus();
 }
-setInterval(() => { if (state === "CONNECTED") renderStatus(); }, 1000);
+setInterval(() => { if (state === "CONNECTED") { renderStatus(); renderProbe(); logErrGrowth(); } }, 1000);
 
 // ---------------------------------------------------------------- 접속
 async function connect(fromButton) {
@@ -529,7 +550,7 @@ async function connect(fromButton) {
   setState("CONNECTING", "케이블 설정 중");
   const p = new FtdiPort(device);
   try {
-    await p.open(settings.baud);
+    await p.open(settings.baud, formatName(settings.format));
   } catch (e) {
     try { await p.close(); } catch (e2) { /* 무시 */ }
     const busy = e.name === "NetworkError" || e.name === "InvalidStateError" || /claim/i.test(e.message);
@@ -550,17 +571,25 @@ async function connect(fromButton) {
   chip = chipName(device);
   lastRxAt = 0;
   setState("CONNECTED");
-  addLog(`접속: ${[chip, chipModel(device)].filter(Boolean).join(" ")}, ${settings.baud} bps, 8N1`);
+  addLog(`접속: ${[chip, chipModel(device)].filter(Boolean).join(" ")}, ${settings.baud} bps, ${formatName(settings.format)}`);
+  addLog("설정: " + setupText());
+  errLogged = 0;
   p.start(onData, () => disconnect("ERROR", "통신이 끊겼습니다. 케이블을 확인하세요"));
   sender.reset(performance.now());
   clearInterval(tickTimer);
-  tickTimer = setInterval(() => sender.tick(performance.now()), 10);
+  tickTimer = setInterval(() => {
+    const t = performance.now();
+    if (probe.running) { probe.tick(t); if (!probe.running) probeEnded(); renderProbe(); }
+    else sender.tick(t);
+  }, 10);
   keepAwake(true);
 }
 
 async function disconnect(next = "IDLE", msg = "") {
   const p = port;
   if (!p) { setState(next, msg); return; }
+  // 키 시험 중이면 뗌을 먼저 보내고 멈춤 (port 를 비우기 전에)
+  if (probe.running) { probe.pause(); addLog(`키 시험 멈춤 (접속 해제) · 다음 값 ${probeNextText()}`); }
   port = null;
   p.reading = false; // 케이블이 빠질 때 받기 오류로 한 번 더 끊김 처리하지 않게
   clearInterval(tickTimer);
@@ -571,7 +600,8 @@ async function disconnect(next = "IDLE", msg = "") {
   sender.reset(performance.now());
   releaseKeys();
   await p.close();
-  addLog("접속 해제" + (msg ? ` (${msg})` : ""));
+  addLog("접속 해제" + (msg ? ` (${msg})` : "") + ` · 받기 오류 ${rxErrText(p.errors)}`);
+  renderProbe();
   lastDisconnectAt = Date.now();
   history.cut(lastDisconnectAt);
   keepAwake(false);
@@ -634,6 +664,12 @@ for (const key of document.querySelectorAll(".key")) {
       toast(state === "DEMO" ? "체험 중에는 키가 동작하지 않습니다" : "케이블을 접속한 뒤 누르세요");
       return;
     }
+    if (probe.running) { // 키 시험 중에 키를 누르면 시험은 멈추고 그 키를 보냄
+      probe.pause();
+      addLog(`키 시험 멈춤 (키 누름) · 다음 값 ${probeNextText()}`);
+      sender.reset(performance.now());
+      renderProbe();
+    }
     try { key.setPointerCapture(e.pointerId); } catch (e2) { /* 무시 */ }
     pressed = true;
     downAt = performance.now();
@@ -645,6 +681,141 @@ for (const key of document.querySelectorAll(".key")) {
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) key.addEventListener(ev, up);
   key.addEventListener("contextmenu", (e) => e.preventDefault());
 }
+
+// ---------------------------------------------------------------- 키 시험 (키가 안 먹는 보드)
+// 통신 형식·받기 오류 수를 보여 주고, 값을 직접 보내거나 ?? 자리를 00~FF로 바꿔 차례로 보냄.
+// 화면이 바뀌면 멈추고 바로 앞에 보낸 값을 보여 줌. 어떤 값이 맞는지 미리 아는 것은 없음
+const PROBE_SETTLE_MS = 200;
+const hex2 = (v) => (v & 255).toString(16).toUpperCase().padStart(2, "0");
+const screenKey = () => parser.lines().join("\n");
+function rxErrText(e) {
+  return e ? `프레임 ${e.fe} · 패리티 ${e.pe} · 넘침 ${e.oe} · 끊김 ${e.bi}` : "없음";
+}
+function setupText() {
+  return [
+    `통신 형식 ${formatName(settings.format)}`,
+    `접속 신호 ${settings.pollEnabled ? "켬(1초마다 00 31)" : "끔"}`,
+    `한 번 누르면 한 칸 ${settings.pulseMode ? "켬" : "끔"}`,
+    settings.pulseMode ? `누름 시간 ${settings.pulseMs} ms` : "누름 시간 안 씀(기존 앱 방식)",
+    `조합 키 ${settings.combo ? "켬" : "끔"}`,
+    `키 시험 줄 ${settings.probeMode ? "켬" : "끔"}`,
+  ].join(" · ");
+}
+function planText() {
+  const rel = String(settings.probeRelease || "").trim();
+  return `${String(settings.probePress).trim()}${rel ? " → " + rel : " (뗌 없음)"} · ${hex2(settings.probeFrom)}~FF`;
+}
+function probeNextText() {
+  if (!probe.plan) return "-";
+  return probe.value > probe.plan.to ? "없음(끝)" : `${hexOf(probe.bytesFor(probe.value))} (${probe.done + 1}/${probe.total})`;
+}
+function logErrGrowth() {
+  if (!port || !settings.probeMode) return;
+  const n = errorTotal(port.errors);
+  if (n === errLogged) return;
+  errLogged = n;
+  addLog(`받기 오류 늘어남: ${rxErrText(port.errors)}`);
+}
+// 화면이 바뀌면 다 그려지길 잠깐 기다렸다가 시작 때 화면과 비교
+function watchProbe(at) {
+  if (probeCheck) return;
+  probeCheck = setTimeout(() => {
+    probeCheck = 0;
+    if (!probe.running || screenKey() === probeBase) return;
+    probe.pause();
+    probeHits++;
+    const values = probe.recent(at).map((x) => hexOf(x.bytes));
+    probeHit = { values };
+    addLog(`키 시험: 화면 바뀜 · 바로 앞에 보낸 값 ${values.join(", ")} · 다음 값 ${probeNextText()}`);
+    sender.reset(performance.now());
+    buzz([80, 60, 80]);
+    renderProbe();
+  }, PROBE_SETTLE_MS);
+}
+function probeEnded() {
+  addLog(`키 시험 끝: ${probe.total}개 보냄 · 화면 바뀜 ${probeHits}번`);
+  sender.reset(performance.now());
+  buzz([40, 40, 40]);
+}
+function setText(id, text) {
+  const el = $(id);
+  if (el.textContent !== text) el.textContent = text;
+}
+function renderProbe() {
+  const box = $("probeBox");
+  box.hidden = !settings.probeMode;
+  if (box.hidden) return;
+  const e = port ? port.errors : null;
+  const n = e ? errorTotal(e) : 0;
+  setText("pbInfo", `${formatName(settings.format)} · ` + (!port ? "접속 안 됨" : n ? `받기 오류 ${rxErrText(e)}` : "받기 오류 없음"));
+  $("pbInfo").classList.toggle("bad", n > 0);
+  const ph = probe.phase;
+  setText("pbRun", probe.running ? "멈춤" : ph === "PAUSED" ? "이어서" : "차례로 보내기");
+  $("pbEnd").hidden = !(ph === "PAUSED" || ph === "END");
+  let st;
+  if (probe.running) {
+    const last = probe.sent[probe.sent.length - 1];
+    st = last ? `${hexOf(last.bytes)} 보냄 · ${last.value - probe.plan.from + 1}/${probe.total}` : "시작";
+  } else if (ph === "PAUSED") st = `멈춤 · 다음 ${probeNextText()}`;
+  else if (ph === "END") st = `끝 · ${probe.total}개 보냄 · 화면 바뀜 ${probeHits}번`;
+  else st = planText();
+  setText("pbState", st);
+  const hit = probeHit && (ph === "PAUSED" || ph === "END");
+  $("pbHit").hidden = !hit;
+  if (hit) setText("pbHitText", `화면이 바뀜 ← 바로 앞에 보낸 값: ${probeHit.values.map((v) => v.replace(/ /g, "\u00A0")).join(", ")}(마지막). 하나씩 '보내기'로 다시 확인하세요`);
+}
+$("pbRun").addEventListener("click", () => {
+  const now = performance.now();
+  if (probe.running) {
+    probe.pause();
+    addLog(`키 시험 멈춤 (직접) · 다음 값 ${probeNextText()}`);
+    sender.reset(now);
+  } else if (!port) {
+    toast("케이블을 접속한 뒤 시험하세요");
+  } else if (sender.phase !== "IDLE") {
+    toast("키를 뗀 뒤 다시 누르세요");
+  } else if (probe.phase === "PAUSED") {
+    probeBase = screenKey();
+    probeHit = null;
+    probe.resume(now);
+    addLog(`키 시험 이어서 · ${probeNextText()}`);
+  } else {
+    const err = probe.start({ press: settings.probePress, release: settings.probeRelease, from: settings.probeFrom, to: 255, pressMs: settings.pulseMs }, now);
+    if (err) { toast(err); return; }
+    probeBase = screenKey();
+    probeHit = null;
+    probeHits = 0;
+    addLog(`키 시험 시작: ${planText()} · 누름 ${settings.pulseMs} ms · 쉼 ${probe.plan.gapMs} ms · ${formatName(settings.format)}`);
+  }
+  renderProbe();
+});
+$("pbEnd").addEventListener("click", () => {
+  probe.stop();
+  probeHit = null;
+  addLog("키 시험 그만");
+  sender.reset(performance.now());
+  renderProbe();
+});
+$("pbSend").addEventListener("click", () => {
+  const b = parseHex($("pbHex").value);
+  if (!b) { toast("16진수로 적으세요 (예: 20 04)"); return; }
+  if (!port) { toast("케이블을 접속한 뒤 보내세요"); return; }
+  if (probe.running) { toast("차례로 보내기를 멈춘 뒤 보내세요"); return; }
+  const p = port;
+  p.write(b)
+    .then(() => { addLog("TX " + toHex(b) + " (직접)"); toast(`${hexOf(b)} 보냄`); })
+    .catch((e) => { addLog("TX 실패: " + (e.message || e.name)); toast("보내지 못했습니다. 케이블을 확인하세요"); });
+  store("wbvf.probeHex", $("pbHex").value);
+});
+$("pbHex").value = load("wbvf.probeHex", "");
+$("pbClose").addEventListener("click", () => {
+  if (probe.running || probe.phase === "PAUSED") { probe.stop(); addLog("키 시험 그만 (줄 끔)"); sender.reset(performance.now()); }
+  probeHit = null;
+  settings.probeMode = false;
+  saveSettings();
+  if (port) addLog("설정 바꿈: " + setupText());
+  applyLayout();
+});
 
 // ---------------------------------------------------------------- 배치 (접은·펼친 폴드, 가로)
 function applyLayout() {
@@ -661,9 +832,10 @@ function applyLayout() {
   const ks = Number(settings.keyScale);
   app.style.setProperty("--key-scale", String(ks >= 0.6 && ks <= 1.6 ? ks : 1));
   app.dataset.log = settings.showLog ? "on" : "off";
-  $("hint").hidden = settings.showLog;
+  $("hint").hidden = settings.showLog || settings.probeMode;
   $("logBox").hidden = !settings.showLog;
   if (settings.showLog) scheduleLog();
+  renderProbe();
   sizeLcd();
 }
 addEventListener("resize", applyLayout);
@@ -673,6 +845,16 @@ if (window.visualViewport) visualViewport.addEventListener("resize", applyLayout
 const dlgSettings = $("dlgSettings");
 function fillSettings() {
   $("setBaud").value = String(settings.baud);
+  $("setFormat").value = formatName(settings.format);
+  $("setProbe").checked = settings.probeMode;
+  $("setProbePreset").value = settings.probePreset;
+  // 글자 칸은 적는 중이면 건드리지 않음 (커서가 튀지 않게)
+  const keep = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
+  keep("setProbePress", settings.probePress);
+  keep("setProbeRelease", settings.probeRelease);
+  keep("setProbeFrom", hex2(settings.probeFrom));
+  $("probeTplNote").textContent = parseTemplate(settings.probePress) ? "" : "누름에 ?? 를 한 개 넣어 적으세요 (예: 20 ??)";
+  $("probeRelNote").textContent = !String(settings.probeRelease).trim() || parseHex(settings.probeRelease) ? "" : "뗌은 16진수로 적거나 비우세요 (예: 00 31)";
   $("setPoll").checked = settings.pollEnabled;
   $("setPulse").checked = settings.pulseMode;
   $("setPulseMs").value = String(settings.pulseMs);
@@ -689,7 +871,7 @@ function fillSettings() {
   $("keyScaleLabel").textContent = `키 높이 ${Math.round(settings.keyScale * 100)}% (기본 100%)`;
   $("errTableState").textContent = errTableText();
   $("aboutText").textContent =
-    `버전 ${APP_VERSION} (안드로이드 앱 0.5.2 기능 + 조합 키·에러 설명·I/O 신호 이름)\n` +
+    `버전 ${APP_VERSION} (안드로이드 앱 0.5.2 기능 + 조합 키·에러 설명·I/O 신호 이름·키 시험)\n` +
     "케이블 칩은 FTDI만 됩니다. 크롬에서만 동작합니다.\n" +
     "'한 번 누르면 한 칸'을 끄면 기존 앱 방식입니다 (한 번에 여러 칸 넘어갈 수 있음).\n" +
     "접속 직후 화면 일부가 비어 있으면 ESC를 한 번 누르세요.";
@@ -709,14 +891,37 @@ $("formSettings").addEventListener("input", (e) => {
   if (t.id === "setLog") settings.showLog = t.checked;
   if (t.id === "setScale") settings.lcdScale = Number(t.value) / 100;
   if (t.id === "setKeyScale") settings.keyScale = Number(t.value) / 100;
-  if (t.id === "setBaud") {
-    settings.baud = Number(t.value);
-    if (port) disconnect().then(() => connect(false)); // 바꾼 속도로 다시 접속
+  if (t.id === "setProbe") settings.probeMode = t.checked;
+  if (t.id === "setProbePreset") {
+    settings.probePreset = t.value;
+    const pre = PRESETS.find((x) => x.id === t.value);
+    if (pre) {
+      settings.probePress = pre.press;
+      settings.probeRelease = pre.release;
+      $("setProbePress").value = pre.press; // 글자 칸에 커서가 있어도 바로 바꿈
+      $("setProbeRelease").value = pre.release;
+    }
+  }
+  if (t.id === "setProbePress" || t.id === "setProbeRelease") {
+    if (t.id === "setProbePress") settings.probePress = t.value;
+    else settings.probeRelease = t.value;
+    const pre = PRESETS.find((x) => x.press === settings.probePress.trim() && x.release === settings.probeRelease.trim());
+    settings.probePreset = pre ? pre.id : "custom";
+  }
+  if (t.id === "setProbeFrom" && /^[0-9a-f]{1,2}$/i.test(t.value.trim())) settings.probeFrom = parseInt(t.value.trim(), 16);
+  if (t.id === "setBaud" || t.id === "setFormat") {
+    if (t.id === "setBaud") settings.baud = Number(t.value);
+    else settings.format = formatName(t.value);
+    if (port) disconnect().then(() => connect(false)); // 바꾼 속도·형식으로 다시 접속
   }
   saveSettings();
   fillSettings();
   applyLayout();
   renderStatus();
+});
+$("formSettings").addEventListener("change", (e) => {
+  const id = e.target.id;
+  if (port && ["setPoll", "setPulse", "setPulseMs", "setCombo", "setProbe"].includes(id)) addLog("설정 바꿈: " + setupText());
 });
 $("btnClearLcd").addEventListener("click", () => { parser.clear(); renderLcd(); toast("LCD 화면을 지웠습니다"); });
 $("btnLogCopy").addEventListener("click", async () => {
@@ -752,7 +957,9 @@ function buildRecord() {
   const text = recordText({
     site,
     savedAt: now,
-    connection: state === "CONNECTED" ? `${chip} · ${settings.baud} bps · 8N1` : `연결 안 됨 (설정 ${settings.baud} bps)`,
+    connection: state === "CONNECTED" ? `${chip} · ${settings.baud} bps · ${formatName(settings.format)}` : `연결 안 됨 (설정 ${settings.baud} bps · ${formatName(settings.format)})`,
+    setup: setupText(),
+    rxErrors: port ? `이번 접속 ${rxErrText(port.errors)} (케이블 칩이 오류를 알린 묶음 수)` : null,
     appVersion: APP_VERSION,
     errTable: errTable ? `${errTable.list.length}개 · ${errTable.src || "팀"}` + (ioIdx.size ? ` · I/O 신호표 ${ioIdx.size}줄` : " · I/O 신호표 없음")
       : "없음 (점검 달력 앱에 팀원으로 로그인하면 받음)",

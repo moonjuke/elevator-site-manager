@@ -1,7 +1,7 @@
 // FTDI 칩 직접 제어 (WebUSB) — 앱이 쓰는 usb-serial-for-android FtdiSerialDriver와 같은 설정을 보내는지
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { baudDivisor, stripStatus, FtdiPort, chipName } from "../js/ftdi.js";
+import { baudDivisor, stripStatus, FtdiPort, chipName, formatValue, formatName, countLineErrors, errorTotal } from "../js/ftdi.js";
 
 test("통신속도 값: FTDI 표준 값과 같음", () => {
   assert.deepEqual(pick(baudDivisor(115200)), { value: 0x001A, index: 0 });
@@ -118,4 +118,38 @@ test("보내기는 순서대로", async () => {
 test("칩 이름", () => {
   assert.equal(chipName({ vendorId: 0x0403, productId: 0x6001 }), "FTDI");
   assert.equal(chipName({ vendorId: 0x1a86, productId: 0x7523 }), "USB 0x1A86");
+});
+
+test("통신 형식 값: 8N1 기본, 패리티·스톱 비트 자리", () => {
+  assert.equal(formatValue("8N1"), 0x0008);
+  assert.equal(formatValue("8E1"), 0x0208);
+  assert.equal(formatValue("8O1"), 0x0108);
+  assert.equal(formatValue("8N2"), 0x1008);
+  assert.equal(formatValue("이상한 값"), 0x0008);
+  assert.equal(formatName(undefined), "8N1");
+});
+
+test("통신 형식을 고르면 그 값으로 칩 설정", async () => {
+  const d = fakeDevice();
+  await new FtdiPort(d).open(115200, "8E1");
+  assert.equal(d.log[d.log.length - 1], "ctrl 4 208 1");
+});
+
+test("받기 오류: 패킷마다 상태 둘째 바이트의 오류 비트를 셈", () => {
+  const pk = (status, n = 4) => { const a = new Array(n).fill(0x41); a[0] = 0x01; a[1] = status; return a; };
+  const data = Uint8Array.from([...pk(0x60, 64), ...pk(0x68, 64), ...pk(0x6C, 64), ...pk(0x72, 3)]);
+  const e = countLineErrors(data, 64);
+  assert.deepEqual(e, { fe: 2, pe: 1, oe: 1, bi: 1 });
+  assert.equal(errorTotal(e), 5);
+  assert.equal(errorTotal(countLineErrors(Uint8Array.from([0x01, 0x60]), 64)), 0);
+});
+
+test("받는 중 칩이 알린 오류는 포트에 쌓임 (상태만 온 패킷도)", async () => {
+  const d = fakeDevice({ packets: [[0x01, 0x68], [0x01, 0x60, 0x80, 0x41]] });
+  const port = new FtdiPort(d);
+  await port.open(115200);
+  await new Promise((resolve) => port.start(() => resolve(), () => {}));
+  await port.close();
+  assert.equal(port.errors.fe, 1);
+  assert.equal(errorTotal(port.errors), 1);
 });
