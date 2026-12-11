@@ -252,7 +252,11 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
       <select id="setFormat"><option value="8N1">8N1 (기본, 제어반)</option><option value="8E1">8E1 (짝수 패리티)</option><option value="8O1">8O1 (홀수 패리티)</option><option value="8N2">8N2 (스톱 비트 2)</option></select>
       <span class="note">제어반은 8N1입니다. 다른 보드에서 키가 안 먹을 때만 바꿔 보세요. 형식이 안 맞으면 '받기 오류'가 올라갑니다.</span>
     </div>
-    <label class="row"><span>접속 신호 보내기 (1초마다 00 31)</span><input type="checkbox" id="setPoll"></label>
+    <div class="field">키 보내는 방식
+      <select id="setKeyMode"><option value="panel">제어반 (20 xx)</option><option value="byte">한 바이트 (xx) · 도어 보드 시험용</option></select>
+      <span class="note">제어반은 '제어반' 방식(키 20 xx, 뗌·접속 신호 00 31)입니다. 한 바이트는 키 값만(ESC 01, ▲ 02, ▼ 04, ENT 08) 보내고 뗌·접속 신호로 00을 보냅니다.</span>
+    </div>
+    <label class="row"><span id="pollLabel">접속 신호 보내기 (1초마다 00 31)</span><input type="checkbox" id="setPoll"></label>
     <label class="row"><span>한 번 누르면 한 칸 (권장)</span><input type="checkbox" id="setPulse"></label>
     <label class="row"><span>누를 때 진동</span><input type="checkbox" id="setVibe"></label>
     <div class="field"><span id="pulseLabel">키 누름 시간</span>

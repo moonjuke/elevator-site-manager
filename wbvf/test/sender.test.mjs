@@ -115,3 +115,40 @@ test("조합 키도 길게 누르면 계속 누름", () => {
   assert.ok(hex.filter((h) => h === "20 0a").length >= 3);
   assert.equal(hex.at(-1), "00 31");
 });
+
+test("한 바이트 방식: 키는 xx 하나, 뗌·접속 신호는 00", () => {
+  const { k, sent, run } = rig({ keyMode: "byte" });
+  k.keyDown(KEY.DOWN, 0);
+  k.keyUp(KEY.DOWN);
+  run(1500);
+  assert.deepEqual(at(sent).slice(0, 2), ["04", "00"]);
+  assert.equal(sent[1].note, "뗌");
+  assert.ok(at(sent).slice(2).every((h) => h === "00")); // 그 뒤 1초마다 접속 신호 00
+  assert.ok(sent.length >= 3);
+});
+
+test("한 바이트 방식 길게 누르기: xx 를 다시 보내고 손 떼면 00", () => {
+  const { k, sent, run } = rig({ keyMode: "byte" });
+  k.keyDown(KEY.ENT, 0);
+  run(1000);
+  k.keyUp(KEY.ENT);
+  run(1300);
+  const hex = at(sent);
+  assert.deepEqual(hex.slice(0, 3), ["08", "00", "08"]); // 한 칸 → 0.6초 뒤 길게
+  assert.equal(sent[2].note, "길게");
+  assert.ok(hex.filter((h) => h === "08").length >= 4);
+  const up = sent.findIndex((x) => x.t >= 1000 && x.hex === "00");
+  assert.equal(sent[up].note, "뗌"); // 손 떼면 바로 00
+  assert.ok(sent[up].t < 1020);
+});
+
+test("보낸 키 값을 넷째 인자로 알려 줌 (뗌·접속 신호는 0)", () => {
+  const codes = [];
+  let t = 0;
+  const k = new KeySender((b, log, note, code) => codes.push(code), { pulseMode: true, pulseMs: 200, pollEnabled: true, keyMode: "byte" });
+  k.reset(0);
+  k.keyDown(KEY.UP, 0);
+  k.keyUp(KEY.UP);
+  for (; t <= 500; t += 10) k.tick(t);
+  assert.deepEqual(codes.slice(0, 2), [KEY.UP, 0]);
+});

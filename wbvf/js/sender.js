@@ -3,6 +3,8 @@
 //  PULSE: 누름 시간(기본 200ms)이 지나면 00 31 → GAP   (한 번 누름 = 정확히 한 칸)
 //  HOLD : 0.12초마다 키 값 재전송, 손가락을 떼면 바로 00 31 → GAP
 //  GAP  : 0.12초 쉬고 IDLE (제어반이 '뗌'을 확실히 보게)
+// 키 보내는 방식(settings.keyMode): panel = 제어반 방식 20 xx, 뗌·접속 신호 00 31 (기본)
+//                                  byte  = 한 바이트 xx, 뗌·접속 신호 00 (도어 보드 시험용)
 
 // 키 값은 비트라 두 키를 함께 누르면 더한 값 (ESC+ENT = 09, ▲+ENT = 0A)
 export const KEY = { ESC: 0x01, UP: 0x02, DOWN: 0x04, ENT: 0x08, ESC_ENT: 0x09, UP_ENT: 0x0A };
@@ -14,10 +16,13 @@ export const MAX_HOLD_MS = 30000;
 export const POLL_MS = 1000;
 export const MAX_PENDING_TAPS = 2;
 
-const keyBytes = (code) => Uint8Array.from([0x20, code]);
+export const BYTE_RELEASE = Uint8Array.from([0x00]);
+export const keyBytes = (code, mode) => (mode === "byte" ? Uint8Array.from([code]) : Uint8Array.from([0x20, code]));
+export const releaseBytes = (mode) => (mode === "byte" ? BYTE_RELEASE : POLL_BYTES);
 
 export class KeySender {
-  // send(bytes, log, note), settings: { pulseMode, pulseMs, pollEnabled } (바뀌면 바로 반영)
+  // send(bytes, log, note, code), settings: { pulseMode, pulseMs, pollEnabled, keyMode } (바뀌면 바로 반영)
+  // code: 보낸 키 값 (뗌·접속 신호면 0)
   constructor(send, settings) {
     this.send = send;
     this.settings = settings;
@@ -48,7 +53,7 @@ export class KeySender {
   }
 
   release(now, note) {
-    this.send(POLL_BYTES, true, note);
+    this.send(releaseBytes(this.settings.keyMode), true, note, 0);
     this.keyOnBoard = false;
     this.lastTx = now;
     this.phase = "GAP";
@@ -65,7 +70,7 @@ export class KeySender {
         if (this.fingerKey !== this.activeKey || now - this.holdStart > MAX_HOLD_MS) {
           this.release(now, this.fingerKey === this.activeKey ? "자동 뗌" : "뗌");
         } else if (now >= this.holdNext) {
-          this.send(keyBytes(this.activeKey), false, "");
+          this.send(keyBytes(this.activeKey, s.keyMode), false, "", this.activeKey);
           this.lastTx = now;
           this.holdNext = now + HOLD_RESEND_MS;
         }
@@ -79,7 +84,7 @@ export class KeySender {
           this.fingerKey === this.activeKey && now - this.fingerSince >= LONG_PRESS_MS;
         if (tap) {
           this.activeKey = tap;
-          this.send(keyBytes(tap), true, "");
+          this.send(keyBytes(tap, s.keyMode), true, "", tap);
           this.lastTx = now;
           if (s.pulseMode) {
             this.keyOnBoard = true;
@@ -90,14 +95,14 @@ export class KeySender {
             this.phaseEnd = now + GAP_MS;
           }
         } else if (longPress) {
-          this.send(keyBytes(this.activeKey), true, "길게");
+          this.send(keyBytes(this.activeKey, s.keyMode), true, "길게", this.activeKey);
           this.keyOnBoard = true;
           this.lastTx = now;
           this.phase = "HOLD";
           this.holdStart = now;
           this.holdNext = now + HOLD_RESEND_MS;
         } else if (s.pollEnabled && now - this.lastTx >= POLL_MS) {
-          this.send(POLL_BYTES, false, "");
+          this.send(releaseBytes(s.keyMode), false, "", 0);
           this.lastTx = now;
         }
       }
