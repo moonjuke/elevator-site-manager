@@ -6,14 +6,14 @@ import { LcdParser, isIcon, levelMask, ICON_UP, ICON_DOWN, toHex } from "./lcd.j
 import { ScreenHistory } from "./history.js";
 import { fileName, recordText, formatTime, clockParts } from "./record.js";
 import { FtdiPort, FTDI_VENDOR_ID, chipName, chipModel, formatName, errorTotal } from "./ftdi.js";
-import { KeySender, POLL_BYTES } from "./sender.js";
+import { KeySender, releaseBytes } from "./sender.js";
 import { findErrors, lookup, buildIndex, readTable, normName, nameFits, exportText, parseText, mergeNotes, FIELDS, EMPTY_INDEX } from "./errors.js";
 import { buildIo, findIo, cellOf, diffBits, termOf, mentions, ioKey, EMPTY_IO } from "./io.js";
 import { Probe, PRESETS, parseHex, parseTemplate, hex as hexOf } from "./probe.js";
 
 const TABLE_KEY = "wbvf.errTable"; // 점검 달력 앱(team.js)이 팀 서버에서 받아 넣음
 
-const APP_VERSION = "웹 1.4";
+const APP_VERSION = "웹 1.5";
 const LOG_MAX = 300;
 const SAVE_LOG_MAX = 4000;
 const NEW_SITE_GAP_MS = 10 * 60 * 1000; // 오래 끊겼다 다시 접속하면 새 현장
@@ -25,7 +25,7 @@ const app = $("app");
 const usbOk = "usb" in navigator && window.isSecureContext;
 
 // ---------------------------------------------------------------- 설정 (이 폰에만 저장)
-const DEFAULTS = { baud: 115200, format: "8N1", pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, combo: true, layout: "auto", showLog: false, lcdScale: 1, keyScale: 1,
+const DEFAULTS = { baud: 115200, format: "8N1", keyMode: "panel", pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, combo: true, layout: "auto", showLog: false, lcdScale: 1, keyScale: 1,
   probeMode: false, probePreset: "panel", probePress: "20 ??", probeRelease: "00 31", probeFrom: 0 };
 
 // 키 누름 확인: 누르는 순간 진동·초록 바탕(짧게 눌러도 이만큼은 보이게), 케이블로 나가면 둘레가 번쩍
@@ -61,10 +61,9 @@ const logLines = [];
 const saveLog = [];
 let saveLogDropped = 0;
 
-const sender = new KeySender((bytes, log, note) => {
+const sender = new KeySender((bytes, log, note, keyCode = 0) => { // keyCode: 키 값이면 그 키, 뗌·접속 신호면 0
   const p = port;
   if (!p) return;
-  const keyCode = bytes[0] === 0x20 ? bytes[1] : 0; // 키 값이면 그 키, 뗌·접속 신호면 0
   if (note === "길게") buzz(VIBE_HOLD);
   p.write(bytes)
     .then(() => {
@@ -508,6 +507,7 @@ function renderStatus() {
   // 좁은 화면(접은 폴드)에서도 다 보이게 칩·속도는 둘째 줄에
   $("stDetail").textContent = noReply ? "제어반 응답 없음 · 통신속도와 케이블을 확인하세요"
     : connected && !message ? `${chip} · ${settings.baud} bps` + (formatName(settings.format) !== "8N1" ? " · " + formatName(settings.format) : "") +
+      (byteKeys() ? " · 한 바이트 키" : "") +
       (port && errorTotal(port.errors) ? ` · 받기 오류 ${errorTotal(port.errors)}` : "") : message;
   $("btnConnect").textContent = connected || state === "CONNECTING" ? "해제" : state === "DEMO" ? "체험 끝" : "접속";
   lcdEl.classList.toggle("on", connected || state === "DEMO");
@@ -595,7 +595,8 @@ async function disconnect(next = "IDLE", msg = "") {
   clearInterval(tickTimer);
   // 제어반이 키를 눌린 상태로 알고 있으면 뗌 신호를 먼저
   if (sender.keyOnBoard) {
-    try { await p.write(POLL_BYTES); addLog("TX 00 31 (접속 해제 전 뗌)"); } catch (e) { /* 케이블이 이미 빠짐 */ }
+    const rel = releaseBytes(settings.keyMode);
+    try { await p.write(rel); addLog(`TX ${toHex(rel)} (접속 해제 전 뗌)`); } catch (e) { /* 케이블이 이미 빠짐 */ }
   }
   sender.reset(performance.now());
   releaseKeys();
@@ -686,6 +687,7 @@ for (const key of document.querySelectorAll(".key")) {
 // 통신 형식·받기 오류 수를 보여 주고, 값을 직접 보내거나 ?? 자리를 00~FF로 바꿔 차례로 보냄.
 // 화면이 바뀌면 멈추고 바로 앞에 보낸 값을 보여 줌. 어떤 값이 맞는지 미리 아는 것은 없음
 const PROBE_SETTLE_MS = 200;
+const byteKeys = () => settings.keyMode === "byte";
 const hex2 = (v) => (v & 255).toString(16).toUpperCase().padStart(2, "0");
 const screenKey = () => parser.lines().join("\n");
 function rxErrText(e) {
@@ -694,7 +696,8 @@ function rxErrText(e) {
 function setupText() {
   return [
     `통신 형식 ${formatName(settings.format)}`,
-    `접속 신호 ${settings.pollEnabled ? "켬(1초마다 00 31)" : "끔"}`,
+    `키 방식 ${byteKeys() ? "한 바이트(xx, 뗌 00)" : "제어반(20 xx, 뗌 00 31)"}`,
+    `접속 신호 ${settings.pollEnabled ? `켬(1초마다 ${byteKeys() ? "00" : "00 31"})` : "끔"}`,
     `한 번 누르면 한 칸 ${settings.pulseMode ? "켬" : "끔"}`,
     settings.pulseMode ? `누름 시간 ${settings.pulseMs} ms` : "누름 시간 안 씀(기존 앱 방식)",
     `조합 키 ${settings.combo ? "켬" : "끔"}`,
@@ -846,6 +849,8 @@ const dlgSettings = $("dlgSettings");
 function fillSettings() {
   $("setBaud").value = String(settings.baud);
   $("setFormat").value = formatName(settings.format);
+  $("setKeyMode").value = byteKeys() ? "byte" : "panel";
+  $("pollLabel").textContent = `접속 신호 보내기 (1초마다 ${byteKeys() ? "00" : "00 31"})`;
   $("setProbe").checked = settings.probeMode;
   $("setProbePreset").value = settings.probePreset;
   // 글자 칸은 적는 중이면 건드리지 않음 (커서가 튀지 않게)
@@ -871,7 +876,7 @@ function fillSettings() {
   $("keyScaleLabel").textContent = `키 높이 ${Math.round(settings.keyScale * 100)}% (기본 100%)`;
   $("errTableState").textContent = errTableText();
   $("aboutText").textContent =
-    `버전 ${APP_VERSION} (안드로이드 앱 0.5.2 기능 + 조합 키·에러 설명·I/O 신호 이름·키 시험)\n` +
+    `버전 ${APP_VERSION} (안드로이드 앱 0.5.2 기능 + 조합 키·에러 설명·I/O 신호 이름·키 시험·한 바이트 키)\n` +
     "케이블 칩은 FTDI만 됩니다. 크롬에서만 동작합니다.\n" +
     "'한 번 누르면 한 칸'을 끄면 기존 앱 방식입니다 (한 번에 여러 칸 넘어갈 수 있음).\n" +
     "접속 직후 화면 일부가 비어 있으면 ESC를 한 번 누르세요.";
@@ -892,6 +897,12 @@ $("formSettings").addEventListener("input", (e) => {
   if (t.id === "setScale") settings.lcdScale = Number(t.value) / 100;
   if (t.id === "setKeyScale") settings.keyScale = Number(t.value) / 100;
   if (t.id === "setProbe") settings.probeMode = t.checked;
+  if (t.id === "setKeyMode") {
+    // 바꾸기 전에 보드가 키를 눌린 채로 알고 있으면 원래 방식의 뗌을 먼저
+    if (port && sender.keyOnBoard) port.write(releaseBytes(settings.keyMode)).catch(() => {});
+    settings.keyMode = t.value === "byte" ? "byte" : "panel";
+    sender.reset(performance.now());
+  }
   if (t.id === "setProbePreset") {
     settings.probePreset = t.value;
     const pre = PRESETS.find((x) => x.id === t.value);
@@ -921,7 +932,7 @@ $("formSettings").addEventListener("input", (e) => {
 });
 $("formSettings").addEventListener("change", (e) => {
   const id = e.target.id;
-  if (port && ["setPoll", "setPulse", "setPulseMs", "setCombo", "setProbe"].includes(id)) addLog("설정 바꿈: " + setupText());
+  if (port && ["setKeyMode", "setPoll", "setPulse", "setPulseMs", "setCombo", "setProbe"].includes(id)) addLog("설정 바꿈: " + setupText());
 });
 $("btnClearLcd").addEventListener("click", () => { parser.clear(); renderLcd(); toast("LCD 화면을 지웠습니다"); });
 $("btnLogCopy").addEventListener("click", async () => {
