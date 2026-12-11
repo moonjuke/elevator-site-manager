@@ -51,12 +51,13 @@ export function fileName(site, timeMs, timeZone) {
 
 const screenText = (lines) => lines.map((l) => "|" + l.trimEnd() + "\n").join("");
 
-export function recordText({ site, savedAt, connection, appVersion, current, history, log, logDropped = 0, timeZone }) {
+export function recordText({ site, savedAt, connection, appVersion, errTable, current, history, log, logDropped = 0, timeZone }) {
   let t = "WBVF 키패드 현장 기록\n";
   if (site.trim()) t += `현장: ${site.trim()}\n`;
   t += `저장: ${formatTime("yyyy-MM-dd HH:mm:ss", savedAt, timeZone)}\n`;
   t += `연결: ${connection}\n`;
   t += `앱 버전: ${appVersion}\n`;
+  if (errTable) t += `에러표: ${errTable}\n`; // 이 폰에 에러 설명표가 있었는지 (설명이 안 나올 때 원인 찾기용)
   t += "기호: ▲상승 ▼하강, 착상센서 ☰☱☳☴☶ = 위·가운데·아래 줄, 실선이 켜진 센서\n";
   t += "\n[현재 화면]\n" + screenText(current);
 

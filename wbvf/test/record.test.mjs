@@ -142,3 +142,9 @@ test("빠진 화면 수를 알림", () => {
   });
   assert.ok(t.includes("(앞쪽 화면 7개는 개수 제한으로 빠졌습니다)"));
 });
+
+test("기록 파일에 에러표가 있었는지 남김 (설명이 안 나올 때 원인 찾기용)", () => {
+  const base = { site: "", savedAt: 0, connection: "x", appVersion: "웹", current: screen("A"), history: { entries: [], dropped: 0 }, log: null, timeZone: "Asia/Seoul" };
+  assert.match(recordText({ ...base, errTable: "144개 · WB2020" }), /앱 버전: 웹\n에러표: 144개 · WB2020\n/);
+  assert.doesNotMatch(recordText(base), /에러표/);
+});
