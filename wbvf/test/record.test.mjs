@@ -148,3 +148,11 @@ test("기록 파일에 에러표가 있었는지 남김 (설명이 안 나올 �
   assert.match(recordText({ ...base, errTable: "144개 · WB2020" }), /앱 버전: 웹\n에러표: 144개 · WB2020\n/);
   assert.doesNotMatch(recordText(base), /에러표/);
 });
+
+test("설정·받기 오류 줄은 있을 때만 연결 줄 바로 아래", () => {
+  const base = { site: "", savedAt: 0, connection: "FTDI · 115200 bps · 8E1", appVersion: "웹", current: cur, history: { entries: [], dropped: 0 }, log: null, timeZone: "UTC" };
+  const t = recordText({ ...base, setup: "통신 형식 8E1 · 접속 신호 끔", rxErrors: "이번 접속 프레임 0 · 패리티 3 · 넘침 0 · 끊김 0" });
+  assert.match(t, /연결: FTDI · 115200 bps · 8E1\n설정: 통신 형식 8E1 · 접속 신호 끔\n받기 오류: 이번 접속 프레임 0 · 패리티 3 · 넘침 0 · 끊김 0\n앱 버전: 웹\n/);
+  const u = recordText(base);
+  assert.ok(!u.includes("설정:") && !u.includes("받기 오류:"));
+});

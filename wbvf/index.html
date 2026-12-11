@@ -121,6 +121,21 @@ header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px
 .io-c { color: #9aa4ab; font-size: 12px; }
 .io-l { display: block; color: #dfe3e6; font-size: 13px; }
 
+/* 키 시험 줄 (설정에서 켬): 받기 오류 수 · 직접 보내기 · 값 차례로 보내기 */
+#probeBox { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 4px 8px 8px; border: 1px solid #4a3e24; background: #17150f; border-radius: 12px; }
+.pb-head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.pb-head b { color: var(--warn); flex: none; }
+#pbInfo { flex: 1; font-size: 12px; line-height: 1.3; color: #c9ced3; overflow-wrap: anywhere; }
+#pbInfo.bad { color: var(--bad); font-weight: 600; }
+.pb-head .text { height: 36px; color: #ffd8a8; }
+.pb-row { display: flex; align-items: center; gap: 8px; }
+.pb-row .ghost { flex: none; }
+#pbHex { flex: 1; width: 0; height: 40px; font: 16px ui-monospace, "Droid Sans Mono", monospace; color: #fff; background: #101214; border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; }
+#pbState { flex: 1; font: 13px/1.3 ui-monospace, "Droid Sans Mono", monospace; color: #dfe3e6; overflow-wrap: anywhere; }
+#pbHit { background: #3a2a12; border-radius: 8px; padding: 6px 10px; }
+#pbHitText { font: 600 14px/1.35 ui-monospace, "Droid Sans Mono", monospace; color: #ffd8a8; overflow-wrap: anywhere; }
+.dlg .warn-note { color: var(--warn); }
+
 /* 안내 (일반 폰 배치의 빈 공간) */
 .hint { margin: auto; text-align: center; color: var(--idle); font-size: 13px; line-height: 20px; }
 .hint b { display: block; font-size: 16px; color: var(--idle); margin-bottom: 6px; }
@@ -198,10 +213,16 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
     <div id="left">
       <div id="lcdWrap" role="img" aria-label="LCD 화면"><div id="clock" aria-hidden="true"><span id="clockDate"></span><span id="clockTime"></span></div><div id="lcd"></div></div>
       <section id="errBox" aria-live="polite" hidden></section>
+      <section id="probeBox" hidden aria-label="키 시험">
+        <div class="pb-head"><b>키 시험</b><span id="pbInfo"></span><button class="text" id="pbClose">끄기</button></div>
+        <div class="pb-row"><input type="text" id="pbHex" placeholder="보낼 값 (예: 20 04)" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="ghost" id="pbSend">보내기</button></div>
+        <div class="pb-row"><button class="ghost" id="pbRun">차례로 보내기</button><span id="pbState"></span><button class="ghost" id="pbEnd" hidden>그만</button></div>
+        <div class="pb-row" id="pbHit" hidden><span id="pbHitText"></span></div>
+      </section>
       <div id="area">
         <div class="hint" id="hint">
           <b>WBVF 키패드</b>
-          <span id="hintText">케이블을 꽂으면 자동으로 접속합니다<br>처음 한 번은 '접속'을 눌러 케이블을 고르세요<br>키가 케이블로 나가면 키 둘레가 초록으로 번쩍입니다<br>LCD를 길게 눌렀다 떼면 화면이 복사됩니다<br>'저장'을 누르면 본 화면들이 텍스트 파일로 저장됩니다<br>에러가 뜨면 LCD 바로 아래에 설명이 나옵니다<br>I/O 표(INPUT_1 같은 줄)를 보면 비트별 신호 이름이 나옵니다</span>
+          <span id="hintText">케이블을 꽂으면 자동으로 접속합니다<br>처음 한 번은 '접속'을 눌러 케이블을 고르세요<br>키가 케이블로 나가면 키 둘레가 초록으로 번쩍입니다<br>LCD를 길게 눌렀다 떼면 화면이 복사됩니다<br>'저장'을 누르면 본 화면들이 텍스트 파일로 저장됩니다<br>에러가 뜨면 LCD 바로 아래에 설명이 나옵니다<br>I/O 표(INPUT_1 같은 줄)를 보면 비트별 신호 이름이 나옵니다<br>키가 안 먹는 보드는 설정 → '키 시험 줄 보이기'</span>
           <br><button class="ghost" id="btnDemo">체험: 현장 기록 재생</button>
         </div>
         <div class="log" id="logBox" hidden>
@@ -227,6 +248,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
     <div class="field">통신속도 (bps)
       <select id="setBaud"><option>2400</option><option>9600</option><option>19200</option><option>57600</option><option>115200</option></select>
     </div>
+    <div class="field">통신 형식 (데이터·패리티·스톱 비트)
+      <select id="setFormat"><option value="8N1">8N1 (기본, 제어반)</option><option value="8E1">8E1 (짝수 패리티)</option><option value="8O1">8O1 (홀수 패리티)</option><option value="8N2">8N2 (스톱 비트 2)</option></select>
+      <span class="note">제어반은 8N1입니다. 다른 보드에서 키가 안 먹을 때만 바꿔 보세요. 형식이 안 맞으면 '받기 오류'가 올라갑니다.</span>
+    </div>
     <label class="row"><span>접속 신호 보내기 (1초마다 00 31)</span><input type="checkbox" id="setPoll"></label>
     <label class="row"><span>한 번 누르면 한 칸 (권장)</span><input type="checkbox" id="setPulse"></label>
     <label class="row"><span>누를 때 진동</span><input type="checkbox" id="setVibe"></label>
@@ -245,6 +270,17 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
     <div class="field"><span id="keyScaleLabel">키 높이</span><input type="range" id="setKeyScale" min="60" max="160" step="10">
       <span class="note">세로 화면에서 키 높이를 바꿉니다. 가로 화면은 자동입니다.</span>
     </div>
+    <h3>키가 안 먹는 보드 시험</h3>
+    <label class="row"><span>키 시험 줄 보이기 (LCD 아래)</span><input type="checkbox" id="setProbe"></label>
+    <p class="note">켜면 LCD 아래에 받기 오류 수, 값 직접 보내기, 값 차례로 보내기가 나오고, 접속 신호까지 통신 로그에 남습니다.
+'차례로 보내기'는 누름의 ?? 자리를 시작 값부터 FF까지 하나씩 바꿔 보내고(누름 시간은 위 설정, 값 사이 0.3초), 화면이 바뀌면 멈춰 바로 앞에 보낸 값을 보여 줍니다. 어떤 값이 맞는지는 모르고, 보드가 반응하는 값을 찾으려고 차례로 보내 보는 것입니다.</p>
+    <div class="field">차례로 보낼 모양
+      <select id="setProbePreset"><option value="panel">20 ?? 뒤 00 31 (제어반 모양에서 값만 바꿈)</option><option value="one">?? 한 바이트만 (뗌 없음)</option><option value="custom">직접 적기 (아래 칸)</option></select>
+    </div>
+    <div class="field">누름 (?? 자리가 바뀜)<input type="text" id="setProbePress" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="note" id="probeTplNote"></span></div>
+    <div class="field">뗌 (비우면 안 보냄)<input type="text" id="setProbeRelease" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="note" id="probeRelNote"></span></div>
+    <div class="field">시작 값 (16진수 00~FF)<input type="text" id="setProbeFrom" maxlength="2" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+    <p class="note warn-note">⚠ 카를 세우고(점검·수동 운전) 도어 주변에 사람이 없을 때만 시험하세요. 화면이 바뀌면 그 화면에서 더 들어가지 말고 기록을 저장하세요. 시험이 끝나면 이 줄을 끄고 통신 형식을 8N1로 되돌린 뒤, 보드 화면과 도어 동작이 원래대로인지 확인하고 운행에 복귀하세요.</p>
     <h3>에러 설명</h3>
     <p class="note">LCD에 에러(ER_이름 [번호])가 뜨면 LCD 아래에 조건·동작·점검이 나옵니다. 설명은 팀 에러표(관리자가 점검 달력 설정에서 올림)에서 찾고, 점검 달력 앱에 팀원으로 로그인하면 이 폰에 받아 두어 기계실에서도 나옵니다. 에러표에 없는 에러는 '설명 적기'로 이 폰에 적어 둡니다.</p>
     <p class="note" id="errTableState"></p>
