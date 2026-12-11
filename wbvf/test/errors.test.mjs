@@ -15,12 +15,15 @@ const TABLE = [
   { c: 89, n: "ER_DOOR BYPASS", t: "", cond: "BYPASS 감지", act: "기동 불능", check: "BYPASS 결선" },
   { c: 89, n: "ER_RDOOR INV", t: "", cond: "REAR 도어 인버터 에러", act: "기동 불능", check: "REAR 도어 인버터" },
   { c: 136, n: "ER_RMS_COMM", t: "", cond: "RMS 통신 이상", act: "에러 모니터링 용", check: "RMS DATA / COMM STATUS" },
+  { c: 2, n: "ER_SAFETY", t: "", cond: "안전 회로 신호 없음", act: "비상 정지", check: "안전 회로" },
+  { c: 86, n: "ER_HATCH2", t: "", cond: "HATCH 인터록 없음", act: "기동 불능", check: "HATCH" },
+  { c: 148, n: "INSPECT_SWITCH_ON", t: "", cond: "수동 전환 모니터링", act: "기록용", check: "" },
 ];
 const IDX = buildIndex(TABLE);
 
 test("현장 기록 화면: 넷째 줄 ER_RMS_COMM [136]", () => {
   const lines = screen("▼    5(5  )06:08:19", "Auto_Drive", "RUN_DOWN", "ER_RMS_COMM    [136]");
-  assert.deepEqual(findErrors(lines), [{ name: "ER_RMS_COMM", num: "136", cut: false, maybe: false }]);
+  assert.deepEqual(findErrors(lines), [{ name: "ER_RMS_COMM", num: "136", cut: false, maybe: false, state: "" }]);
 });
 
 test("번호 앞 0은 뗌, 번호가 아직 안 왔으면 빈칸, 이름 안 띄어쓰기도 이름", () => {
@@ -32,7 +35,7 @@ test("번호 앞 0은 뗌, 번호가 아직 안 왔으면 빈칸, 이름 안 띄
 test("에러가 없거나 다른 낱말 안의 ER_는 무시, ER_ 없는 [번호] 줄은 maybe", () => {
   assert.deepEqual(findErrors(screen("Auto_Drive", "Door_Opening", "OVER_LOAD", "")), []);
   assert.deepEqual(findErrors(screen("ER_", "", "", "")), []);
-  assert.deepEqual(findErrors(screen("DISABLE_AUTO   [040]")), [{ name: "DISABLE_AUTO", num: "40", cut: false, maybe: true }]);
+  assert.deepEqual(findErrors(screen("DISABLE_AUTO   [040]")), [{ name: "DISABLE_AUTO", num: "40", cut: false, maybe: true, state: "" }]);
 });
 
 test("같은 에러는 한 번, 여러 에러는 화면 순서대로, 줄 끝에서 잘린 이름은 cut", () => {
@@ -107,6 +110,29 @@ test("합치기: 새것·바뀐 것만 세고, 에러표와 같으면 따로 안
 test("저장된 에러표 읽기: 깨졌으면 null", () => {
   assert.equal(readTable(null), null);
   assert.equal(readTable("{깨짐"), null);
-  assert.equal(readTable(JSON.stringify({ ver: 3, src: "WB2020", list: TABLE })).list.length, 7);
+  assert.equal(readTable(JSON.stringify({ ver: 3, src: "WB2020", list: TABLE })).list.length, TABLE.length);
   assert.equal(normName("ER_ MC1/MC3 _OFF"), "ERMC1/MC3OFF");
+});
+
+// 2026-12-11 신풍초 현장 기록: SYSTEM MENU > FAULT ANALYSIS > FAULT HISTORY > VIEW ALL
+test("고장 이력 화면: [순번]이름 다음 줄 CODE: 번호, ON/OFF", () => {
+  const lines = screen(" ☰ Auto_Drive      4", "Door_Closed", "[4095]ER_HATCH2", "CODE: 86, OFF");
+  assert.deepEqual(findErrors(lines), [{ name: "ER_HATCH2", num: "86", cut: false, maybe: false, state: "OFF" }]);
+  assert.equal(findErrors(screen("", "", "[4083]ER_ESTOP_SW", "CODE:  7,  ON"))[0].state, "ON");
+});
+
+test("고장 이력: ER_ 없는 이름도 CODE 번호로 (INSPECTION_ON = 148 INSPECT_SWITCH_ON)", () => {
+  const [e] = findErrors(screen("", "Door_Closed", "[4092]INSPECTION_ON", "CODE:148, OFF"));
+  assert.deepEqual([e.name, e.num, e.maybe], ["INSPECTION_ON", "148", false]);
+  assert.equal(resolve(e, IDX).n, "INSPECT_SWITCH_ON");
+});
+
+test("고장 이력: 메뉴 화면이나 순번 없는 줄의 CODE는 에러 아님", () => {
+  assert.deepEqual(findErrors(screen("", "", "→[1]INVERTER MENU", " [2]SYSTEM  MENU")), []);
+  assert.deepEqual(findErrors(screen("", "", "INVERTER DATA", "CODE: 22")), []);
+});
+
+test("이름과 번호가 다르면 이름을 믿음 (줄이 바뀌는 사이 이전 CODE가 남은 순간)", () => {
+  const [e] = findErrors(screen("", "", "[4093]ER_SAFETY", "CODE: 86,  ON"));
+  assert.equal(resolve(e, IDX).n, "ER_SAFETY");
 });

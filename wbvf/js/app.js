@@ -6,11 +6,11 @@ import { ScreenHistory } from "./history.js";
 import { fileName, recordText, formatTime, clockParts } from "./record.js";
 import { FtdiPort, FTDI_VENDOR_ID, chipName, chipModel } from "./ftdi.js";
 import { KeySender, POLL_BYTES } from "./sender.js";
-import { findErrors, lookup, buildIndex, readTable, normName, exportText, parseText, mergeNotes, FIELDS, EMPTY_INDEX } from "./errors.js";
+import { findErrors, lookup, buildIndex, readTable, normName, nameFits, exportText, parseText, mergeNotes, FIELDS, EMPTY_INDEX } from "./errors.js";
 
 const TABLE_KEY = "wbvf.errTable"; // 점검 달력 앱(team.js)이 팀 서버에서 받아 넣음
 
-const APP_VERSION = "웹 1.1";
+const APP_VERSION = "웹 1.2";
 const LOG_MAX = 300;
 const SAVE_LOG_MAX = 4000;
 const NEW_SITE_GAP_MS = 10 * 60 * 1000; // 오래 끊겼다 다시 접속하면 새 현장
@@ -177,10 +177,26 @@ let errShown = [];
 let errSig = null;
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
+// 보드는 한 화면을 여러 조각으로 그림(이름 줄 → 16~50ms 뒤 CODE 줄). 그리는 도중 모습(ER_SAFEP_SW, 이전 CODE 번호)에
+// 설명이 깜빡이거나 잘못 붙지 않게, 에러 줄이 바뀌면 ERR_SETTLE_MS 동안 그대로일 때 바꿈
+const ERR_SETTLE_MS = 150;
+let errWait = 0;
+let errWaitSig = null;
+const errSigOf = (found) => found.map((e) => e.name + "/" + e.num + "/" + e.cut + "/" + e.state).join(",");
 function renderErrors(lines, force) {
   const found = findErrors(lines);
-  const sig = found.map((e) => e.name + "/" + e.num + "/" + e.cut).join(",");
-  if (sig === errSig && !force) return;
+  const sig = errSigOf(found);
+  if (!force) {
+    if (sig === errSig) { clearTimeout(errWait); errWaitSig = null; return; }
+    if (sig !== errWaitSig) {
+      errWaitSig = sig;
+      clearTimeout(errWait);
+      errWait = setTimeout(() => { errWaitSig = null; renderErrors(parser.lines(), true); }, ERR_SETTLE_MS);
+    }
+    return;
+  }
+  clearTimeout(errWait);
+  errWaitSig = null;
   errSig = sig;
   // ER_ 없이 [번호]로 끝나는 줄은 에러표에 맞는 이름이 있을 때만
   const errs = found.map((e) => ({ ...e, hit: lookup(e, errNotes, errIndex) })).filter((e) => !e.maybe || e.hit);
@@ -191,11 +207,15 @@ function renderErrors(lines, force) {
   box.innerHTML = errs.map((e, i) => {
     const hit = e.hit;
     const entry = hit && hit.entry;
-    const name = entry ? entry.n : hit ? hit.key : e.name;
+    // 제목은 LCD에 보이는 이름. 매뉴얼 이름이 다르면(INSPECTION_ON ↔ INSPECT_SWITCH_ON) 꼬리표로
+    const name = e.cut && entry ? entry.n : e.name;
+    const other = entry && !nameFits(e.name, entry.n) ? entry.n : "";
     const num = e.num || (entry ? String(entry.c) : "");
     const head = `<div class="err-head"><span class="err-name">${esc(name)}</span>` +
       (num ? `<span class="err-num">(${esc(num)})</span>` : "") +
       (entry && entry.t ? `<span class="err-tag">${esc(entry.t)}</span>` : "") +
+      (e.state ? `<span class="err-tag">${esc(e.state)}</span>` : "") +
+      (other ? `<span class="err-tag">매뉴얼: ${esc(other)}</span>` : "") +
       (hit ? `<button type="button" class="text" data-edit="${i}">고치기</button>` : "") + "</div>";
     if (!hit) {
       const why = errTable
@@ -650,6 +670,7 @@ function buildRecord() {
     savedAt: now,
     connection: state === "CONNECTED" ? `${chip} · ${settings.baud} bps · 8N1` : `연결 안 됨 (설정 ${settings.baud} bps)`,
     appVersion: APP_VERSION,
+    errTable: errTable ? `${errTable.list.length}개 · ${errTable.src || "팀"}` : "없음 (점검 달력 앱에 팀원으로 로그인하면 받음)",
     current: parser.lines(),
     history: history.snapshot(now),
     log: $("saveLog").checked ? saveLog.slice() : null,

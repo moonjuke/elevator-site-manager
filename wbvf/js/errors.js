@@ -20,16 +20,39 @@ const hasText = (n) => !!n && FIELDS.some(([k]) => (n[k] || "").trim());
 // 이름 비교용: 대문자, 띄어쓰기·'_' 없앰 ("ER_RUNA OFF" = "ER_RUNA_OFF")
 export const normName = (s) => String(s || "").toUpperCase().replace(/[\s_]+/g, "");
 
-// LCD 네 줄에서 에러 찾기 → [{ name, num, cut, maybe }]
-//  ER_로 시작하는 줄: 이름은 [번호] 앞까지(띄어쓰기 두 칸 이상이면 거기까지)
+// LCD 네 줄에서 에러 찾기 → [{ name, num, cut, maybe, state }]
+//  고장 이력 화면(FAULT HISTORY): "[4095]ER_HATCH2" 다음 줄 "CODE: 86, OFF" → 번호는 CODE 줄, [4095]는 기록 순번
+//    ER_ 없는 이름(INSPECTION_ON)도 CODE 줄이 있으면 에러. state = ON/OFF
+//  운행 화면: "ER_RMS_COMM    [136]" → 이름은 [번호] 앞까지(띄어쓰기 두 칸 이상이면 거기까지)
 //  ER_ 없이 [번호]로 끝나는 줄(DISABLE_AUTO [040] 같은 것): maybe — 에러표에 이름이 맞는 것이 있을 때만 보임
 //  cut: 이름이 줄 끝(20칸)에서 잘렸을 수 있음
 const ER = /(?:^|[^A-Za-z0-9_])(ER_.*?)\s*(?:\[\s*(\d{1,3})\s*\]|$)/;
 const BRACKET = /^\s*(\S.*?)\s*\[\s*(\d{1,3})\s*\]\s*$/;
+const CODE = /^\s*CODE\s*:\s*(\d{1,3})\s*(?:,\s*(ON|OFF))?/i;
+const HIST = /^\s*(?:→\s*)?\[\s*\d+\s*\]\s*(\S.*?)\s*$/;
 export function findErrors(lines) {
   const out = [];
   const seen = new Set();
-  for (const line of lines) {
+  const used = new Set();
+  const add = (e) => {
+    const id = normName(e.name);
+    if (id.length < 4 || seen.has(id)) return;
+    seen.add(id);
+    out.push(e);
+  };
+  lines.forEach((line, r) => {
+    const c = r > 0 && line.match(CODE);
+    if (!c) return;
+    const above = lines[r - 1] || "";
+    const h = above.match(HIST);
+    if (!h && !/(?:^|[^A-Za-z0-9_])ER_/.test(above)) return;
+    const name = (h ? h[1] : above.slice(above.indexOf("ER_"))).split(/\s{2,}/)[0].trim();
+    used.add(r - 1);
+    used.add(r);
+    add({ name, num: String(Number(c[1])), cut: above.length >= 20 && above.trimEnd().length >= 20, maybe: false, state: (c[2] || "").toUpperCase() });
+  });
+  lines.forEach((line, r) => {
+    if (used.has(r)) return;
     let name;
     let num;
     let maybe = false;
@@ -39,19 +62,14 @@ export function findErrors(lines) {
       num = m[2];
     } else {
       const b = line.match(BRACKET);
-      if (!b) continue;
+      if (!b) return;
       name = b[1].split(/\s{2,}/).pop().trim();
       num = b[2];
       maybe = true;
     }
-    if (normName(name).length < 4) continue;
-    const n = num ? String(Number(num)) : "";
-    const id = normName(name) + "/" + n;
-    if (seen.has(id)) continue;
-    seen.add(id);
     const cut = !num && line.trimEnd().length >= line.length && line.length >= 20;
-    out.push({ name, num: n, cut, maybe });
-  }
+    add({ name, num: num ? String(Number(num)) : "", cut, maybe, state: "" });
+  });
   return out;
 }
 
@@ -72,25 +90,24 @@ export function buildIndex(list = []) {
 }
 export const EMPTY_INDEX = buildIndex([]);
 
-const nameFits = (a, b) => {
+export const nameFits = (a, b) => {
   const x = normName(a);
   const y = normName(b);
   return !!x && !!y && (x === y || y.startsWith(x) || x.startsWith(y));
 };
 
 // 에러표에서 이 에러의 항목 찾기
+//  1) 번호가 같고 이름도 맞는 것 2) 이름이 똑같은 것(번호가 다르면 이름을 믿음)
+//  3) 번호만 맞는 것 — 이름이 매뉴얼과 조금 달라도(ER_MC1_OFF ↔ ER_ MC1/MC3 _OFF, INSPECTION_ON ↔ INSPECT_SWITCH_ON)
+//  4) 줄 끝에서 잘린 이름은 앞이 같은 것이 하나뿐일 때만
 export function resolve(err, index = EMPTY_INDEX) {
-  if (err.num) {
-    const cands = index.byCode.get(Number(err.num)) || [];
-    const fit = cands.find((e) => nameFits(err.name, e.n));
-    if (fit) return fit;
-    // ER_로 시작하면 이름이 조금 달라도(ER_MC1_OFF ↔ ER_ MC1/MC3 _OFF) 번호를 믿음
-    if (cands.length && !err.maybe) return cands[0];
-    if (cands.length) return null;
-  }
+  const cands = err.num ? index.byCode.get(Number(err.num)) || [] : [];
+  const fit = cands.find((e) => nameFits(err.name, e.n));
+  if (fit) return fit;
   const k = normName(err.name);
   const exact = index.byName.get(k);
-  if (exact) return exact[0];
+  if (exact) return exact.find((e) => String(e.c) === err.num) || exact[0];
+  if (cands.length && !err.maybe) return cands[0];
   if (err.cut) {
     const keys = [...index.byName.keys()].filter((n) => n.startsWith(k));
     if (keys.length === 1) return index.byName.get(keys[0])[0];
