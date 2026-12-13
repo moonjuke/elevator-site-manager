@@ -284,8 +284,8 @@ html.map-full,html.map-full body{overflow:hidden}
 .top{flex-wrap:wrap;row-gap:8px}.top h1{flex:1 0 auto}.top-r{margin-left:auto;flex-wrap:wrap;justify-content:flex-end;row-gap:6px}
 @media (max-width:360px){.top-r{gap:4px}.top-r .gear{padding:4px 6px}.top-r .qr-open{padding-inline:6px;gap:3px}}
 /* 모바일 상단: 제목 아래 버튼 줄을 같은 너비로 나눠 한눈에 보이게, 팀 칩도 줄바꿈 */
-html[data-layout="phone"] .top,html[data-layout="cover"] .top,html[data-layout="iphone"] .top,html[data-layout="ultra"] .top{flex-direction:column;align-items:stretch}
-html[data-layout="phone"] .top-r,html[data-layout="cover"] .top-r,html[data-layout="iphone"] .top-r,html[data-layout="ultra"] .top-r{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));margin-left:0;gap:6px}
+html[data-layout="phone"] .top,html[data-layout="cover"] .top,html[data-layout="iphone"] .top,html[data-layout="ultra"] .top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+html[data-layout="phone"] .top-r,html[data-layout="cover"] .top-r,html[data-layout="iphone"] .top-r,html[data-layout="ultra"] .top-r{display:grid;grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));margin-left:0;gap:6px}
 html[data-layout="phone"] .top-r>*,html[data-layout="cover"] .top-r>*,html[data-layout="iphone"] .top-r>*,html[data-layout="ultra"] .top-r>*{justify-content:center;text-align:center;padding-block:7px}
 #teamPick{flex-wrap:wrap;overflow-x:visible}
 .sample.live{color:var(--done);background:var(--done-soft)}
@@ -558,8 +558,8 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
 <div class="app">
   <header class="top">
     <h1>내 현장 점검 달력</h1>
+    <button type="button" class="sample" id="modeBadge" aria-haspopup="dialog" title="통신 상태 보기">샘플 데이터</button>
     <div class="top-r">
-      <button type="button" class="sample" id="modeBadge" aria-haspopup="dialog" title="통신 상태 보기">샘플 데이터</button>
       <a class="gear wbvf-open" id="openCert" href="cert/">확인서</a>
       <a class="gear wbvf-open" id="openWbvf" href="wbvf/">WBVF TOOL</a>
       <button class="gear" id="openReport" aria-pressed="false">보고서</button>
