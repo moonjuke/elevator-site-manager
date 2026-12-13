@@ -283,6 +283,11 @@ html.map-full,html.map-full body{overflow:hidden}
 /* 머리글 버튼이 많아 좁은 화면(폰·폴드 커버)에서는 제목을 다 보이게 하고 버튼 줄을 아래로 내린다 */
 .top{flex-wrap:wrap;row-gap:8px}.top h1{flex:1 0 auto}.top-r{margin-left:auto;flex-wrap:wrap;justify-content:flex-end;row-gap:6px}
 @media (max-width:360px){.top-r{gap:4px}.top-r .gear{padding:4px 6px}.top-r .qr-open{padding-inline:6px;gap:3px}}
+/* 모바일 상단: 제목 아래 버튼 줄을 같은 너비로 나눠 한눈에 보이게, 팀 칩도 줄바꿈 */
+html[data-layout="phone"] .top,html[data-layout="cover"] .top,html[data-layout="iphone"] .top,html[data-layout="ultra"] .top{flex-direction:column;align-items:stretch}
+html[data-layout="phone"] .top-r,html[data-layout="cover"] .top-r,html[data-layout="iphone"] .top-r,html[data-layout="ultra"] .top-r{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));margin-left:0;gap:6px}
+html[data-layout="phone"] .top-r>*,html[data-layout="cover"] .top-r>*,html[data-layout="iphone"] .top-r>*,html[data-layout="ultra"] .top-r>*{justify-content:center;text-align:center;padding-block:7px}
+#teamPick{flex-wrap:wrap;overflow-x:visible}
 .sample.live{color:var(--done);background:var(--done-soft)}
 /* 통신 상태 (net.js): 점 색 = 인터넷·팀 서버·공공데이터포털이 지금 되는지. 누르면 자세한 창 */
 button.sample{border:0;line-height:inherit;display:inline-flex;align-items:center;gap:5px;cursor:pointer}
