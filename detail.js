@@ -647,6 +647,7 @@
 .dt-acts button,.dt-acts a{flex:1 1 auto;min-width:88px;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:9px;padding:8px 10px;font-size:calc(13px * var(--fs,1));font-weight:600;text-align:center;text-decoration:none}
 .dt-units{display:flex;flex-direction:column;gap:6px}
 .dt-units-h{font-size:calc(12px * var(--fs,1));color:var(--muted);font-weight:600}
+.dt-units .chips-row{flex-wrap:wrap;overflow-x:visible}
 .dt-units .rchip.out{border-style:dashed}
 .dt-sec{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:6px}
 .dt-sec h3{margin:0;font-size:calc(14.5px * var(--fs,1));display:flex;align-items:baseline;gap:8px}
