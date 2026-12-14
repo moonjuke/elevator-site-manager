@@ -1,7 +1,8 @@
 // WBVF 키패드 (웹) — 갤럭시 폰 크롬에서 USB-RS232(FTDI) 케이블로 현대 WBVF 제어반에 접속
 // 통신 규칙·키 보내기·LCD 해석·현장 기록은 안드로이드 앱 0.5.2와 같음
 // 웹에만 있는 것: 조합 키(ESC+ENT, ▲+ENT), LCD에 뜬 에러의 설명(조건·동작·점검), I/O 표 줄의 비트별 신호 이름,
-//   키가 안 먹는 보드 시험(통신 형식·받기 오류 수·직접 보내기·값 차례로 보내기)
+//   키가 안 먹는 보드 시험(통신 형식·받기 오류 수·직접 보내기·값 차례로 보내기),
+//   테스트 모드(케이블 없이 키를 눌러 현장 기록의 I/O 화면 넘겨 보기)
 import { LcdParser, isIcon, levelMask, ICON_UP, ICON_DOWN, toHex } from "./lcd.js";
 import { ScreenHistory } from "./history.js";
 import { fileName, recordText, formatTime, clockParts } from "./record.js";
@@ -10,10 +11,11 @@ import { KeySender, releaseBytes } from "./sender.js";
 import { findErrors, lookup, buildIndex, readTable, normName, nameFits, exportText, parseText, mergeNotes, FIELDS, EMPTY_INDEX } from "./errors.js";
 import { buildIo, findIo, cellOf, diffBits, termOf, mentions, ioKey, EMPTY_IO } from "./io.js";
 import { Probe, PRESETS, parseHex, parseTemplate, hex as hexOf } from "./probe.js";
+import { IoTest, KEY_NAMES, END as TEST_END } from "./iotest.js";
 
 const TABLE_KEY = "wbvf.errTable"; // 점검 달력 앱(team.js)이 팀 서버에서 받아 넣음
 
-const APP_VERSION = "웹 1.5";
+const APP_VERSION = "웹 1.6";
 const LOG_MAX = 300;
 const SAVE_LOG_MAX = 4000;
 const NEW_SITE_GAP_MS = 10 * 60 * 1000; // 오래 끊겼다 다시 접속하면 새 현장
@@ -50,13 +52,13 @@ const parser = new LcdParser();
 const history = new ScreenHistory();
 let port = null;
 let chip = "";
-let state = "IDLE"; // IDLE, NO_DEVICE, CONNECTING, CONNECTED, ERROR, DEMO
+let state = "IDLE"; // IDLE, NO_DEVICE, CONNECTING, CONNECTED, ERROR, DEMO, TEST
 let message = "";
 let lastRxAt = 0;
 let lastDisconnectAt = 0;
 let tickTimer = 0;
 let wakeLock = null;
-let demo = null;
+let demo = null; // 체험 재생 { i, timer } 또는 테스트 모드 { test }
 const logLines = [];
 const saveLog = [];
 let saveLogDropped = 0;
@@ -499,6 +501,7 @@ function renderStatus() {
     NO_DEVICE: ["--idle", "케이블 없음"],
     ERROR: ["--bad", "연결 끊김"],
     DEMO: ["--warn", "체험 중"],
+    TEST: ["--warn", "테스트 모드"],
     IDLE: ["--idle", "연결 안 됨"],
   };
   const [color, title] = map[state];
@@ -509,14 +512,16 @@ function renderStatus() {
     : connected && !message ? `${chip} · ${settings.baud} bps` + (formatName(settings.format) !== "8N1" ? " · " + formatName(settings.format) : "") +
       (byteKeys() ? " · 한 바이트 키" : "") +
       (port && errorTotal(port.errors) ? ` · 받기 오류 ${errorTotal(port.errors)}` : "") : message;
-  $("btnConnect").textContent = connected || state === "CONNECTING" ? "해제" : state === "DEMO" ? "체험 끝" : "접속";
-  lcdEl.classList.toggle("on", connected || state === "DEMO");
+  $("btnConnect").textContent = connected || state === "CONNECTING" ? "해제" : state === "DEMO" ? "체험 끝" : state === "TEST" ? "테스트 끝" : "접속";
+  lcdEl.classList.toggle("on", connected || state === "DEMO" || state === "TEST");
+  const keysOn = connected || state === "TEST";
   for (const k of document.querySelectorAll(".key")) {
     // disabled 대신 흐리게만: 접속 전에 눌러도 왜 안 되는지 알려 주려고
-    k.classList.toggle("off", !connected);
-    k.setAttribute("aria-disabled", String(!connected));
+    k.classList.toggle("off", !keysOn);
+    k.setAttribute("aria-disabled", String(!keysOn));
   }
   $("btnDemo").hidden = connected || state === "CONNECTING";
+  $("btnTest").hidden = connected || state === "CONNECTING";
 }
 function setState(s, msg = "") {
   state = s;
@@ -619,7 +624,7 @@ if (usbOk) {
 }
 
 $("btnConnect").addEventListener("click", () => {
-  if (state === "DEMO") { stopDemo(); setState("IDLE"); return; }
+  if (state === "DEMO" || state === "TEST") { stopDemo(); setState("IDLE"); return; }
   if (port) disconnect();
   else if (state !== "CONNECTING") connect(true);
 });
@@ -660,6 +665,7 @@ for (const key of document.querySelectorAll(".key")) {
   };
   key.addEventListener("pointerdown", (e) => {
     e.preventDefault();
+    if (!port && demo && demo.test) { pressTest(code, key); return; }
     if (!port) {
       buzz(VIBE_NOT_READY);
       toast(state === "DEMO" ? "체험 중에는 키가 동작하지 않습니다" : "케이블을 접속한 뒤 누르세요");
@@ -1033,13 +1039,58 @@ async function startDemo() {
 function stopDemo() {
   if (!demo) return;
   clearTimeout(demo.timer);
+  if (demo.test) demo.test.stop();
   demo = null;
+  markExpect(0);
   parser.clear();
   renderLcd();
   keepAwake(false);
 }
 $("btnDemo").addEventListener("click", startDemo);
 $("btnDemo2").addEventListener("click", startDemo);
+
+// ---------------------------------------------------------------- 테스트 모드: 케이블 없이 키를 눌러 I/O 화면 넘겨 보기
+// 현장 기록의 화면을 차례로 보여 주고, 다음 화면으로 가는 키에 초록 테두리. 키는 케이블로 나가지 않음
+function markExpect(k) {
+  for (const el of Object.values(keyEls)) el.classList.remove("expect");
+  if (k > 0 && keyEls[k]) keyEls[k].classList.add("expect");
+}
+function testMessage(k) {
+  if (k === TEST_END) return "끝 · 아무 키나 누르면 처음부터";
+  if (k > 0) return `현장 기록 I/O 화면 · 다음 키 ${KEY_NAMES[k]}`;
+  return "현장 기록 I/O 화면 · 화면이 바뀌는 중";
+}
+async function startIoTest() {
+  if (port) { toast("접속 중에는 테스트 모드를 쓸 수 없습니다"); return; }
+  stopDemo();
+  dlgSettings.close();
+  const { IO_TEST } = await import("./iotest-data.js");
+  parser.clear();
+  renderLcd();
+  const test = new IoTest(IO_TEST, {
+    show: (bytes) => { if (demo && demo.test === test) onData(bytes); },
+    expect: (k) => { if (demo && demo.test === test) { markExpect(k); setState("TEST", testMessage(k)); } },
+  });
+  demo = { test, timer: 0 };
+  keepAwake(true);
+  test.start();
+}
+function pressTest(code, key) {
+  const r = demo.test.press(code);
+  key.classList.add("down");
+  setTimeout(() => key.classList.remove("down"), MIN_DOWN_MS);
+  if (r === "wrong") {
+    flashKey(code, "fail", FAIL_FLASH_MS);
+    buzz(VIBE_FAIL);
+    const k = demo.test.expect;
+    toast(k > 0 ? `다음은 ${KEY_NAMES[k]} 키입니다 (초록 테두리)` : "화면이 바뀌기를 기다리세요");
+    return;
+  }
+  buzz(VIBE_PRESS);
+  if (r === "next" || r === "restart") flashKey(code, "sent", SENT_FLASH_MS);
+}
+$("btnTest").addEventListener("click", startIoTest);
+$("btnTest2").addEventListener("click", startIoTest);
 
 // ---------------------------------------------------------------- 알림
 let toastTimer = 0;
