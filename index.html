@@ -81,7 +81,14 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .counts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 14px;font-size:calc(13px * var(--fs,1));color:var(--muted)}
 .counts b{font-family:var(--font-num);font-size:calc(16px * var(--fs,1));margin-left:4px}
 .counts .d b{color:var(--done)} .counts .t b{color:var(--todo)} .counts .m b{color:var(--manual)} .counts .r b{color:var(--risk)}
-.counts button.m,.counts button.r{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.counts button.m,.counts button.r{border:0;background:none;padding:2px 8px;margin:-2px -8px;border-radius:999px;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.counts button.m[aria-pressed="true"]{background:var(--manual);color:var(--surface);text-decoration:none;font-weight:700}
+.counts button.m[aria-pressed="true"] b{color:var(--surface)}
+.counts button.r[aria-pressed="true"]{background:var(--risk);color:var(--surface);text-decoration:none;font-weight:700}
+.counts button.r[aria-pressed="true"] b{color:var(--surface)}
+.tab-error{border:1px solid var(--risk);background:var(--surface);border-radius:12px;padding:16px;margin:12px 0;color:var(--fg)}
+.tab-error b{color:var(--risk)}
+.tab-error p{margin:6px 0 0;color:var(--muted);overflow-wrap:anywhere}
 .bar{height:8px;border-radius:999px;background:var(--todo-soft);overflow:hidden;display:flex}
 .bar i{display:block;flex:none;height:100%;background:var(--done);transition:width .3s}
 .bar i.m{background:var(--manual)}
@@ -671,8 +678,8 @@ html[data-layout="cover"] .kpi{padding:7px 8px}
       <div class="big num" id="rate"></div>
       <div class="counts">
         <span class="d">점검완료<b id="cDone"></b></span>
-        <button type="button" class="m" id="cMan" hidden aria-label="정보센터 미입력 현장 보기">정보센터 미입력<b id="cManN"></b></button>
-        <button type="button" class="r" id="cLate" hidden aria-label="정보센터 입력 10일 초과 현장 보기">10일 초과 입력<b id="cLateN"></b></button>
+        <button type="button" class="m" id="cMan" hidden aria-pressed="false" aria-label="정보센터 미입력 현장만 보기">정보센터 미입력<b id="cManN"></b></button>
+        <button type="button" class="r" id="cLate" hidden aria-pressed="false" aria-label="정보센터 입력 10일 초과 현장만 보기">10일 초과 입력<b id="cLateN"></b></button>
         <span class="t">미점검<b id="cTodo"></b></span>
         <span>전체<b id="cAll"></b></span>
       </div>
@@ -1708,9 +1715,9 @@ function renderSummary(){
   $("monthLabel").textContent = `${state.y}년 ${state.m+1}월`;
   $("rate").innerHTML = `${pct}<small>%</small>`;
   $("cDone").textContent = done; $("cTodo").textContent = todo; $("cAll").textContent = total;
-  $("cMan").hidden = !man; $("cManN").textContent = man;
+  $("cMan").hidden = !man; $("cManN").textContent = man; $("cMan").setAttribute("aria-pressed", ((state.tab==="month"||state.tab==="day") && state.stat==="man"));
   const late = V.checks.filter(STAT.late.f).length;        // 점검일부터 10일 넘게 지나 정보센터에 입력된 현장
-  $("cLate").hidden = !late; $("cLateN").textContent = late;
+  $("cLate").hidden = !late; $("cLateN").textContent = late; $("cLate").setAttribute("aria-pressed", ((state.tab==="month"||state.tab==="day") && state.stat==="late"));
   // 막대: 초록 = 정보센터에 점검 기록이 있는 현장, 보라 = 앱에서 직접 완료만 하고 정보센터에는 아직 기록이 없는 현장
   $("barFill").style.width = (total ? (done-man)/total*100 : 0)+"%";
   $("barMan").style.width = (total ? man/total*100 : 0)+"%";
@@ -2355,8 +2362,13 @@ function render(){
   $("view").className = "tab-"+state.tab;     // "day"를 그대로 쓰면 달력 칸(.day) 스타일이 붙는다
   renderSummary();
   document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===state.tab));
-  ({month:renderMonth, day:renderDay, left:renderLeft, insp:renderInsp})[state.tab]();
-  $("view").insertAdjacentHTML("afterbegin", dueBox() + riskBox());
+  try {
+    ({month:renderMonth, day:renderDay, left:renderLeft, insp:renderInsp})[state.tab]();
+  } catch(e){
+    const tabName = {month:"월별", day:"일자별", left:"남은 현장", insp:"정기검사"}[state.tab] || state.tab;
+    $("view").innerHTML = `<div class="tab-error" role="alert"><b>${tabName} 탭을 표시하지 못했습니다.</b><p>기록 하나에 문제가 있을 수 있습니다. 다른 탭은 그대로 사용할 수 있습니다.</p><p>${esc(e && e.message || e)}</p></div>`;
+  }
+  try { $("view").insertAdjacentHTML("afterbegin", dueBox() + riskBox()); } catch(e){}
   if (qsel && $("siteQ")){ const i = $("siteQ"); i.focus({preventScroll: true}); try { i.setSelectionRange(...qsel); } catch(_){} }
   if (!$("kmap")) drawMap.cur = null;
   if (state.mapFull && !$("kmapWrap")) setMapFull(false);      // 지도가 없는 화면으로 바뀌면 크게 보기도 끝
@@ -2475,7 +2487,7 @@ $("prev").onclick = ()=>goMonth(-1);
 /* 요약의 '정보센터 미입력' 숫자: 월별(일자별이면 그대로)에서 미입력 현장만 모아 보기 */
 function showStat(k){
   if (state.tab !== "month" && state.tab !== "day") state.tab = "month";
-  state.stat = k; render();
+  state.stat = state.stat === k ? "" : k; render();
   document.querySelector("#view .pane, #view .daylist-h")?.scrollIntoView({behavior:"smooth", block:"start"});
 }
 $("cMan").onclick = ()=>showStat("man");
