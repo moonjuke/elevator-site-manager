@@ -248,17 +248,19 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 <dialog id="dlgSettings">
   <form method="dialog" class="dlg" id="formSettings">
     <h2>설정</h2>
+    <h3>연결 보드</h3>
+    <label class="row"><span>자동 (권장) · 화면 보고 고름</span><input type="radio" name="board" value="auto"></label>
+    <label class="row"><span>제어반 (WBVF)</span><input type="radio" name="board" value="panel"></label>
+    <label class="row"><span>도어 컨트롤 (CTW3S2 · GT-DINV 등)</span><input type="radio" name="board" value="byte"></label>
+    <p class="note" id="keyModeNow"></p>
+    <p class="note">자동: LCD 1줄에 'DOOR OPERATOR'가 뜨면 도어 컨트롤, 아니면 제어반 방식으로 키를 보냅니다. 케이블을 옮겨 꽂아도 따라 바뀝니다.
+제어반: 키 20 xx, 뗌·접속 신호 00 31. 도어 컨트롤: 키 한 바이트(ESC 01, ▲ 02, ▼ 04, ENT 08), 뗌·접속 신호 00.</p>
     <div class="field">통신속도 (bps)
       <select id="setBaud"><option>2400</option><option>9600</option><option>19200</option><option>57600</option><option>115200</option></select>
     </div>
     <div class="field">통신 형식 (데이터·패리티·스톱 비트)
       <select id="setFormat"><option value="8N1">8N1 (기본, 제어반)</option><option value="8E1">8E1 (짝수 패리티)</option><option value="8O1">8O1 (홀수 패리티)</option><option value="8N2">8N2 (스톱 비트 2)</option></select>
-      <span class="note">제어반은 8N1입니다. 다른 보드에서 키가 안 먹을 때만 바꿔 보세요. 형식이 안 맞으면 '받기 오류'가 올라갑니다.</span>
-    </div>
-    <div class="field">키 보내는 방식
-      <select id="setKeyMode"><option value="auto">자동 (권장)</option><option value="panel">제어반 (20 xx)</option><option value="byte">한 바이트 (xx)</option></select>
-      <span class="note" id="keyModeNow"></span>
-      <span class="note">자동: LCD 1줄에 'DOOR OPERATOR'가 뜨는 도어 보드(GT-DINV, CTW3S2 등)이면 한 바이트, 아니면 제어반 방식으로 보냅니다. 제어반 방식은 키 20 xx, 뗌·접속 신호 00 31. 한 바이트는 키 값만(ESC 01, ▲ 02, ▼ 04, ENT 08) 보내고 뗌·접속 신호로 00을 보냅니다.</span>
+      <span class="note">제어반·도어 컨트롤 모두 8N1이면 됩니다. 키 시험할 때만 바꾸세요. 형식이 안 맞으면 '받기 오류'가 올라갑니다.</span>
     </div>
     <label class="row"><span id="pollLabel">접속 신호 보내기 (1초마다 00 31)</span><input type="checkbox" id="setPoll"></label>
     <label class="row"><span>한 번 누르면 한 칸 (권장)</span><input type="checkbox" id="setPulse"></label>

@@ -53,9 +53,9 @@ export class BoardWatch {
     return now - this.doorAt <= this.holdMs ? "door" : "";
   }
 
-  // 화면에 쓸 이름: "도어 보드 CTW3S2" (이름을 못 읽었으면 "도어 보드")
+  // 화면에 쓸 이름: "도어 컨트롤 CTW3S2" (이름을 못 읽었으면 "도어 컨트롤")
   label() {
-    return this.name ? `도어 보드 ${this.name}` : "도어 보드";
+    return this.name ? `도어 컨트롤 ${this.name}` : "도어 컨트롤";
   }
 
   // 보드가 바뀌었으면 새 값, 아니면 null (로그·알림을 한 번만 남기려고)

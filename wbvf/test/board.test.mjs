@@ -35,17 +35,17 @@ test("보드 이름은 2줄에서 읽음", () => {
   assert.equal(doorBoardName(PANEL_RUN), "");
 });
 
-test("label: 본 보드 이름으로, 못 읽었으면 '도어 보드'", () => {
+test("label: 본 보드 이름으로, 못 읽었으면 '도어 컨트롤'", () => {
   const w = new BoardWatch();
-  assert.equal(w.label(), "도어 보드");
+  assert.equal(w.label(), "도어 컨트롤");
   w.see(CTW_MENU, 10);
-  assert.equal(w.label(), "도어 보드 CTW3S2");
+  assert.equal(w.label(), "도어 컨트롤 CTW3S2");
   w.see(["  P2 DOOR OPERATOR  ", "01 MONITOR          ", "", ""], 20); // 2줄이 잠깐 덮여도 이름 유지
-  assert.equal(w.label(), "도어 보드 CTW3S2");
+  assert.equal(w.label(), "도어 컨트롤 CTW3S2");
   w.see(DOOR_MENU, 30); // 다른 도어 보드로 옮겨 꽂으면 바뀜
-  assert.equal(w.label(), "도어 보드 GT-DINV");
+  assert.equal(w.label(), "도어 컨트롤 GT-DINV");
   w.reset();
-  assert.equal(w.label(), "도어 보드");
+  assert.equal(w.label(), "도어 컨트롤");
 });
 
 test("제어반 화면은 도어 보드가 아님 (DINV 글자가 있어도)", () => {
