@@ -1,7 +1,7 @@
 // 화면 글자로 도어 보드 알아보기 (키 보내는 방식 '자동')
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isDoorScreen, doorBoardName, BoardWatch, DOOR_HOLD_MS, QuietEscWatch, QUIET_ESC_MS, QUIET_ESC_BOARDS, isDoorMainMenuLine } from "../js/board.js";
+import { isDoorScreen, doorBoardName, BoardWatch, DOOR_HOLD_MS, QuietEscWatch, QUIET_ESC_MS, LINE1_MENU_BOARDS, isDoorMainMenuLine, doorMenuArrow } from "../js/board.js";
 
 // 2026-12-11 기록에 나온 도어 보드 화면 모양 (1·2줄 머리는 모든 화면에 있음)
 const DOOR_FIRST = ["  P3 DOOR OPERATOR  ", "   GT-DINV BOARD    ", "S/W VERSION : V1.02 ", "BOARD CHECK : GOOD  "];
@@ -105,8 +105,8 @@ test("ESC 뒤 무응답: 기다린 시간이 지나도록 받은 것이 없을 �
   assert.equal(w.check(9000), false);
 });
 
-test("ESC 무응답 안내는 기록으로 확인한 보드(CTW3S2)에만", () => {
-  assert.deepEqual(QUIET_ESC_BOARDS, ["CTW3S2"]);
+test("ESC 무응답 안내·메인 메뉴 화살표는 기록으로 확인한 보드(CTW3S2)에만", () => {
+  assert.deepEqual(LINE1_MENU_BOARDS, ["CTW3S2"]);
 });
 
 test("1줄이 도어 보드 메인 메뉴 글인지", () => {
@@ -116,5 +116,24 @@ test("1줄이 도어 보드 메인 메뉴 글인지", () => {
   assert.equal(isDoorMainMenuLine(CTW_MENU[0]), false); // 머리글
   assert.equal(isDoorMainMenuLine("01 CONTROL          "), false); // 하위 메뉴
   assert.equal(isDoorMainMenuLine(PANEL_RUN[0]), false);
+  assert.equal(isDoorMainMenuLine("02 MONITOR          "), false); // 받는 중 두 글이 섞인 줄
   assert.equal(isDoorMainMenuLine(undefined), false);
+});
+
+test("메인 메뉴 화살표: ▲▼ 뒤 1줄에 메인 메뉴 글을 쓰고 3·4줄에 ← 를 안 썼을 때만", () => {
+  const UP = 0x02, DOWN = 0x04, ESC = 0x01, ENT = 0x08;
+  const ROW1 = 0b0001, ROW3 = 0b0100, ROW4 = 0b1000;
+  // 기록 4 09:32:51 ▼ → 80 '02 PROGRAM' 만 받음
+  assert.equal(doorMenuArrow(DOWN, ROW1, 0, "02 PROGRAM          "), true);
+  // 기록 4 09:32:36 ▲ → 80 '02 PROGRAM', C0 '01 MONITOR', 3·4줄 모니터 값 (← 없음)
+  assert.equal(doorMenuArrow(UP, ROW1 | 0b0010 | ROW3 | ROW4, 0, "02 PROGRAM          "), true);
+  // 하위 메뉴에서 ▼: 1줄 '01 MONITOR' 와 함께 4줄 '03 MOTOR ←' 를 씀 (2026-12-16 사용자 화면)
+  assert.equal(doorMenuArrow(DOWN, ROW1 | ROW3 | ROW4, ROW4, "01 MONITOR          "), false);
+  // 1줄을 이번 키 뒤로 안 씀 (남아 있던 글)
+  assert.equal(doorMenuArrow(DOWN, ROW3 | ROW4, 0, "01 MONITOR          "), false);
+  // ▲▼ 가 아닌 키 뒤
+  assert.equal(doorMenuArrow(ENT, ROW1, 0, "02 PROGRAM          "), false);
+  assert.equal(doorMenuArrow(ESC, ROW1, 0, "02 PROGRAM          "), false);
+  // 1줄이 머리글
+  assert.equal(doorMenuArrow(DOWN, ROW1 | ROW3 | ROW4, 0, CTW_MENU[0]), false);
 });

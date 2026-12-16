@@ -8,7 +8,7 @@ import { ScreenHistory } from "./history.js";
 import { fileName, recordText, formatTime, clockParts } from "./record.js";
 import { FtdiPort, FTDI_VENDOR_ID, chipName, chipModel, formatName, errorTotal } from "./ftdi.js";
 import { KeySender, releaseBytes, KEY_MODES } from "./sender.js";
-import { BoardWatch, QuietEscWatch, QUIET_ESC_BOARDS, QUIET_ESC_MS, isDoorMainMenuLine } from "./board.js";
+import { BoardWatch, QuietEscWatch, LINE1_MENU_BOARDS, QUIET_ESC_MS, doorMenuArrow } from "./board.js";
 import { findErrors, lookup, buildIndex, readTable, normName, nameFits, exportText, parseText, mergeNotes, FIELDS, EMPTY_INDEX } from "./errors.js";
 import { buildIo, findIo, cellOf, diffBits, termOf, mentions, ioKey, EMPTY_IO } from "./io.js";
 import { Probe, PRESETS, parseHex, parseTemplate, hex as hexOf } from "./probe.js";
@@ -16,7 +16,7 @@ import { IoTest, KEY_NAMES, END as TEST_END } from "./iotest.js";
 
 const TABLE_KEY = "wbvf.errTable"; // 점검 달력 앱(team.js)이 팀 서버에서 받아 넣음
 
-const APP_VERSION = "웹 1.9";
+const APP_VERSION = "웹 2.0";
 const LOG_MAX = 300;
 const SAVE_LOG_MAX = 4000;
 const NEW_SITE_GAP_MS = 10 * 60 * 1000; // 오래 끊겼다 다시 접속하면 새 현장
@@ -63,7 +63,8 @@ const history = new ScreenHistory();
 const boardWatch = new BoardWatch(); // 화면 글자로 도어 보드인지 알아봄 (키 방식 '자동')
 const quietEsc = new QuietEscWatch(); // 도어 보드: ESC 뒤 보드가 아무것도 안 보내면 안내 (board.js)
 let quietEscToastAt = -Infinity;
-let mainMenuHintShown = false; // 접속마다 한 번: 1줄이 도어 보드 메인 메뉴 글로 덮였을 때 안내
+let mainMenuHintShown = false; // 접속마다 한 번: 메인 메뉴 화살표를 처음 붙일 때 안내
+let doorKey = 0; // 마지막으로 보낸 키 값 (메인 메뉴 화살표용, parser.markWrites 와 함께 바뀜)
 let port = null;
 let chip = "";
 let state = "IDLE"; // IDLE, NO_DEVICE, CONNECTING, CONNECTED, ERROR, DEMO, TEST
@@ -81,10 +82,15 @@ const sender = new KeySender((bytes, log, note, keyCode = 0) => { // keyCode: �
   const p = port;
   if (!p) return;
   if (note === "길게") buzz(VIBE_HOLD);
+  if (keyCode && log) { // 이 키 뒤로 보드가 어느 줄을 썼는지 새로 셈 (메인 메뉴 화살표)
+    doorKey = keyCode;
+    parser.markWrites();
+    renderLcd();
+  }
   p.write(bytes)
     .then(() => {
       if (keyCode) flashKey(keyCode, "sent", SENT_FLASH_MS);
-      if (keyCode === 1 && log && quietEscBoard()) {
+      if (keyCode === 1 && log && line1MenuBoard()) {
         quietEsc.sent(performance.now());
         setTimeout(checkQuietEsc, QUIET_ESC_MS + 20);
       } else if (keyCode && keyCode !== 1) quietEsc.cancel();
@@ -174,24 +180,30 @@ for (let i = 0; i < 80; i++) {
   cells.push({ el: c, ch: " " });
 }
 let lcdPending = false;
+let lcdMark = false; // 마지막으로 그린 화면에 메인 메뉴 화살표가 있었는지
 function renderLcd() {
   if (lcdPending) return;
   lcdPending = true;
   requestAnimationFrame(() => {
     lcdPending = false;
     const lines = parser.lines();
+    const mark = menuArrowOn();
+    lcdMark = mark;
     lines.forEach((line, r) => {
       for (let col = 0; col < 20; col++) {
         const cell = cells[r * 20 + col];
-        const ch = line[col] || " ";
-        if (cell.ch === ch) continue;
-        cell.ch = ch;
-        cell.el.className = ch === "⓪" || ch === "⑤" ? "num" : "";
+        let ch = line[col] || " ";
+        let cls = ch === "⓪" || ch === "⑤" ? "num" : "";
+        // 도어 보드 메인 메뉴: 고른 메뉴(1줄) 끝 빈칸에 웹이 붙인 화살표 (보드가 보낸 글자가 아니라 색을 달리함)
+        if (mark && r === 0 && col === 19 && ch === " ") { ch = "←"; cls = "mark"; }
+        if (cell.ch === ch + cls) continue;
+        cell.ch = ch + cls;
+        cell.el.className = cls;
         if (isIcon(ch)) cell.el.innerHTML = iconSvg(ch);
         else cell.el.textContent = ch;
       }
     });
-    $("lcdWrap").setAttribute("aria-label", "LCD: " + lines.map((l) => l.trimEnd()).join(" / "));
+    $("lcdWrap").setAttribute("aria-label", "LCD: " + lines.map((l) => l.trimEnd()).join(" / ") + (mark ? " (1줄 선택됨)" : ""));
     renderErrors(lines);
   });
 }
@@ -482,10 +494,10 @@ function onData(bytes) {
     boardWatch.see(parser.lines(), performance.now());
     updateBoard();
     renderLcd();
-    if (!demo) hintDoorMainMenu();
     if (!demo) history.record(Date.now(), parser.lines());
     if (probe.running) watchProbe(performance.now());
-  }
+  } else if (menuArrowOn() !== lcdMark) renderLcd(); // 같은 글을 다시 써도 메인 메뉴 화살표는 붙임
+  if (!demo) hintDoorMainMenu();
   lastRxAt = Date.now();
   if (!demo) addLog("RX " + toHex(bytes));
 }
@@ -610,6 +622,7 @@ async function connect(fromButton) {
   sender.board = "";
   notDoorCheckAt = Date.now() + 5000;
   mainMenuHintShown = false;
+  doorKey = 0;
   quietEsc.cancel();
   setState("CONNECTED");
   addLog(`접속: ${[chip, chipModel(device)].filter(Boolean).join(" ")}, ${settings.baud} bps, ${formatName(settings.format)}`);
@@ -767,8 +780,10 @@ function updateBoard() {
   renderStatus();
 }
 // ---------------------------------------------------------------- 도어 보드 메뉴 안내 (board.js 설명)
-// 키를 한 바이트로 보내는 도어 보드 중 기록으로 확인한 보드에서만
-const quietEscBoard = () => byteKeys() && sender.board === "door" && QUIET_ESC_BOARDS.includes(boardWatch.name);
+// 키를 한 바이트로 보내는 도어 보드 중 메인 메뉴를 1줄에 그리는 것을 기록으로 확인한 보드에서만
+const line1MenuBoard = () => byteKeys() && sender.board === "door" && LINE1_MENU_BOARDS.includes(boardWatch.name);
+// 메인 메뉴에서 고른 메뉴(1줄)에 화살표를 붙일지
+const menuArrowOn = () => !!port && line1MenuBoard() && doorMenuArrow(doorKey, parser.wroteRows, parser.wroteCursorRows, parser.lines()[0]);
 // ESC 뒤 보드가 아무것도 안 보냄: 메인 메뉴로 올라가고 화면은 안 바꾼 것 (키를 다시 보내지는 않음)
 function checkQuietEsc() {
   if (!port || !quietEsc.check(performance.now())) return;
@@ -778,12 +793,12 @@ function checkQuietEsc() {
   quietEscToastAt = now;
   toast("화면은 그대로지만 보드는 메인 메뉴로 간 듯합니다 · ▼ 누르면 메뉴 보임 · ESC 한 번 더 = 첫 화면", 4500);
 }
-// 1줄이 메인 메뉴 글("01 MONITOR"·"02 PROGRAM")로 덮이면 접속마다 한 번 알려 줌 (웹이 잘못 그린 것이 아님)
+// 메인 메뉴 화살표를 처음 붙일 때 접속마다 한 번 알려 줌 (1줄 글은 보드가 쓴 것, 화살표는 웹이 붙인 것)
 function hintDoorMainMenu() {
-  if (mainMenuHintShown || !port || sender.board !== "door" || !isDoorMainMenuLine(parser.lines()[0])) return;
+  if (mainMenuHintShown || !menuArrowOn()) return;
   mainMenuHintShown = true;
-  addLog("도어 보드가 1줄(머리글 자리)에 메인 메뉴 글을 씀");
-  toast("1줄은 보드가 쓴 메인 메뉴입니다 (▲▼ 고르고 ENT) · 머리글은 보드가 화면을 새로 그리면 돌아옴", 4500);
+  addLog(`도어 보드 메인 메뉴: 1줄 '${parser.lines()[0].trim()}' 고름 · 화살표는 웹 표시`);
+  toast("메인 메뉴: 1줄이 고른 메뉴입니다 (주황 ← 는 웹 표시) · ▲▼ 고르고 ENT", 4500);
 }
 const hex2 = (v) => (v & 255).toString(16).toUpperCase().padStart(2, "0");
 const screenKey = () => parser.lines().join("\n");

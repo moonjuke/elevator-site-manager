@@ -182,3 +182,19 @@ test("글자가 바뀔 때만 true", () => {
   assert.equal(p.feed(cat(bytes(0x80), text("A"))), true);
   assert.equal(p.feed(cat(bytes(0x80), text("A"))), false);
 });
+
+test("markWrites 뒤로 글자를 쓴 줄과 ← (0x7F) 를 쓴 줄", () => {
+  const p = new LcdParser();
+  p.feed([0x80, 0x41, 0x94, 0x42, 0x7F]);
+  assert.equal(p.wroteRows, 0b0101);
+  assert.equal(p.wroteCursorRows, 0b0100);
+  p.markWrites();
+  assert.equal(p.wroteRows, 0);
+  assert.equal(p.wroteCursorRows, 0);
+  p.feed([0x80, 0x41]); // 같은 글자를 다시 써도 셈
+  assert.equal(p.wroteRows, 0b0001);
+  p.feed([0xA0, 0x7F]); // 3줄 가운데(A0)
+  assert.equal(p.wroteCursorRows, 0b0100);
+  p.clear();
+  assert.equal(p.wroteRows, 0);
+});

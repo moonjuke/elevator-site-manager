@@ -76,12 +76,22 @@ export class BoardWatch {
 //   - 메인 메뉴 글은 1줄(80, 머리글 자리)과 3줄 가운데(A0)에 씀 → 머리글이 덮이고 3줄 글과 겹쳐 보임.
 //     보드가 화면 전체를 다시 그릴 때(항목 들어감·첫 화면)까지 1줄에 남음
 //   - 조합 키 값(09, 0A)은 두 키를 따로 처리함: ESC+ENT 뒤 1·2줄에도 메뉴 목록, ▲+ENT 로 FACTORY 비밀번호 화면까지 들어감
-// GT-DINV 는 한 바이트 키가 아직 현장 확인 전이라 이 안내를 붙이지 않음
-export const QUIET_ESC_BOARDS = ["CTW3S2"];
+//   - 메인 메뉴에서 ▲▼ 를 누르면 보드가 고른 메뉴를 1줄에 씀(다른 메뉴는 2줄 C0 또는 3줄 가운데 A0). 보드는 커서(←)를 안 붙임.
+//     기록 4: ENT 직전 1줄 = 들어간 메뉴 (09:32:37·09:32:52 02 PROGRAM → PROGRAM 하위 메뉴), 기록 5 09:34:06 01 MONITOR → MONITOR 하위 메뉴
+//   - 하위 메뉴에서 ▼ 를 눌러도 1줄에 '01 MONITOR'를 함께 쓸 때가 있음(그때는 3·4줄에 보드 커서 ← 도 씀, 2026-12-16 사용자 화면)
+// GT-DINV 는 메인 메뉴를 3·4줄에 ← 와 함께 그림(12/11 기록), 한 바이트 키도 현장 확인 전이라 아래 안내·화살표를 붙이지 않음
+export const LINE1_MENU_BOARDS = ["CTW3S2"];
 export const QUIET_ESC_MS = 450;
 
-// 1줄이 도어 보드 메인 메뉴 글인지 ("01 MONITOR", "02 PROGRAM")
-export const isDoorMainMenuLine = (text) => /^\s*0[12] (MONITOR|PROGRAM)\s*$/.test(String(text || ""));
+// 1줄이 도어 보드 메인 메뉴 글인지 ("01 MONITOR", "02 PROGRAM". 받는 중 섞인 "02 MONITOR" 같은 줄은 아님)
+export const isDoorMainMenuLine = (text) => /^\s*(01 MONITOR|02 PROGRAM)\s*$/.test(String(text || ""));
+
+// 메인 메뉴에서 고른 메뉴(1줄) 끝에 웹이 화살표를 붙일지 (2026-12-16 사용자 요청 "위쪽 선택할 때도 화살표")
+//  lastKey: 마지막으로 보낸 키 값, wroteRows·cursorRows: 그 키를 보낸 뒤 글자·← 를 쓴 줄 (LcdParser.markWrites)
+//  ▲▼ 뒤 보드가 1줄에 메인 메뉴 글을 쓰고, 3·4줄에 ← 를 안 썼을 때만 (하위 메뉴 커서 이동과 구별)
+export function doorMenuArrow(lastKey, wroteRows, cursorRows, line1) {
+  return (lastKey === 0x02 || lastKey === 0x04) && (wroteRows & 1) !== 0 && (cursorRows & 0b1100) === 0 && isDoorMainMenuLine(line1);
+}
 
 // ESC를 보낸 뒤 보드가 아무것도 안 보내면 한 번 알려 줌
 export class QuietEscWatch {
