@@ -93,6 +93,8 @@ export class LcdParser {
       // 착상 칸의 '_'는 밑줄이 아니라 "아래 센서만 켜짐"
       const ch = this.curRow === 0 && this.curCol === LEVEL_COL && v === 0x5F ? levelChar(1) : charOf(v);
       if (this.curRow >= 0 && this.curRow < this.rows && this.curCol < this.cols) {
+        this.wroteRows |= 1 << this.curRow;
+        if (v === 0x7F) this.wroteCursorRows |= 1 << this.curRow;
         if (this.buffer[this.curRow][this.curCol] !== ch) {
           this.buffer[this.curRow][this.curCol] = ch;
           changed = true;
@@ -108,6 +110,12 @@ export class LcdParser {
     return this.buffer.map((r) => r.join(""));
   }
 
+  // markWrites() 뒤로 글자를 쓴 줄(비트 1 = 1줄)과 커서 글자(0x7F ←)를 쓴 줄. 같은 글자를 다시 써도 셈
+  markWrites() {
+    this.wroteRows = 0;
+    this.wroteCursorRows = 0;
+  }
+
   clear() {
     for (const r of this.buffer) r.fill(" ");
     this.curRow = -1;
@@ -116,6 +124,7 @@ export class LcdParser {
     this.pendingRow = -1;
     this.pendingCol = 0;
     this.pendingAge = 0;
+    this.markWrites();
   }
 }
 
