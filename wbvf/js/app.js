@@ -16,7 +16,7 @@ import { IoTest, KEY_NAMES, END as TEST_END } from "./iotest.js";
 
 const TABLE_KEY = "wbvf.errTable"; // 점검 달력 앱(team.js)이 팀 서버에서 받아 넣음
 
-const APP_VERSION = "웹 2.0";
+const APP_VERSION = "웹 2.1";
 const LOG_MAX = 300;
 const SAVE_LOG_MAX = 4000;
 const NEW_SITE_GAP_MS = 10 * 60 * 1000; // 오래 끊겼다 다시 접속하면 새 현장
@@ -490,8 +490,10 @@ tickClock();
 
 function onData(bytes) {
   quietEsc.cancel();
-  if (parser.feed(bytes)) {
-    boardWatch.see(parser.lines(), performance.now());
+  const changed = parser.feed(bytes);
+  // 화면이 그대로여도(보드가 같은 화면을 다시 보냄) 도어 보드를 본 것으로 셈 — 안 그러면 10초 뒤 제어반 방식으로 바뀜
+  boardWatch.see(parser.lines(), performance.now());
+  if (changed) {
     updateBoard();
     renderLcd();
     if (!demo) history.record(Date.now(), parser.lines());

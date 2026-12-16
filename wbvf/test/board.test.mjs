@@ -66,11 +66,37 @@ test("처음엔 모름, 도어 보드 화면을 보면 door", () => {
 test("이상한 화면이 잠깐 끼어도 door 유지, 10초 동안 도어 화면이 없으면 풀림", () => {
   const w = new BoardWatch();
   w.see(DOOR_MENU, 1000);
-  w.see(DOOR_ODD, 1100);
+  w.see(PANEL_IO, 1100);
   assert.equal(w.board(1100), "door");
   assert.equal(w.board(1000 + DOOR_HOLD_MS), "door");
   w.see(PANEL_RUN, 5000);
   assert.equal(w.board(1000 + DOOR_HOLD_MS + 1), "");
+});
+
+test("같은 도어 화면을 계속 받으면 10초가 지나도 door (받을 때마다 see)", () => {
+  const w = new BoardWatch();
+  for (let t = 0; t <= 3 * DOOR_HOLD_MS; t += 220) w.see(DOOR_FIRST, t);
+  assert.equal(w.board(3 * DOOR_HOLD_MS), "door");
+});
+
+test("도어 보드로 본 동안 1·2줄이 메인 메뉴 글로 다 덮여도 door 유지 (도어컨트롤6)", () => {
+  // 2026-12-16 도어컨트롤6 10:06:44~: ▲ 뒤 1줄 '02 PROGRAM'·2줄 '01 MONITOR', 보드가 2초마다 다시 보냄
+  const MAIN = ["02 PROGRAM          ", "01 MONITOR          ", " ELECTRIC POWER     ", "     0.0 [W]        "];
+  const w = new BoardWatch();
+  w.see(CTW_MENU, 0);
+  for (let t = 2000; t <= 30000; t += 2000) w.see(MAIN, t);
+  assert.equal(w.board(30000), "door");
+  assert.equal(w.board(30000 + DOOR_HOLD_MS + 1), ""); // 그 뒤로 아무것도 없으면 풀림
+});
+
+test("메인 메뉴 글만으로는 처음에 도어 보드로 정하지 않음", () => {
+  const w = new BoardWatch();
+  w.see(DOOR_ODD, 0);
+  assert.equal(w.board(0), "");
+  w.see(CTW_MENU, 100);
+  w.see(PANEL_RUN, 200);
+  w.see(DOOR_ODD, 100 + DOOR_HOLD_MS + 1); // 풀린 뒤에는 이어 주지 않음
+  assert.equal(w.board(100 + DOOR_HOLD_MS + 1), "");
 });
 
 test("changed: 바뀔 때만 한 번 알려 줌", () => {
