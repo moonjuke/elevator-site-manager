@@ -1,7 +1,7 @@
 // 화면 글자로 도어 보드 알아보기 (키 보내는 방식 '자동')
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isDoorScreen, doorBoardName, BoardWatch, DOOR_HOLD_MS } from "../js/board.js";
+import { isDoorScreen, doorBoardName, BoardWatch, DOOR_HOLD_MS, QuietEscWatch, QUIET_ESC_MS, QUIET_ESC_BOARDS, isDoorMainMenuLine } from "../js/board.js";
 
 // 2026-12-11 기록에 나온 도어 보드 화면 모양 (1·2줄 머리는 모든 화면에 있음)
 const DOOR_FIRST = ["  P3 DOOR OPERATOR  ", "   GT-DINV BOARD    ", "S/W VERSION : V1.02 ", "BOARD CHECK : GOOD  "];
@@ -91,4 +91,30 @@ test("reset: 새로 접속하면 모름으로", () => {
   w.reset();
   assert.equal(w.board(20), "");
   assert.equal(w.changed(20), null);
+});
+
+test("ESC 뒤 무응답: 기다린 시간이 지나도록 받은 것이 없을 때만 한 번", () => {
+  const w = new QuietEscWatch();
+  assert.equal(w.check(1000), false); // 보낸 ESC 없음
+  w.sent(1000);
+  assert.equal(w.check(1000 + QUIET_ESC_MS - 1), false);
+  assert.equal(w.check(1000 + QUIET_ESC_MS), true);
+  assert.equal(w.check(1000 + QUIET_ESC_MS + 100), false); // 한 번만
+  w.sent(5000);
+  w.cancel(); // 화면을 받음 또는 다른 키를 보냄
+  assert.equal(w.check(9000), false);
+});
+
+test("ESC 무응답 안내는 기록으로 확인한 보드(CTW3S2)에만", () => {
+  assert.deepEqual(QUIET_ESC_BOARDS, ["CTW3S2"]);
+});
+
+test("1줄이 도어 보드 메인 메뉴 글인지", () => {
+  assert.equal(isDoorMainMenuLine("01 MONITOR          "), true);
+  assert.equal(isDoorMainMenuLine("02 PROGRAM          "), true);
+  assert.equal(isDoorMainMenuLine(DOOR_ODD[0]), true);
+  assert.equal(isDoorMainMenuLine(CTW_MENU[0]), false); // 머리글
+  assert.equal(isDoorMainMenuLine("01 CONTROL          "), false); // 하위 메뉴
+  assert.equal(isDoorMainMenuLine(PANEL_RUN[0]), false);
+  assert.equal(isDoorMainMenuLine(undefined), false);
 });

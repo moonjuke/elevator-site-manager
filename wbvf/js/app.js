@@ -8,7 +8,7 @@ import { ScreenHistory } from "./history.js";
 import { fileName, recordText, formatTime, clockParts } from "./record.js";
 import { FtdiPort, FTDI_VENDOR_ID, chipName, chipModel, formatName, errorTotal } from "./ftdi.js";
 import { KeySender, releaseBytes, KEY_MODES } from "./sender.js";
-import { BoardWatch } from "./board.js";
+import { BoardWatch, QuietEscWatch, QUIET_ESC_BOARDS, QUIET_ESC_MS, isDoorMainMenuLine } from "./board.js";
 import { findErrors, lookup, buildIndex, readTable, normName, nameFits, exportText, parseText, mergeNotes, FIELDS, EMPTY_INDEX } from "./errors.js";
 import { buildIo, findIo, cellOf, diffBits, termOf, mentions, ioKey, EMPTY_IO } from "./io.js";
 import { Probe, PRESETS, parseHex, parseTemplate, hex as hexOf } from "./probe.js";
@@ -16,7 +16,7 @@ import { IoTest, KEY_NAMES, END as TEST_END } from "./iotest.js";
 
 const TABLE_KEY = "wbvf.errTable"; // 점검 달력 앱(team.js)이 팀 서버에서 받아 넣음
 
-const APP_VERSION = "웹 1.8";
+const APP_VERSION = "웹 1.9";
 const LOG_MAX = 300;
 const SAVE_LOG_MAX = 4000;
 const NEW_SITE_GAP_MS = 10 * 60 * 1000; // 오래 끊겼다 다시 접속하면 새 현장
@@ -61,6 +61,9 @@ if (!KEY_MODES.includes(settings.keyMode)) settings.keyMode = "auto";
 const parser = new LcdParser();
 const history = new ScreenHistory();
 const boardWatch = new BoardWatch(); // 화면 글자로 도어 보드인지 알아봄 (키 방식 '자동')
+const quietEsc = new QuietEscWatch(); // 도어 보드: ESC 뒤 보드가 아무것도 안 보내면 안내 (board.js)
+let quietEscToastAt = -Infinity;
+let mainMenuHintShown = false; // 접속마다 한 번: 1줄이 도어 보드 메인 메뉴 글로 덮였을 때 안내
 let port = null;
 let chip = "";
 let state = "IDLE"; // IDLE, NO_DEVICE, CONNECTING, CONNECTED, ERROR, DEMO, TEST
@@ -81,6 +84,10 @@ const sender = new KeySender((bytes, log, note, keyCode = 0) => { // keyCode: �
   p.write(bytes)
     .then(() => {
       if (keyCode) flashKey(keyCode, "sent", SENT_FLASH_MS);
+      if (keyCode === 1 && log && quietEscBoard()) {
+        quietEsc.sent(performance.now());
+        setTimeout(checkQuietEsc, QUIET_ESC_MS + 20);
+      } else if (keyCode && keyCode !== 1) quietEsc.cancel();
       // 키 시험 줄을 켜면 접속 신호·계속 누름 재전송도 남김 (보드가 무엇을 받았는지 다 보이게)
       if (log) addLog("TX " + toHex(bytes) + (note ? ` (${note})` : ""));
       else if (settings.probeMode) addLog("TX " + toHex(bytes) + (keyCode ? " (계속 누름)" : " (접속 신호)"));
@@ -470,10 +477,12 @@ function tickClock() {
 tickClock();
 
 function onData(bytes) {
+  quietEsc.cancel();
   if (parser.feed(bytes)) {
     boardWatch.see(parser.lines(), performance.now());
     updateBoard();
     renderLcd();
+    if (!demo) hintDoorMainMenu();
     if (!demo) history.record(Date.now(), parser.lines());
     if (probe.running) watchProbe(performance.now());
   }
@@ -521,7 +530,7 @@ function renderStatus() {
   $("dot").style.background = `var(${color})`;
   $("stTitle").textContent = title;
   // 좁은 화면(접은 폴드)에서도 다 보이게 칩·속도는 둘째 줄에
-  $("stDetail").textContent = noReply ? "제어반 응답 없음 · 통신속도와 케이블을 확인하세요"
+  $("stDetail").textContent = noReply ? `${sender.board === "door" || byteKeys() ? "보드" : "제어반"} 응답 없음 · 통신속도와 케이블을 확인하세요`
     : connected && !message ? `${chip} · ${settings.baud} bps` + (formatName(settings.format) !== "8N1" ? " · " + formatName(settings.format) : "") +
       (sender.board === "door" ? " · " + boardWatch.label() : "") + (byteKeys() ? " · 한 바이트 키" : "") +
       (port && errorTotal(port.errors) ? ` · 받기 오류 ${errorTotal(port.errors)}` : "") : message;
@@ -600,6 +609,8 @@ async function connect(fromButton) {
   boardWatch.reset();
   sender.board = "";
   notDoorCheckAt = Date.now() + 5000;
+  mainMenuHintShown = false;
+  quietEsc.cancel();
   setState("CONNECTED");
   addLog(`접속: ${[chip, chipModel(device)].filter(Boolean).join(" ")}, ${settings.baud} bps, ${formatName(settings.format)}`);
   addLog("설정: " + setupText());
@@ -699,6 +710,10 @@ for (const key of document.querySelectorAll(".key")) {
       toast(state === "DEMO" ? "체험 중에는 키가 동작하지 않습니다" : "케이블을 접속한 뒤 누르세요");
       return;
     }
+    if ((code === 9 || code === 10) && byteKeys()) { // 숨긴 조합 키 (바뀌는 사이에 눌린 경우)
+      toast("도어 컨트롤에서는 조합 키를 보내지 않습니다");
+      return;
+    }
     if (probe.running) { // 키 시험 중에 키를 누르면 시험은 멈추고 그 키를 보냄
       probe.pause();
       addLog(`키 시험 멈춤 (키 누름) · 다음 값 ${probeNextText()}`);
@@ -735,6 +750,8 @@ function updateBoard() {
   // 보드가 키를 눌린 채로 알고 있으면 원래 방식의 뗌을 먼저
   if (port && sender.keyOnBoard) port.write(releaseBytes(sender.mode())).catch(() => {});
   sender.board = b;
+  quietEsc.cancel();
+  applyLayout(); // 도어 컨트롤이면 조합 키 숨김
   if (!port) return;
   // 로그에는 화면 1·2줄을 그대로 (어느 보드였는지 기록에 남게)
   const head = parser.lines().slice(0, 2).map((l) => l.trim()).join(" / ");
@@ -749,6 +766,25 @@ function updateBoard() {
   }
   renderStatus();
 }
+// ---------------------------------------------------------------- 도어 보드 메뉴 안내 (board.js 설명)
+// 키를 한 바이트로 보내는 도어 보드 중 기록으로 확인한 보드에서만
+const quietEscBoard = () => byteKeys() && sender.board === "door" && QUIET_ESC_BOARDS.includes(boardWatch.name);
+// ESC 뒤 보드가 아무것도 안 보냄: 메인 메뉴로 올라가고 화면은 안 바꾼 것 (키를 다시 보내지는 않음)
+function checkQuietEsc() {
+  if (!port || !quietEsc.check(performance.now())) return;
+  addLog(`ESC 뒤 ${QUIET_ESC_MS / 1000}초 동안 받은 것 없음 · 보드가 메인 메뉴로 올라가고 화면은 안 바꾼 듯`);
+  const now = performance.now();
+  if (now - quietEscToastAt < 15000) return;
+  quietEscToastAt = now;
+  toast("화면은 그대로지만 보드는 메인 메뉴로 간 듯합니다 · ▼ 누르면 메뉴 보임 · ESC 한 번 더 = 첫 화면", 4500);
+}
+// 1줄이 메인 메뉴 글("01 MONITOR"·"02 PROGRAM")로 덮이면 접속마다 한 번 알려 줌 (웹이 잘못 그린 것이 아님)
+function hintDoorMainMenu() {
+  if (mainMenuHintShown || !port || sender.board !== "door" || !isDoorMainMenuLine(parser.lines()[0])) return;
+  mainMenuHintShown = true;
+  addLog("도어 보드가 1줄(머리글 자리)에 메인 메뉴 글을 씀");
+  toast("1줄은 보드가 쓴 메인 메뉴입니다 (▲▼ 고르고 ENT) · 머리글은 보드가 화면을 새로 그리면 돌아옴", 4500);
+}
 const hex2 = (v) => (v & 255).toString(16).toUpperCase().padStart(2, "0");
 const screenKey = () => parser.lines().join("\n");
 function rxErrText(e) {
@@ -761,7 +797,7 @@ function setupText() {
     `접속 신호 ${settings.pollEnabled ? `켬(1초마다 ${byteKeys() ? "00" : "00 31"})` : "끔"}`,
     `한 번 누르면 한 칸 ${settings.pulseMode ? "켬" : "끔"}`,
     settings.pulseMode ? `누름 시간 ${settings.pulseMs} ms` : "누름 시간 안 씀(기존 앱 방식)",
-    `조합 키 ${settings.combo ? "켬" : "끔"}`,
+    `조합 키 ${settings.combo ? (byteKeys() ? "켬(도어 컨트롤이라 숨김)" : "켬") : "끔"}`,
     `키 시험 줄 ${settings.probeMode ? "켬" : "끔"}`,
   ].join(" · ");
 }
@@ -892,7 +928,8 @@ function applyLayout() {
   const tall = !wide && (settings.layout === "tall" || (settings.layout === "auto" && h > w * 1.5));
   app.dataset.layout = tall ? "tall" : wide && !settings.oneRow ? "wide" : "square";
   app.dataset.keys = settings.oneRow ? "row" : "grid";
-  app.dataset.combo = settings.combo ? "on" : "off";
+  // 도어 컨트롤(한 바이트 키)에선 조합 키를 숨김: 보드가 두 키를 따로 처리해 화면이 겹치고 FACTORY 메뉴까지 들어간 기록 (board.js)
+  app.dataset.combo = settings.combo && !byteKeys() ? "on" : "off";
   const ks = Number(settings.keyScale);
   app.style.setProperty("--key-scale", String(ks >= 0.6 && ks <= 1.6 ? ks : 1));
   app.dataset.log = settings.showLog ? "on" : "off";
@@ -1150,12 +1187,12 @@ $("btnTest2").addEventListener("click", startIoTest);
 
 // ---------------------------------------------------------------- 알림
 let toastTimer = 0;
-function toast(text) {
+function toast(text, ms = 2200) {
   const t = $("toast");
   t.textContent = text;
   t.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+  toastTimer = setTimeout(() => t.classList.remove("show"), ms);
 }
 
 // ---------------------------------------------------------------- 시작
