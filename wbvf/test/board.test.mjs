@@ -1,0 +1,64 @@
+// 화면 글자로 도어 보드 알아보기 (키 보내는 방식 '자동')
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { isDoorScreen, BoardWatch, DOOR_HOLD_MS } from "../js/board.js";
+
+// 2026-12-11 기록에 나온 도어 보드 화면 모양 (1·2줄 머리는 모든 화면에 있음)
+const DOOR_FIRST = ["  P3 DOOR OPERATOR  ", "   GT-DINV BOARD    ", "S/W VERSION : V1.02 ", "BOARD CHECK : GOOD  "];
+const DOOR_MENU = ["  P3 DOOR OPERATOR  ", "   GT-DINV BOARD    ", "01 MONITOR          ", "02 PROGRAM         ←"];
+// 키 값이 이상하게 먹었을 때 1·2줄에 메뉴 글이 그려진 화면
+const DOOR_ODD = ["02 PROGRAM          ", "01 MONITOR          ", "S/W VERSION : V1.02 ", "BOARD CHECK : GOOD  "];
+// 제어반 화면 (지어낸 예: DINV 글자가 들어간 줄)
+const PANEL_IO = ["SAMPLE DATA         ", "DINV A  : 00000000  ", "DINV B  : 00010000  ", "DINV C  : 00000000  "];
+const PANEL_RUN = ["  5 (B1) 09:45:35   ", "Auto_Drive          ", "RUN_UP              ", "                    "];
+
+test("도어 보드 화면: 1줄 DOOR OPERATOR 또는 2줄 GT-DINV", () => {
+  assert.equal(isDoorScreen(DOOR_FIRST), true);
+  assert.equal(isDoorScreen(DOOR_MENU), true);
+  assert.equal(isDoorScreen(["", "   GT-DINV BOARD    ", "", ""]), true);
+});
+
+test("제어반 화면은 도어 보드가 아님 (DINV 글자가 있어도)", () => {
+  assert.equal(isDoorScreen(PANEL_IO), false);
+  assert.equal(isDoorScreen(PANEL_RUN), false);
+  assert.equal(isDoorScreen(DOOR_ODD), false);
+  assert.equal(isDoorScreen([]), false);
+  assert.equal(isDoorScreen(null), false);
+});
+
+test("처음엔 모름, 도어 보드 화면을 보면 door", () => {
+  const w = new BoardWatch();
+  assert.equal(w.board(0), "");
+  w.see(DOOR_FIRST, 100);
+  assert.equal(w.board(100), "door");
+});
+
+test("이상한 화면이 잠깐 끼어도 door 유지, 10초 동안 도어 화면이 없으면 풀림", () => {
+  const w = new BoardWatch();
+  w.see(DOOR_MENU, 1000);
+  w.see(DOOR_ODD, 1100);
+  assert.equal(w.board(1100), "door");
+  assert.equal(w.board(1000 + DOOR_HOLD_MS), "door");
+  w.see(PANEL_RUN, 5000);
+  assert.equal(w.board(1000 + DOOR_HOLD_MS + 1), "");
+});
+
+test("changed: 바뀔 때만 한 번 알려 줌", () => {
+  const w = new BoardWatch();
+  assert.equal(w.changed(0), null); // 처음 "" 그대로
+  w.see(DOOR_FIRST, 10);
+  assert.equal(w.changed(10), "door");
+  w.see(DOOR_FIRST, 230);
+  assert.equal(w.changed(230), null);
+  assert.equal(w.changed(230 + DOOR_HOLD_MS + 1), "");
+  assert.equal(w.changed(230 + DOOR_HOLD_MS + 2), null);
+});
+
+test("reset: 새로 접속하면 모름으로", () => {
+  const w = new BoardWatch();
+  w.see(DOOR_FIRST, 10);
+  w.changed(10);
+  w.reset();
+  assert.equal(w.board(20), "");
+  assert.equal(w.changed(20), null);
+});
