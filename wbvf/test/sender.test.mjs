@@ -1,7 +1,7 @@
 // 키 보내기 순서 (앱 SerialManager 전송 루프와 같은 규칙) — 가짜 시계로 시험
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KeySender, KEY } from "../js/sender.js";
+import { KeySender, KEY, keyModeOf } from "../js/sender.js";
 
 function rig(settings = {}) {
   const sent = [];
@@ -151,4 +151,45 @@ test("보낸 키 값을 넷째 인자로 알려 줌 (뗌·접속 신호는 0)", 
   k.keyUp(KEY.UP);
   for (; t <= 500; t += 10) k.tick(t);
   assert.deepEqual(codes.slice(0, 2), [KEY.UP, 0]);
+});
+
+test("방식 고르기: 자동은 도어 보드면 한 바이트, 아니면 제어반 / 직접 고르면 그대로", () => {
+  assert.equal(keyModeOf("auto", "door"), "byte");
+  assert.equal(keyModeOf("auto", ""), "panel");
+  assert.equal(keyModeOf(undefined, "door"), "byte");
+  assert.equal(keyModeOf("panel", "door"), "panel");
+  assert.equal(keyModeOf("byte", ""), "byte");
+});
+
+test("자동 방식: 도어 보드 화면이면 키 xx 하나, 뗌·접속 신호 00 (20 xx 의 앞 바이트만 읽혀 키를 놓치는 일 없게)", () => {
+  const { k, sent, run } = rig({ keyMode: "auto" });
+  k.board = "door";
+  k.keyDown(KEY.ENT, 0);
+  k.keyUp(KEY.ENT);
+  run(1500);
+  const hex = at(sent);
+  assert.deepEqual(hex.slice(0, 2), ["08", "00"]);
+  assert.ok(hex.every((h) => !h.includes(" "))); // 두 바이트 묶음(20 xx, 00 31)은 하나도 없음
+  assert.ok(!hex.includes("31")); // ESC 비트가 든 31 을 보내지 않음
+});
+
+test("자동 방식: 제어반이면 그대로 20 xx / 00 31", () => {
+  const { k, sent, run } = rig({ keyMode: "auto" });
+  k.keyDown(KEY.DOWN, 0);
+  k.keyUp(KEY.DOWN);
+  run(500);
+  assert.deepEqual(at(sent).slice(0, 2), ["20 04", "00 31"]);
+});
+
+test("자동 방식: 보드가 바뀌면 다음 보내기부터 바로 반영", () => {
+  const { k, sent, run } = rig({ keyMode: "auto", pollEnabled: false });
+  k.keyDown(KEY.UP, 0);
+  k.keyUp(KEY.UP);
+  run(500);
+  k.board = "door";
+  k.keyDown(KEY.UP, 510);
+  k.keyUp(KEY.UP);
+  run(1000);
+  assert.deepEqual(at(sent), ["20 02", "00 31", "02", "00"]);
+  assert.equal(k.mode(), "byte");
 });

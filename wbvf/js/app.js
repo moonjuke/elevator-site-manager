@@ -7,7 +7,8 @@ import { LcdParser, isIcon, levelMask, ICON_UP, ICON_DOWN, toHex } from "./lcd.j
 import { ScreenHistory } from "./history.js";
 import { fileName, recordText, formatTime, clockParts } from "./record.js";
 import { FtdiPort, FTDI_VENDOR_ID, chipName, chipModel, formatName, errorTotal } from "./ftdi.js";
-import { KeySender, releaseBytes } from "./sender.js";
+import { KeySender, releaseBytes, KEY_MODES } from "./sender.js";
+import { BoardWatch } from "./board.js";
 import { findErrors, lookup, buildIndex, readTable, normName, nameFits, exportText, parseText, mergeNotes, FIELDS, EMPTY_INDEX } from "./errors.js";
 import { buildIo, findIo, cellOf, diffBits, termOf, mentions, ioKey, EMPTY_IO } from "./io.js";
 import { Probe, PRESETS, parseHex, parseTemplate, hex as hexOf } from "./probe.js";
@@ -15,7 +16,7 @@ import { IoTest, KEY_NAMES, END as TEST_END } from "./iotest.js";
 
 const TABLE_KEY = "wbvf.errTable"; // 점검 달력 앱(team.js)이 팀 서버에서 받아 넣음
 
-const APP_VERSION = "웹 1.6";
+const APP_VERSION = "웹 1.7";
 const LOG_MAX = 300;
 const SAVE_LOG_MAX = 4000;
 const NEW_SITE_GAP_MS = 10 * 60 * 1000; // 오래 끊겼다 다시 접속하면 새 현장
@@ -27,7 +28,7 @@ const app = $("app");
 const usbOk = "usb" in navigator && window.isSecureContext;
 
 // ---------------------------------------------------------------- 설정 (이 폰에만 저장)
-const DEFAULTS = { baud: 115200, format: "8N1", keyMode: "panel", pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, combo: true, layout: "auto", showLog: false, lcdScale: 1, keyScale: 1,
+const DEFAULTS = { baud: 115200, format: "8N1", keyMode: "auto", pollEnabled: true, pulseMode: true, pulseMs: 200, vibrate: true, oneRow: false, combo: true, layout: "auto", showLog: false, lcdScale: 1, keyScale: 1,
   probeMode: false, probePreset: "panel", probePress: "20 ??", probeRelease: "00 31", probeFrom: 0 };
 
 // 키 누름 확인: 누르는 순간 진동·초록 바탕(짧게 눌러도 이만큼은 보이게), 케이블로 나가면 둘레가 번쩍
@@ -46,10 +47,18 @@ function store(key, value) {
 }
 const settings = { ...DEFAULTS, ...load("wbvf.settings", {}) };
 const saveSettings = () => store("wbvf.settings", settings);
+// 웹 1.7: 키 보내는 방식에 '자동'(기본)이 생김. 전에 저장된 제어반·한 바이트는 시험용이었으므로 한 번 자동으로 바꿈
+if (settings.keyModeVer !== 2) {
+  settings.keyMode = "auto";
+  settings.keyModeVer = 2;
+  saveSettings();
+}
+if (!KEY_MODES.includes(settings.keyMode)) settings.keyMode = "auto";
 
 // ---------------------------------------------------------------- 상태
 const parser = new LcdParser();
 const history = new ScreenHistory();
+const boardWatch = new BoardWatch(); // 화면 글자로 도어 보드인지 알아봄 (키 방식 '자동')
 let port = null;
 let chip = "";
 let state = "IDLE"; // IDLE, NO_DEVICE, CONNECTING, CONNECTED, ERROR, DEMO, TEST
@@ -460,6 +469,8 @@ tickClock();
 
 function onData(bytes) {
   if (parser.feed(bytes)) {
+    boardWatch.see(parser.lines(), performance.now());
+    updateBoard();
     renderLcd();
     if (!demo) history.record(Date.now(), parser.lines());
     if (probe.running) watchProbe(performance.now());
@@ -510,7 +521,7 @@ function renderStatus() {
   // 좁은 화면(접은 폴드)에서도 다 보이게 칩·속도는 둘째 줄에
   $("stDetail").textContent = noReply ? "제어반 응답 없음 · 통신속도와 케이블을 확인하세요"
     : connected && !message ? `${chip} · ${settings.baud} bps` + (formatName(settings.format) !== "8N1" ? " · " + formatName(settings.format) : "") +
-      (byteKeys() ? " · 한 바이트 키" : "") +
+      (sender.board === "door" ? " · 도어 보드" : "") + (byteKeys() ? " · 한 바이트 키" : "") +
       (port && errorTotal(port.errors) ? ` · 받기 오류 ${errorTotal(port.errors)}` : "") : message;
   $("btnConnect").textContent = connected || state === "CONNECTING" ? "해제" : state === "DEMO" ? "체험 끝" : state === "TEST" ? "테스트 끝" : "접속";
   lcdEl.classList.toggle("on", connected || state === "DEMO" || state === "TEST");
@@ -528,7 +539,7 @@ function setState(s, msg = "") {
   message = msg;
   renderStatus();
 }
-setInterval(() => { if (state === "CONNECTED") { renderStatus(); renderProbe(); logErrGrowth(); } }, 1000);
+setInterval(() => { if (state === "CONNECTED") { updateBoard(); renderStatus(); renderProbe(); logErrGrowth(); } }, 1000);
 
 // ---------------------------------------------------------------- 접속
 async function connect(fromButton) {
@@ -575,6 +586,8 @@ async function connect(fromButton) {
   port = p;
   chip = chipName(device);
   lastRxAt = 0;
+  boardWatch.reset();
+  sender.board = "";
   setState("CONNECTED");
   addLog(`접속: ${[chip, chipModel(device)].filter(Boolean).join(" ")}, ${settings.baud} bps, ${formatName(settings.format)}`);
   addLog("설정: " + setupText());
@@ -600,10 +613,12 @@ async function disconnect(next = "IDLE", msg = "") {
   clearInterval(tickTimer);
   // 제어반이 키를 눌린 상태로 알고 있으면 뗌 신호를 먼저
   if (sender.keyOnBoard) {
-    const rel = releaseBytes(settings.keyMode);
+    const rel = releaseBytes(sender.mode());
     try { await p.write(rel); addLog(`TX ${toHex(rel)} (접속 해제 전 뗌)`); } catch (e) { /* 케이블이 이미 빠짐 */ }
   }
   sender.reset(performance.now());
+  boardWatch.reset();
+  sender.board = "";
   releaseKeys();
   await p.close();
   addLog("접속 해제" + (msg ? ` (${msg})` : "") + ` · 받기 오류 ${rxErrText(p.errors)}`);
@@ -693,7 +708,31 @@ for (const key of document.querySelectorAll(".key")) {
 // 통신 형식·받기 오류 수를 보여 주고, 값을 직접 보내거나 ?? 자리를 00~FF로 바꿔 차례로 보냄.
 // 화면이 바뀌면 멈추고 바로 앞에 보낸 값을 보여 줌. 어떤 값이 맞는지 미리 아는 것은 없음
 const PROBE_SETTLE_MS = 200;
-const byteKeys = () => settings.keyMode === "byte";
+const byteKeys = () => sender.mode() === "byte";
+function keyModeText() {
+  if (settings.keyMode === "panel") return "제어반(20 xx, 뗌 00 31)";
+  if (settings.keyMode === "byte") return "한 바이트(xx, 뗌 00)";
+  return sender.board === "door" ? "자동 → 한 바이트(xx, 뗌 00) · 도어 보드 화면" : "자동 → 제어반(20 xx, 뗌 00 31)";
+}
+// 화면으로 알아본 보드가 바뀌면 키 방식에 반영하고 로그·알림을 한 번 남김
+function updateBoard() {
+  const now = performance.now();
+  const b = boardWatch.changed(now);
+  if (b === null) return;
+  // 보드가 키를 눌린 채로 알고 있으면 원래 방식의 뗌을 먼저
+  if (port && sender.keyOnBoard) port.write(releaseBytes(sender.mode())).catch(() => {});
+  sender.board = b;
+  if (!port) return;
+  addLog(b === "door"
+    ? "보드: 도어 보드 화면(DOOR OPERATOR / GT-DINV) · 키 방식 " + keyModeText()
+    : "보드: 도어 보드 화면이 10초 동안 없음 · 키 방식 " + keyModeText());
+  if (b === "door") {
+    const fmt = formatName(settings.format) !== "8N1" ? " · 통신 형식은 8N1로 두세요" : "";
+    toast(settings.keyMode === "auto" ? "도어 보드 화면이라 키를 한 바이트로 보냅니다" + fmt
+      : settings.keyMode === "panel" ? "도어 보드 화면입니다. 키가 안 먹으면 설정 > 키 보내는 방식을 '자동'으로" : "도어 보드 화면입니다" + fmt);
+  }
+  renderStatus();
+}
 const hex2 = (v) => (v & 255).toString(16).toUpperCase().padStart(2, "0");
 const screenKey = () => parser.lines().join("\n");
 function rxErrText(e) {
@@ -702,7 +741,7 @@ function rxErrText(e) {
 function setupText() {
   return [
     `통신 형식 ${formatName(settings.format)}`,
-    `키 방식 ${byteKeys() ? "한 바이트(xx, 뗌 00)" : "제어반(20 xx, 뗌 00 31)"}`,
+    `키 방식 ${keyModeText()}`,
     `접속 신호 ${settings.pollEnabled ? `켬(1초마다 ${byteKeys() ? "00" : "00 31"})` : "끔"}`,
     `한 번 누르면 한 칸 ${settings.pulseMode ? "켬" : "끔"}`,
     settings.pulseMode ? `누름 시간 ${settings.pulseMs} ms` : "누름 시간 안 씀(기존 앱 방식)",
@@ -855,7 +894,8 @@ const dlgSettings = $("dlgSettings");
 function fillSettings() {
   $("setBaud").value = String(settings.baud);
   $("setFormat").value = formatName(settings.format);
-  $("setKeyMode").value = byteKeys() ? "byte" : "panel";
+  $("setKeyMode").value = settings.keyMode;
+  $("keyModeNow").textContent = `지금: ${keyModeText()}`;
   $("pollLabel").textContent = `접속 신호 보내기 (1초마다 ${byteKeys() ? "00" : "00 31"})`;
   $("setProbe").checked = settings.probeMode;
   $("setProbePreset").value = settings.probePreset;
@@ -882,7 +922,7 @@ function fillSettings() {
   $("keyScaleLabel").textContent = `키 높이 ${Math.round(settings.keyScale * 100)}% (기본 100%)`;
   $("errTableState").textContent = errTableText();
   $("aboutText").textContent =
-    `버전 ${APP_VERSION} (안드로이드 앱 0.5.2 기능 + 조합 키·에러 설명·I/O 신호 이름·키 시험·한 바이트 키)\n` +
+    `버전 ${APP_VERSION} (안드로이드 앱 0.5.2 기능 + 조합 키·에러 설명·I/O 신호 이름·키 시험·도어 보드 자동 한 바이트 키)\n` +
     "케이블 칩은 FTDI만 됩니다. 크롬에서만 동작합니다.\n" +
     "'한 번 누르면 한 칸'을 끄면 기존 앱 방식입니다 (한 번에 여러 칸 넘어갈 수 있음).\n" +
     "접속 직후 화면 일부가 비어 있으면 ESC를 한 번 누르세요.";
@@ -905,8 +945,8 @@ $("formSettings").addEventListener("input", (e) => {
   if (t.id === "setProbe") settings.probeMode = t.checked;
   if (t.id === "setKeyMode") {
     // 바꾸기 전에 보드가 키를 눌린 채로 알고 있으면 원래 방식의 뗌을 먼저
-    if (port && sender.keyOnBoard) port.write(releaseBytes(settings.keyMode)).catch(() => {});
-    settings.keyMode = t.value === "byte" ? "byte" : "panel";
+    if (port && sender.keyOnBoard) port.write(releaseBytes(sender.mode())).catch(() => {});
+    settings.keyMode = KEY_MODES.includes(t.value) ? t.value : "auto";
     sender.reset(performance.now());
   }
   if (t.id === "setProbePreset") {
