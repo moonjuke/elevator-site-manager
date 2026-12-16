@@ -258,7 +258,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
     <div class="field">키 보내는 방식
       <select id="setKeyMode"><option value="auto">자동 (권장)</option><option value="panel">제어반 (20 xx)</option><option value="byte">한 바이트 (xx)</option></select>
       <span class="note" id="keyModeNow"></span>
-      <span class="note">자동: LCD 1·2줄이 'P3 DOOR OPERATOR / GT-DINV BOARD'(도어 보드)이면 한 바이트, 아니면 제어반 방식으로 보냅니다. 제어반 방식은 키 20 xx, 뗌·접속 신호 00 31. 한 바이트는 키 값만(ESC 01, ▲ 02, ▼ 04, ENT 08) 보내고 뗌·접속 신호로 00을 보냅니다.</span>
+      <span class="note">자동: LCD 1줄에 'DOOR OPERATOR'가 뜨는 도어 보드(GT-DINV, CTW3S2 등)이면 한 바이트, 아니면 제어반 방식으로 보냅니다. 제어반 방식은 키 20 xx, 뗌·접속 신호 00 31. 한 바이트는 키 값만(ESC 01, ▲ 02, ▼ 04, ENT 08) 보내고 뗌·접속 신호로 00을 보냅니다.</span>
     </div>
     <label class="row"><span id="pollLabel">접속 신호 보내기 (1초마다 00 31)</span><input type="checkbox" id="setPoll"></label>
     <label class="row"><span>한 번 누르면 한 칸 (권장)</span><input type="checkbox" id="setPulse"></label>

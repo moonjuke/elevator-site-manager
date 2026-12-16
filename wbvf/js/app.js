@@ -16,7 +16,7 @@ import { IoTest, KEY_NAMES, END as TEST_END } from "./iotest.js";
 
 const TABLE_KEY = "wbvf.errTable"; // 점검 달력 앱(team.js)이 팀 서버에서 받아 넣음
 
-const APP_VERSION = "웹 1.7";
+const APP_VERSION = "웹 1.8";
 const LOG_MAX = 300;
 const SAVE_LOG_MAX = 4000;
 const NEW_SITE_GAP_MS = 10 * 60 * 1000; // 오래 끊겼다 다시 접속하면 새 현장
@@ -521,7 +521,7 @@ function renderStatus() {
   // 좁은 화면(접은 폴드)에서도 다 보이게 칩·속도는 둘째 줄에
   $("stDetail").textContent = noReply ? "제어반 응답 없음 · 통신속도와 케이블을 확인하세요"
     : connected && !message ? `${chip} · ${settings.baud} bps` + (formatName(settings.format) !== "8N1" ? " · " + formatName(settings.format) : "") +
-      (sender.board === "door" ? " · 도어 보드" : "") + (byteKeys() ? " · 한 바이트 키" : "") +
+      (sender.board === "door" ? " · " + boardWatch.label() : "") + (byteKeys() ? " · 한 바이트 키" : "") +
       (port && errorTotal(port.errors) ? ` · 받기 오류 ${errorTotal(port.errors)}` : "") : message;
   $("btnConnect").textContent = connected || state === "CONNECTING" ? "해제" : state === "DEMO" ? "체험 끝" : state === "TEST" ? "테스트 끝" : "접속";
   lcdEl.classList.toggle("on", connected || state === "DEMO" || state === "TEST");
@@ -712,7 +712,7 @@ const byteKeys = () => sender.mode() === "byte";
 function keyModeText() {
   if (settings.keyMode === "panel") return "제어반(20 xx, 뗌 00 31)";
   if (settings.keyMode === "byte") return "한 바이트(xx, 뗌 00)";
-  return sender.board === "door" ? "자동 → 한 바이트(xx, 뗌 00) · 도어 보드 화면" : "자동 → 제어반(20 xx, 뗌 00 31)";
+  return sender.board === "door" ? `자동 → 한 바이트(xx, 뗌 00) · ${boardWatch.label()} 화면` : "자동 → 제어반(20 xx, 뗌 00 31)";
 }
 // 화면으로 알아본 보드가 바뀌면 키 방식에 반영하고 로그·알림을 한 번 남김
 function updateBoard() {
@@ -723,13 +723,16 @@ function updateBoard() {
   if (port && sender.keyOnBoard) port.write(releaseBytes(sender.mode())).catch(() => {});
   sender.board = b;
   if (!port) return;
+  // 로그에는 화면 1·2줄을 그대로 (어느 보드였는지 기록에 남게)
+  const head = parser.lines().slice(0, 2).map((l) => l.trim()).join(" / ");
+  const sends = (byteKeys() ? "한 바이트(xx, 뗌 00)" : "제어반(20 xx, 뗌 00 31)") + (settings.keyMode === "auto" ? "" : " · 설정에서 고른 방식");
   addLog(b === "door"
-    ? "보드: 도어 보드 화면(DOOR OPERATOR / GT-DINV) · 키 방식 " + keyModeText()
-    : "보드: 도어 보드 화면이 10초 동안 없음 · 키 방식 " + keyModeText());
+    ? `보드: ${boardWatch.label()} 화면 (${head}) · 키 ${sends}`
+    : `보드: 도어 보드 화면이 10초 동안 없음 · 키 ${sends}`);
   if (b === "door") {
-    const fmt = formatName(settings.format) !== "8N1" ? " · 통신 형식은 8N1로 두세요" : "";
-    toast(settings.keyMode === "auto" ? "도어 보드 화면이라 키를 한 바이트로 보냅니다" + fmt
-      : settings.keyMode === "panel" ? "도어 보드 화면입니다. 키가 안 먹으면 설정 > 키 보내는 방식을 '자동'으로" : "도어 보드 화면입니다" + fmt);
+    const name = boardWatch.label();
+    toast(settings.keyMode === "auto" ? `${name} 화면이라 키를 한 바이트로 보냅니다`
+      : settings.keyMode === "panel" ? `${name} 화면입니다. 키가 안 먹으면 설정 > 키 보내는 방식을 '자동'으로` : `${name} 화면입니다`);
   }
   renderStatus();
 }
