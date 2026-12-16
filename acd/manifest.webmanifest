@@ -1,0 +1,15 @@
+{
+  "name": "ACD TOOL",
+  "short_name": "ACD TOOL",
+  "description": "오티스 ACD 제어반 서비스툴(SVT) 대신 쓰는 폰 화면과 키패드 (FTDI 케이블, 크롬)",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1C8BA5",
+  "theme_color": "#1C8BA5",
+  "lang": "ko",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
