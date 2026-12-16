@@ -1,11 +1,14 @@
 // 화면 글자로 도어 보드 알아보기 (키 보내는 방식 '자동')
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isDoorScreen, BoardWatch, DOOR_HOLD_MS } from "../js/board.js";
+import { isDoorScreen, doorBoardName, BoardWatch, DOOR_HOLD_MS } from "../js/board.js";
 
 // 2026-12-11 기록에 나온 도어 보드 화면 모양 (1·2줄 머리는 모든 화면에 있음)
 const DOOR_FIRST = ["  P3 DOOR OPERATOR  ", "   GT-DINV BOARD    ", "S/W VERSION : V1.02 ", "BOARD CHECK : GOOD  "];
 const DOOR_MENU = ["  P3 DOOR OPERATOR  ", "   GT-DINV BOARD    ", "01 MONITOR          ", "02 PROGRAM         ←"];
+// 2026-12-16 도어컨트롤3 기록에 나온 다른 도어 보드
+const CTW_MENU = ["  P2 DOOR OPERATOR  ", "    CTW3S2 BOARD    ", "04 FACTORY          ", "01 CONTROL         \u2190"];
+const CTW_VALUE = ["  P2 DOOR OPERATOR  ", "    CTW3S2 BOARD    ", "02 RATING V        \u2190", "      130[Vrms]     "];
 // 키 값이 이상하게 먹었을 때 1·2줄에 메뉴 글이 그려진 화면
 const DOOR_ODD = ["02 PROGRAM          ", "01 MONITOR          ", "S/W VERSION : V1.02 ", "BOARD CHECK : GOOD  "];
 // 제어반 화면 (지어낸 예: DINV 글자가 들어간 줄)
@@ -16,6 +19,33 @@ test("도어 보드 화면: 1줄 DOOR OPERATOR 또는 2줄 GT-DINV", () => {
   assert.equal(isDoorScreen(DOOR_FIRST), true);
   assert.equal(isDoorScreen(DOOR_MENU), true);
   assert.equal(isDoorScreen(["", "   GT-DINV BOARD    ", "", ""]), true);
+});
+
+test("CTW3S2 도어 보드도 도어 보드 (1줄 P2 DOOR OPERATOR, 2줄만 있어도)", () => {
+  assert.equal(isDoorScreen(CTW_MENU), true);
+  assert.equal(isDoorScreen(CTW_VALUE), true);
+  assert.equal(isDoorScreen(["01 CONTROL          ", "    CTW3S2 BOARD    ", "", ""]), true);
+});
+
+test("보드 이름은 2줄에서 읽음", () => {
+  assert.equal(doorBoardName(DOOR_FIRST), "GT-DINV");
+  assert.equal(doorBoardName(CTW_VALUE), "CTW3S2");
+  assert.equal(doorBoardName(["  P9 DOOR OPERATOR  ", "   NEWBRD BOARD     ", "", ""]), "NEWBRD"); // 처음 보는 이름도
+  assert.equal(doorBoardName(["  P2 DOOR OPERATOR  ", "02 PROGRAM          ", "", ""]), ""); // 2줄이 덮였으면 모름
+  assert.equal(doorBoardName(PANEL_RUN), "");
+});
+
+test("label: 본 보드 이름으로, 못 읽었으면 '도어 컨트롤'", () => {
+  const w = new BoardWatch();
+  assert.equal(w.label(), "도어 컨트롤");
+  w.see(CTW_MENU, 10);
+  assert.equal(w.label(), "도어 컨트롤 CTW3S2");
+  w.see(["  P2 DOOR OPERATOR  ", "01 MONITOR          ", "", ""], 20); // 2줄이 잠깐 덮여도 이름 유지
+  assert.equal(w.label(), "도어 컨트롤 CTW3S2");
+  w.see(DOOR_MENU, 30); // 다른 도어 보드로 옮겨 꽂으면 바뀜
+  assert.equal(w.label(), "도어 컨트롤 GT-DINV");
+  w.reset();
+  assert.equal(w.label(), "도어 컨트롤");
 });
 
 test("제어반 화면은 도어 보드가 아님 (DINV 글자가 있어도)", () => {
