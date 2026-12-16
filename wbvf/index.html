@@ -197,7 +197,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .acts { display: flex; justify-content: flex-end; gap: 4px; padding: 8px 12px 12px; flex-wrap: wrap; }
 
 #toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #2b3034; color: #fff;
-  padding: 10px 16px; border-radius: 20px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: calc(100vw - 32px); }
+  padding: 10px 16px; border-radius: 20px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; width: max-content; max-width: calc(100vw - 32px); }
 #toast.show { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { #toast, #lcdWrap { transition: none; } }
 </style>
@@ -271,6 +271,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
     </div>
     <label class="row"><span>키 한 줄 배치 (ESC ▲ ▼ ENT)</span><input type="checkbox" id="setOneRow"></label>
     <label class="row"><span>조합 키 (ESC + ENT, ▲ + ENT)</span><input type="checkbox" id="setCombo"></label>
+    <p class="note">도어 컨트롤 화면에서는 켜 두어도 숨깁니다. 도어 보드는 두 키를 따로 처리해 화면 글이 겹치고, 원하지 않는 메뉴(FACTORY)까지 들어간 기록이 있습니다.</p>
     <h3>화면 배치</h3>
     <label class="row"><span>자동 (화면 모양에 맞춤)</span><input type="radio" name="layout" value="auto"></label>
     <label class="row"><span>폴드 펼친 화면용</span><input type="radio" name="layout" value="square"></label>

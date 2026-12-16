@@ -66,3 +66,44 @@ export class BoardWatch {
     return b;
   }
 }
+
+// ---------------------------------------------------------------- 도어 보드 메뉴 안내
+// 2026-12-16 도어컨트롤4·5 기록 (CTW3S2, 웹 1.7, 한 바이트 키)으로 본 메뉴 움직임:
+//   첫 화면(S/W VERSION, ▲▼ = 모니터 값) ⇄ ESC ⇄ 메인 메뉴(01 MONITOR / 02 PROGRAM) → ENT → 하위 메뉴 → ENT → 항목
+//   - ESC로 메인 메뉴에 올라갈 때 보드가 아무것도 안 보냄(화면 그대로, 모니터 값 새로 보내기도 멈춤).
+//     ESC 55번 중 9번이 0.45초 동안 받은 것 없음 → 그중 8번은 다음 키가 메인 메뉴에서처럼 먹음
+//     (ESC → 첫 화면, ENT → 하위 메뉴, ▼ → 1줄에 메뉴 글). 나머지 1번은 조합 키 바로 뒤
+//   - 메인 메뉴 글은 1줄(80, 머리글 자리)과 3줄 가운데(A0)에 씀 → 머리글이 덮이고 3줄 글과 겹쳐 보임.
+//     보드가 화면 전체를 다시 그릴 때(항목 들어감·첫 화면)까지 1줄에 남음
+//   - 조합 키 값(09, 0A)은 두 키를 따로 처리함: ESC+ENT 뒤 1·2줄에도 메뉴 목록, ▲+ENT 로 FACTORY 비밀번호 화면까지 들어감
+// GT-DINV 는 한 바이트 키가 아직 현장 확인 전이라 이 안내를 붙이지 않음
+export const QUIET_ESC_BOARDS = ["CTW3S2"];
+export const QUIET_ESC_MS = 450;
+
+// 1줄이 도어 보드 메인 메뉴 글인지 ("01 MONITOR", "02 PROGRAM")
+export const isDoorMainMenuLine = (text) => /^\s*0[12] (MONITOR|PROGRAM)\s*$/.test(String(text || ""));
+
+// ESC를 보낸 뒤 보드가 아무것도 안 보내면 한 번 알려 줌
+export class QuietEscWatch {
+  constructor(waitMs = QUIET_ESC_MS) {
+    this.waitMs = waitMs;
+    this.at = 0;
+  }
+
+  // ESC를 보냄
+  sent(now) {
+    this.at = now;
+  }
+
+  // 받은 것이 있거나 다른 키를 보냄 → 기다리던 것 취소
+  cancel() {
+    this.at = 0;
+  }
+
+  // ESC 뒤 waitMs 가 지나도록 아무것도 안 받았으면 한 번만 true
+  check(now) {
+    if (!this.at || now - this.at < this.waitMs) return false;
+    this.at = 0;
+    return true;
+  }
+}
