@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#101214">
+<title>CPI 터미널</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+/* PC 프로그램(CPIx Serial Terminal)처럼: 위에 CPIK·CPIW 버튼, 가운데 검은 터미널, 옆(폰은 아래)에 HELP.
+   폰은 엄지로 누르기 좋게 버튼을 크게, 아래에 입력 칸과 Enter·⌫·ESC */
+:root {
+  --bg: #101214; --surface: #171b1f; --border: #2C3136; --idle: #8A9199; --good: #3DDC84; --bad: #EF5350; --warn: #FFB74D;
+  --mode: #1e88e5; --mode-on: #a5d6a7; --term-bg: #000; --term-fg: #fff; --fs: 14px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: #fff; overflow: hidden; }
+body { font: 15px/1.45 system-ui, "Noto Sans KR", sans-serif; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--good); outline-offset: 2px; }
+
+#app {
+  height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+
+/* 상태 줄 */
+header { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; border: 1px solid var(--border); border-radius: 12px; flex: none; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--idle); flex: none; }
+.dot.on { background: var(--good); } .dot.busy { background: var(--warn); } .dot.bad { background: var(--bad); }
+.st { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.st b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st small { font-size: 12px; color: var(--idle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st small:empty { display: none; }
+.hb { background: none; border: 0; color: var(--good); padding: 0 8px; height: 40px; font-weight: 600; flex: none; border-radius: 8px; }
+.hb[aria-pressed="true"] { background: #1f3a2a; }
+
+/* CPIK·CPIW (PC 프로그램 색: 파랑, 연결된 쪽 연초록) */
+#modes { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; flex: none; }
+.mode { height: 52px; border: 0; border-radius: 10px; background: var(--mode); color: #fff; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; font-size: 17px; }
+.mode small { font-weight: 500; font-size: 13px; opacity: .85; }
+.mode[aria-pressed="true"] { background: var(--mode-on); color: #000; }
+.mode:disabled { opacity: .55; }
+.ghost { height: 52px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 0 12px; font-weight: 600; font-size: 14px; }
+
+/* 가운데: 터미널 + HELP */
+#main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+#termWrap { position: relative; flex: 1; min-height: 120px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--term-bg); }
+#term {
+  margin: 0; height: 100%; overflow: auto; padding: 8px 10px; color: var(--term-fg); background: var(--term-bg);
+  font: var(--fs)/1.35 D2Coding, "D2Coding ligature", "Noto Sans Mono CJK KR", "Roboto Mono", "Consolas", monospace;
+  white-space: pre; overscroll-behavior: contain; -webkit-user-select: text; user-select: text; outline: none;
+}
+#term .cur { background: var(--term-fg); color: var(--term-bg); }
+#term .cur.off { background: transparent; color: inherit; }
+#term .sys { color: #8fd3ff; }
+#toBottom { position: absolute; right: 10px; bottom: 10px; border: 0; border-radius: 18px; height: 36px; padding: 0 14px; background: #2a3138; color: #fff; font-weight: 600; box-shadow: 0 2px 8px #0008; }
+#termHint { position: absolute; inset: auto 10px 10px 10px; color: var(--idle); font-size: 13px; pointer-events: none; }
+
+#help { flex: 0 1 42%; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
+#help header { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 4px 4px 4px 12px; }
+#help header b { font-size: 14px; }
+#help header .st { padding-left: 6px; }
+#helpBody { flex: 1; overflow: auto; padding: 8px 12px 12px; overscroll-behavior: contain; font-size: 14px; }
+.h-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 3px 0; }
+.h-label { color: #dfe4e8; }
+.h-desc { color: #b8c0c6; }
+.h-num { color: var(--idle); }
+.h-text { margin: 4px 0; color: #dfe4e8; }
+.h-gap { height: 8px; }
+.kc { min-width: 44px; height: 36px; padding: 0 10px; border: 1px solid #3b5f84; border-radius: 8px; background: #16304a; color: #fff; font: 600 15px/1 D2Coding, "Roboto Mono", monospace; }
+.kc:active, .kc.sent { background: #2f6b45; border-color: #3DDC84; }
+.h-empty { color: var(--idle); font-size: 14px; }
+.h-empty .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+#help a { color: #8fd3ff; }
+
+/* 아래: 입력 칸 + 키 */
+#bar { flex: none; display: flex; flex-direction: column; gap: 8px; }
+.line { display: flex; gap: 8px; }
+#cmd { flex: 1; height: 48px; border: 1px solid var(--border); border-radius: 10px; background: #0b0d0f; padding: 0 12px; font: 16px/1 D2Coding, "Roboto Mono", monospace; }
+#cmd::placeholder { font-family: system-ui, sans-serif; font-size: 14px; color: #6d757c; }
+.send { height: 48px; padding: 0 16px; border: 0; border-radius: 10px; background: #1f3a2a; color: #c8f5d6; font-weight: 700; }
+.keys { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 8px; }
+.key { height: 48px; border: 1px solid var(--border); border-radius: 10px; background: #1E2328; font-weight: 700; font-size: 16px; }
+.key:active, .key.sent { background: #2F6B45; }
+.key.bad { background: #5a2323; }
+.tog { height: 48px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 0 10px; font-size: 14px; font-weight: 700; color: #c8f5d6; white-space: nowrap; line-height: 1.1; }
+.tog small { display: block; font-size: 11px; font-weight: 500; color: var(--idle); }
+
+/* 넓은 화면(폴드 펼침·가로·PC): HELP를 오른쪽에 (PC 프로그램 배치) */
+@media (min-width: 720px) {
+  #main { flex-direction: row; }
+  #help { flex: 0 0 min(36%, 420px); }
+  #modes { grid-template-columns: 220px 220px auto; justify-content: start; }
+  #modes .ghost { justify-self: start; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .mode, .ghost { height: 40px; } #cmd, .send, .key, .tog { height: 40px; }
+}
+
+/* 아래에서 올라오는 창 (설정·저장·도움말 고치기) */
+.sheet { position: fixed; inset: 0; background: #000a; display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
+.sheet > div { width: min(560px, 100%); max-height: 88dvh; overflow: auto; background: #171b1f; border: 1px solid var(--border); border-radius: 16px 16px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+.sheet h2 { margin: 0 0 10px; font-size: 18px; }
+.sheet h3 { margin: 16px 0 6px; font-size: 14px; color: #c8cdd2; }
+.sheet p { margin: 6px 0; color: #b8c0c6; font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 20px; background: #1E2328; font-size: 14px; font-weight: 600; }
+.chip[aria-pressed="true"] { background: #1f3a2a; border-color: var(--good); color: #c8f5d6; }
+.chip:disabled { opacity: .45; }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.btn { height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 10px; background: #1E2328; font-weight: 600; }
+.btn.primary { background: #1f3a2a; border-color: #2f6b45; color: #c8f5d6; }
+.btn.danger { color: #ff8a80; }
+textarea#helpText { width: 100%; height: 46dvh; border: 1px solid var(--border); border-radius: 10px; background: #0b0d0f; padding: 10px; font: 14px/1.4 D2Coding, "Roboto Mono", monospace; }
+
+#toast { position: fixed; left: 50%; bottom: calc(110px + env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: 92vw; background: #2a3138; color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 14px; z-index: 20; box-shadow: 0 4px 16px #000a; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="dot" id="dot" aria-hidden="true"></span>
+    <div class="st" role="status" aria-live="polite"><b id="stMain">연결 안 됨</b><small id="stSub"></small></div>
+    <button class="hb" id="btnOff" hidden>끊기</button>
+    <button class="hb" id="btnHelp" aria-pressed="false" aria-controls="help">도움말</button>
+    <button class="hb" id="btnSave">저장</button>
+    <button class="hb" id="btnSet">설정</button>
+  </header>
+
+  <div id="modes" role="group" aria-label="연결 모드">
+    <button class="mode" id="modeK" data-mode="CPIK" aria-pressed="false">CPIK <small>9600</small></button>
+    <button class="mode" id="modeW" data-mode="CPIW" aria-pressed="false">CPIW <small>38400</small></button>
+    <button class="ghost" id="btnClear">화면 지우기</button>
+  </div>
+
+  <main id="main">
+    <div id="termWrap">
+      <pre id="term" tabindex="0" aria-label="터미널 화면"></pre>
+      <p id="termHint"></p>
+      <button id="toBottom" hidden>↓ 맨 아래</button>
+    </div>
+    <aside id="help" aria-label="도움말" hidden>
+      <header><b>HELP</b><span id="helpFrom" class="st"><small></small></span><button class="hb" id="helpEdit">고치기</button></header>
+      <div id="helpBody"></div>
+    </aside>
+  </main>
+
+  <div id="bar">
+    <div class="line">
+      <input id="cmd" type="text" inputmode="text" enterkeyhint="send" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-label="보낼 글자">
+      <button class="send" id="sendLine" hidden>보내기</button>
+    </div>
+    <div class="keys">
+      <button class="key" data-key="Enter" aria-label="Enter 보내기">⏎ Enter</button>
+      <button class="key" data-key="Backspace" aria-label="Backspace 보내기">⌫</button>
+      <button class="key" data-key="Escape" aria-label="ESC 보내기">ESC</button>
+      <button class="tog" id="inMode" aria-label="입력 방식 바꾸기"></button>
+    </div>
+  </div>
+</div>
+
+<!-- 설정 -->
+<div class="sheet" id="setSheet" hidden>
+  <div role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <h2 id="setTitle">설정</h2>
+    <h3>연결 방식</h3>
+    <div class="chips" id="setTransport" role="group" aria-label="연결 방식">
+      <button class="chip" data-v="auto">자동</button>
+      <button class="chip" data-v="usb">USB 케이블 직접</button>
+      <button class="chip" data-v="serial">시리얼 포트</button>
+    </div>
+    <p id="transportNote"></p>
+    <h3>입력 방식</h3>
+    <div class="chips" id="setInput" role="group" aria-label="입력 방식">
+      <button class="chip" data-v="direct">바로 보내기 (PC와 같음)</button>
+      <button class="chip" data-v="line">줄로 보내기</button>
+    </div>
+    <p>바로 보내기: 자판에서 누르는 글자가 그때그때 나갑니다(지우면 ⌫). 줄로 보내기: 다 적고 '보내기'를 누르면 한 글자씩 차례로 나갑니다.</p>
+    <h3>줄로 보낼 때 글자 간격</h3>
+    <div class="chips" id="setGap" role="group" aria-label="글자 간격">
+      <button class="chip" data-v="0">한 번에</button>
+      <button class="chip" data-v="20">0.02초</button>
+      <button class="chip" data-v="50">0.05초</button>
+      <button class="chip" data-v="100">0.1초</button>
+    </div>
+    <div class="chips" style="margin-top:6px"><button class="chip" id="setEnter" aria-pressed="true">줄 끝에 Enter 붙이기</button></div>
+    <h3>화면</h3>
+    <div class="chips">
+      <button class="chip" id="fsDown" aria-label="글자 작게">가−</button>
+      <button class="chip" id="fsUp" aria-label="글자 크게">가＋</button>
+      <button class="chip" id="setBlank" aria-pressed="true">빈 줄 겹침 줄이기 (PC와 같음)</button>
+      <button class="chip" id="setVib" aria-pressed="true">누를 때 진동</button>
+    </div>
+    <h3>도움말 (help.txt)</h3>
+    <p id="helpState"></p>
+    <div class="chips">
+      <button class="chip" id="helpLoad">help.txt 불러오기</button>
+      <button class="chip" id="helpWrite">직접 적기·고치기</button>
+      <button class="chip" id="helpTeam" hidden>팀 것으로 되돌리기</button>
+      <button class="chip" id="helpDel" hidden>이 폰 것 지우기</button>
+    </div>
+    <h3>체험</h3>
+    <div class="chips"><button class="chip" id="setLoop" aria-pressed="false">케이블 없이 체험 (보낸 글자 되돌려 보기)</button></div>
+    <p>체험은 화면·키 확인용입니다. 보낸 글자를 그대로 되돌려 보여 줄 뿐 실제 CPI 응답이 아닙니다.</p>
+    <h3>이 앱</h3>
+    <p id="aboutLine"></p>
+    <div class="acts"><button class="btn primary" data-close>닫기</button></div>
+  </div>
+</div>
+
+<!-- 저장 -->
+<div class="sheet" id="saveSheet" hidden>
+  <div role="dialog" aria-modal="true" aria-labelledby="saveTitle">
+    <h2 id="saveTitle">화면 기록 저장</h2>
+    <p id="saveInfo"></p>
+    <div class="acts">
+      <button class="btn primary" id="saveFile">파일로 받기</button>
+      <button class="btn" id="saveShare">보내기 (카톡 등)</button>
+      <button class="btn" id="saveCopy">복사</button>
+      <button class="btn" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 도움말 고치기 -->
+<div class="sheet" id="editSheet" hidden>
+  <div role="dialog" aria-modal="true" aria-labelledby="editTitle">
+    <h2 id="editTitle">도움말 고치기</h2>
+    <p>이 폰에만 저장됩니다. "이름 : 키" 모양으로 적으면 키 버튼이 생깁니다 (예: 에러 확인 : F).</p>
+    <textarea id="helpText" spellcheck="false" autocomplete="off" autocapitalize="none"></textarea>
+    <div class="acts">
+      <button class="btn primary" id="editSave">저장</button>
+      <button class="btn" id="editFile">파일 불러오기</button>
+      <button class="btn" data-close>취소</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="helpFile" accept=".txt,text/plain" hidden>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
