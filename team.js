@@ -94,6 +94,7 @@
       }
       hideGate(); refreshPush();
       syncWbvfErr().catch(e => netTell({ k: "fs", err: e.code || e.message || "error", what: "WBVF 에러표 받기" }));
+      syncCpiHelp().catch(e => netTell({ k: "fs", err: e.code || e.message || "error", what: "CPI 도움말 받기" }));
       if (!window.TEAM_CFG && T.isAdmin) setTimeout(() => { document.getElementById("openSettings").click(); }, 0);
       resolve();
     });
@@ -236,7 +237,7 @@
     }
   };
   // 로그아웃하거나 내보낸 팀원 기기: 팀 메모와 함께 받아 둔 WBVF 에러표도 지운다
-  function forgetMemos(){ try { window.memoForget?.(); } catch(e){} try { localStorage.removeItem(WBVF_ERR_KEY); } catch(e){} }
+  function forgetMemos(){ try { window.memoForget?.(); } catch(e){} try { localStorage.removeItem(WBVF_ERR_KEY); localStorage.removeItem(CPI_HELP_KEY); } catch(e){} }
 
   /* WBVF 키패드 에러표 (트러블슈팅 매뉴얼의 에러별 조건·동작·점검). 공개 저장소에 넣지 않고 팀 서버에만 둔다.
      settings/wbvfErr = { src, list:[{c,n,t,cond,act,check}], io, by, at }  (관리자만 올림, 승인된 팀원이 읽음 — settings 규칙 그대로)
@@ -289,6 +290,40 @@
     await db.doc("settings/wbvfErr").delete();
     window.TEAM_CFG = { ...(window.TEAM_CFG || {}), wbvfErrVer: 0 };
     localStorage.removeItem(WBVF_ERR_KEY);
+  };
+
+  /* CPI 터미널 도움말 (PC 프로그램 help.txt 글). 공개 저장소에 넣지 않고 팀 서버에만 둔다.
+     settings/cpiHelp = { text, src, by, at } (관리자만 올림, 승인된 팀원이 읽음 — settings 규칙 그대로)
+     settings/app.cpiHelpVer 가 바뀌었을 때만 받아서 이 기기 localStorage(cpi.helpTeam)에 넣는다 → CPI 터미널(cpi/)이 읽음 */
+  const CPI_HELP_KEY = "cpi.helpTeam";
+  const readCpiLocal = () => { try { return JSON.parse(localStorage.getItem(CPI_HELP_KEY)); } catch(e){ return null; } };
+  async function syncCpiHelp(){
+    const ver = window.TEAM_CFG?.cpiHelpVer || 0, have = readCpiLocal();
+    if (!ver){ if (have) localStorage.removeItem(CPI_HELP_KEY); return; }
+    if (have && have.ver === ver) return;
+    const d = await db.doc("settings/cpiHelp").get();
+    if (!d.exists){ localStorage.removeItem(CPI_HELP_KEY); return; }
+    const x = d.data();
+    localStorage.setItem(CPI_HELP_KEY, JSON.stringify({ ver, text: String(x.text || ""), src: String(x.src || ""), at: Date.now() }));
+  }
+  T.cpiHelpLocal = readCpiLocal;
+  T.uploadCpiHelp = async (text, src) => {
+    text = String(text || "").slice(0, 50000);
+    const lines = text.split(/\r?\n/).filter(l => l.trim()).length;
+    if (!lines) throw new Error("빈 파일입니다");
+    src = String(src || "").slice(0, 100);
+    await db.doc("settings/cpiHelp").set({ text, src, by:T.user.uid, at:ts() });
+    const ver = Date.now();
+    await db.doc("settings/app").set({ cpiHelpVer: ver }, { merge:true });
+    window.TEAM_CFG = { ...(window.TEAM_CFG || {}), cpiHelpVer: ver };
+    localStorage.setItem(CPI_HELP_KEY, JSON.stringify({ ver, text, src, at: Date.now() }));
+    return { lines };
+  };
+  T.clearCpiHelp = async () => {
+    await db.doc("settings/app").set({ cpiHelpVer: 0 }, { merge:true });
+    await db.doc("settings/cpiHelp").delete();
+    window.TEAM_CFG = { ...(window.TEAM_CFG || {}), cpiHelpVer: 0 };
+    localStorage.removeItem(CPI_HELP_KEY);
   };
 
   /* 최종 접속 표시: 방금 전 / N분 전 / 오늘 14:32 / 어제 09:10 / 12월 1일 (2일 전). 7일 넘게 안 들어오면 색을 바꾼다 */

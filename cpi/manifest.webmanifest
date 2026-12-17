@@ -1,0 +1,16 @@
+{
+  "name": "CPI 터미널",
+  "short_name": "CPI 터미널",
+  "description": "CPI 보드 시리얼 터미널 (CPIK 9600 · CPIW 38400, USB 케이블, 크롬)",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101214",
+  "theme_color": "#101214",
+  "lang": "ko",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

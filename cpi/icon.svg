@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#101214"/>
+  <rect x="64" y="96" width="384" height="320" rx="36" fill="#000" stroke="#1e88e5" stroke-width="20"/>
+  <path d="M120 196l60 48-60 48" fill="none" stroke="#a5d6a7" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="210" y="276" width="96" height="24" rx="8" fill="#fff"/>
+  <text x="256" y="388" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="64" fill="#1e88e5">CPI</text>
+</svg>
