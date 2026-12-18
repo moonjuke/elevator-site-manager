@@ -1448,7 +1448,7 @@ const WD = ["일","월","화","수","목","금","토"];
 const state = { y:TODAY.getFullYear(), m:TODAY.getMonth(), tab:"month", day:TODAY.getDate(), sites:[], checks:[], q:"", stat:"" };
 try { state.leftView = localStorage.getItem("elv-leftview") || "list"; } catch(e){ state.leftView = "list"; }
 try { state.inspView = localStorage.getItem("elv-inspview") === "list" ? "list" : "cal"; } catch(e){ state.inspView = "cal"; }
-try { state.inspScope = localStorage.getItem("elv-inspscope") === "all" ? "all" : "mine"; } catch(e){ state.inspScope = "mine"; }
+try { state.inspScope = localStorage.getItem("elv-inspscope") || "mine"; } catch(e){ state.inspScope = "mine"; }   // "mine" 또는 지역 이름(인천·부천·김포). 예전 값 "all"은 첫 지역으로
 const $ = id=>document.getElementById(id);
 const fmtDate = d=>{ if (!(d instanceof Date)) d = new Date(d); return `${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]})`; };
 const siteOf = id=>state.sites.find(s=>String(s.id)===String(id));
@@ -1935,12 +1935,21 @@ function renderInsp(){
 /* 정보센터 검사일정에서 온 정보: 검사자 도착시간·확정 여부·검사자·검사지원 */
 const fixLabel = v => /^y$/i.test(v) ? "확정" : /^n$/i.test(v) ? "예정(미확정)" : v;
 const centerInfo = it => it.src ? `${it.time ? `<span>도착 ${esc(it.time)}</span>` : ""}${it.fix ? `<span>${esc(fixLabel(it.fix))}</span>` : ""}${it.inspector ? `<span>검사자 ${esc(it.inspector)}</span>` : ""}${it.sup ? `<span>${esc(it.sup)}</span>` : ""}<span class="tag">정보센터</span>` : "";
-/* 정보센터에서 가져온 지역 이름 (예: 인천·김포·부천). 예전 기록엔 regions 가 없어 counts 에서, 그것도 없으면 처음 두 곳 */
-const centerRegionTxt = ()=>{ const c = state.center || {}, r = c.regions?.length ? c.regions : Object.keys(c.counts || {});
-  return (r.length ? r : ["인천", "김포"]).join("·"); };
-/* 일정 목록 범위: 내 현장 / 인천·김포·부천 전체(정보센터에서 가져온 것 전부) */
-const inspScopeChips = ()=> state.center?.items?.length ? `<div class="chips-row" role="group" aria-label="범위" style="margin:0 0 8px">${[["mine", "내 현장"], ["all", `${centerRegionTxt()} 전체 ${state.center.items.length}`]]
-  .map(([k, l])=>`<button class="rchip" data-iscope="${k}" aria-pressed="${(state.inspScope||"mine")===k}">${l}</button>`).join("")}</div>` : "";
+/* 정보센터에서 가져온 지역 이름: 인천·부천·김포 순서(사용자 요청 2026-12-18), 그 밖의 지역은 뒤에. 일정에 실제로 있는 지역만 */
+const RG_ORDER = ["인천", "부천", "김포"];
+const centerRegions = ()=>{ const c = state.center || {}, have = new Set([...(c.regions || []), ...(c.items || []).map(x=>x.rg)].filter(Boolean));
+  return [...have].sort((a,b)=>((RG_ORDER.indexOf(a)+1)||99) - ((RG_ORDER.indexOf(b)+1)||99)); };
+/* 지금 보는 범위: "mine"(내 현장) 또는 지역 이름. 저장된 지역이 없으면(예전 '전체' 포함) 첫 지역 */
+const inspScopeNow = ()=>{ const sc = state.inspScope || "mine", rs = centerRegions();
+  return sc === "mine" || !state.center?.items?.length || !rs.length ? "mine" : rs.includes(sc) ? sc : rs[0]; };
+/* 범위 버튼: 내 현장(본인 현장 검사만) / 인천 / 부천 / 김포. 숫자는 보고 있는 달의 검사 건수(내 현장은 맨 위 팀 버튼·검색에 맞는 현장).
+   달력에서도 보이고, 달력은 내 현장만 그리므로 지역을 누르면 일정 목록으로 바뀐다 */
+const inspScopeChips = mineN=>{
+  if (!state.center?.items?.length) return "";
+  const inMonth = x=>{ const d = parseYmd(x.d); return d && d.getFullYear()===state.y && d.getMonth()===state.m; };
+  const now = state.inspView === "list" ? inspScopeNow() : "mine", cnt = rg=>state.center.items.filter(x=>x.rg === rg && inMonth(x)).length;
+  return `<div class="chips-row" role="group" aria-label="범위" style="margin:0 0 8px">${[["mine", `내 현장 ${mineN}`], ...centerRegions().map(rg=>[rg, `${rg} ${cnt(rg)}`])]
+    .map(([k, l])=>`<button class="rchip" data-iscope="${esc(k)}" aria-pressed="${now===k}">${esc(l)}</button>`).join("")}</div>`; };
 /* 달력 / 일정 목록 (이 기기에 기억). 검색창 왼쪽, 좁은 화면에서는 검색창 위 */
 const inspViewChips = ()=> `<div class="chips-row" role="group" aria-label="보기">${[["cal", "달력"], ["list", "일정 목록"]]
   .map(([k, l])=>`<button class="rchip" data-iview="${k}" aria-pressed="${state.inspView===k}">${l}</button>`).join("")}</div>`;
@@ -1977,7 +1986,7 @@ function inspBody(){
   const note = state.inspNote ? `<p class="note">${state.inspNote}</p>` : "";
   const soonSec = `${foldHead("soon", "만료 60일 이내 · 검사 미접수", `${soon.length}대`)}
     ${foldList("soon", soon.map(({s,exp})=>({s, exp, cls: dday(exp)<=30 ? "x" : "t"})), ({s,exp})=>card(s, `<span class="badge ${dday(exp)<=30?"r":"t"}">만료 D-${dday(exp)}</span>`, `<span>유효기간 ~${ymdStr(s.expire)}</span>`), `<div class="empty">해당 현장이 없습니다.</div>`)}`;
-  if (state.inspView === "list" && state.inspScope === "all" && state.center?.items?.length) return note + inspScopeChips() + centerAllList(m);
+  if (state.inspView === "list" && inspScopeNow() !== "mine") return note + inspScopeChips(mInsp) + centerAllList(m, inspScopeNow());
   if (state.inspView === "list"){
     // 일정 목록: 그달 내 현장(맨 위 팀 버튼·검색에 맞는 현장)의 검사·만료를 날짜순으로. 날짜 머리를 접으면 건물별 호기 한 줄
     const q = esc(state.q.trim()), days = Object.keys(ev).map(Number).sort((a,b)=>a-b);
@@ -1989,13 +1998,13 @@ function inspBody(){
     });
     const empty = state.inspLoading ? "검사 일정을 불러오는 중입니다."
       : m ? `'${q}'에 맞는 현장은 ${state.m+1}월에 검사·만료가 없습니다.` : `${state.m+1}월에는 내 현장의 검사·만료가 없습니다.`;
-    return `${note}${inspScopeChips()}
+    return `${note}${inspScopeChips(mInsp)}
     <div class="insp-sum ilist-sum">${state.y}년 ${state.m+1}월 검사 일정 <span>${m ? `'${q}' ${sites.length}대` : `내 현장 ${sites.length}대`} · 검사 ${mInsp} · 만료 ${mExp}</span></div>
     <div class="list" style="gap:12px">${groups.join("") || `<div class="empty">${empty}</div>`}</div>
     ${soonSec}`;
   }
   const top = `
-    ${note}
+    ${note}${inspScopeChips(mInsp)}
     <div class="cal">
       <div class="insp-sum">검사일정관리 · ${state.y}년 ${state.m+1}월 <span>검사 ${mInsp} · 만료 ${mExp}</span></div>
       <div class="dow">${WD.map(w=>`<span>${w}</span>`).join("")}</div>
@@ -2030,12 +2039,12 @@ function centerSiteOf(no){
   const x = (state.center?.items || []).find(i=>elvKey(i.no) === elvKey(no)); if (!x) return null;
   return {id: x.no, elevNo: x.no, name: `${x.bld}${x.unit ? " " + x.unit : ""}`, addr: x.addr, kind: x.type};
 }
-/* 일정 목록 '인천·김포·부천 전체': 정보센터에서 가져온 그달 검사일정 전부(우리 팀 현장이 아니어도). 검색어는 건물명·주소·번호로 거름 */
-function centerAllList(m){
+/* 일정 목록 지역(인천·부천·김포): 정보센터에서 가져온 그 지역 그달 검사일정 전부(우리 팀 현장이 아니어도). 검색어는 건물명·주소·번호로 거름 */
+function centerAllList(m, rg){
   const c = state.center, mine = new Map(state.sites.filter(s=>!s.custom).map(s=>[elvKey(s.elevNo), s]));
   const q = esc(state.q.trim()), qn = state.q.replace(/\s+/g,"").toLowerCase();
   const hit = x=>!qn || (x.bld + x.addr + x.no + x.unit).replace(/\s+/g,"").toLowerCase().includes(qn) || !!(m && mine.has(elvKey(x.no)) && m(mine.get(elvKey(x.no))));
-  const rows = c.items.map(x=>({...x, date: parseYmd(x.d)})).filter(x=>x.date && x.date.getFullYear()===state.y && x.date.getMonth()===state.m && hit(x))
+  const rows = c.items.filter(x=>x.rg === rg).map(x=>({...x, date: parseYmd(x.d)})).filter(x=>x.date && x.date.getFullYear()===state.y && x.date.getMonth()===state.m && hit(x))
     .sort((a,b)=>a.date - b.date || String(a.time).localeCompare(String(b.time)));
   const days = new Map(); rows.forEach(x=>{ const d = x.date.getDate(); if (!days.has(d)) days.set(d, []); days.get(d).push(x); });
   const card = x=>{ const s = mine.get(elvKey(x.no)), up = x.date >= TODAY;
@@ -2051,7 +2060,7 @@ function centerAllList(m){
       + foldList("iall", list.map(x=>({s: mine.get(elvKey(x.no)) || centerSiteOf(x.no), cls: "i", x})), ({x})=>card(x), "");
   });
   const t = c.at ? new Date(c.at) : null, when = t ? `${t.getMonth()+1}/${t.getDate()} ${String(t.getHours()).padStart(2,"0")}:${String(t.getMinutes()).padStart(2,"0")}` : "";
-  const rgTxt = centerRegionTxt();
+  const rgTxt = esc(rg);
   return `<div class="insp-sum ilist-sum">${state.m+1}월 ${rgTxt} 검사 <span>${q ? `'${q}' · ` : ""}${rows.length}건 · 정보센터 ${when}</span></div>
     <div class="list" style="gap:12px">${groups.join("") || `<div class="empty">${q ? `'${q}'에 맞는 검사가 ${state.m+1}월에 없습니다.` : `${state.m+1}월 ${rgTxt} 검사일정이 없습니다. 정보센터에서는 지난 30일~앞으로 120일만 가져옵니다.`}</div>`}</div>`;
 }
@@ -2562,8 +2571,15 @@ $("view").addEventListener("click", async e=>{
   if (mf){ setMapFull(mf.dataset.mapfull === "1"); return; }
   if (e.target.closest("[data-mapcard]")){ showMapCard(null); return; }
   if (cardTap(e)) return;                                   // 현장 카드 빈 곳: 한 번 = 눌린 칸(지도 목록이면 지도로), 두 번 = 정보 전체
-  const isc = e.target.closest("[data-iscope]");            // 일정 목록 범위: 내 현장 / 인천·김포·부천 전체
-  if (isc){ state.inspScope = isc.dataset.iscope; try { localStorage.setItem("elv-inspscope", state.inspScope); } catch(_){} render(); return; }
+  const isc = e.target.closest("[data-iscope]");            // 일정 목록 범위: 내 현장 / 인천 / 부천 / 김포
+  if (isc){
+    state.inspScope = isc.dataset.iscope; try { localStorage.setItem("elv-inspscope", state.inspScope); } catch(_){}
+    const fromCal = state.inspScope !== "mine" && state.inspView !== "list";      // 달력에서 지역을 누르면 그 지역 일정 목록으로
+    if (fromCal){ state.inspView = "list"; try { localStorage.setItem("elv-inspview", "list"); } catch(_){} }
+    render();
+    if (fromCal && isThisMonth()) [...document.querySelectorAll('#view [data-fold="iall"][id]')].find(h=>+h.id.slice(1) >= TODAY.getDate())?.scrollIntoView({behavior:"smooth", block:"start"});
+    return;
+  }
   const iv = e.target.closest("[data-iview]");              // 정기검사: 달력 / 일정 목록. 이번 달 목록으로 바꾸면 오늘(또는 다음 일정) 날짜로
   if (iv){
     state.inspView = iv.dataset.iview; try { localStorage.setItem("elv-inspview", state.inspView); } catch(_){}
