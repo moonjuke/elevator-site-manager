@@ -1875,7 +1875,7 @@ async function loadInspections(){
   if (window.Team?.user && Team.readRecptn){            // 팀 공용 미리 조회 기록: 기기에 있는 것보다 새것이면 그것을 쓴다 (밤에도 최대 8시간 전 것)
     try { const sh = await Team.readRecptn(); Object.entries(sh.items).forEach(([no, items])=>{ if (!cache[no] || (cache[no].at||0) < sh.at){ cache[no] = {at: sh.at, items}; merged++; } }); } catch(e){}
   }
-  if (window.Team?.user && Team.readElvSchedule){        // 정보센터(로그인 화면)에서 가져온 인천·김포 검사일정
+  if (window.Team?.user && Team.readElvSchedule){        // 정보센터(로그인 화면)에서 가져온 인천·김포·부천 검사일정
     try { state.center = await Team.readElvSchedule(); netTell({k:"elvsched", at: state.center.at}); } catch(e){}
   }
   const need = [];
@@ -1901,7 +1901,7 @@ async function loadInspections(){
   });
   writeInspCache(cache); state.inspLoading = false; mergeCenter(); pickSource();
 }
-/* 정보센터 검사일정(인천·김포)을 내 현장의 검사 목록에 합친다. 같은 날·같은 종류가 이미 있으면(공공데이터) 도착시간·확정여부·검사자만 붙인다 */
+/* 정보센터 검사일정(인천·김포·부천)을 내 현장의 검사 목록에 합친다. 같은 날·같은 종류가 이미 있으면(공공데이터) 도착시간·확정여부·검사자만 붙인다 */
 const elvKey = no => String(no||"").replace(/\D/g,"").replace(/^0+/,"");
 function mergeCenter(){
   const items = state.center?.items; if (!items?.length) return;
@@ -1935,8 +1935,11 @@ function renderInsp(){
 /* 정보센터 검사일정에서 온 정보: 검사자 도착시간·확정 여부·검사자·검사지원 */
 const fixLabel = v => /^y$/i.test(v) ? "확정" : /^n$/i.test(v) ? "예정(미확정)" : v;
 const centerInfo = it => it.src ? `${it.time ? `<span>도착 ${esc(it.time)}</span>` : ""}${it.fix ? `<span>${esc(fixLabel(it.fix))}</span>` : ""}${it.inspector ? `<span>검사자 ${esc(it.inspector)}</span>` : ""}${it.sup ? `<span>${esc(it.sup)}</span>` : ""}<span class="tag">정보센터</span>` : "";
-/* 일정 목록 범위: 내 현장 / 인천·김포 전체(정보센터에서 가져온 것 전부) */
-const inspScopeChips = ()=> state.center?.items?.length ? `<div class="chips-row" role="group" aria-label="범위" style="margin:0 0 8px">${[["mine", "내 현장"], ["all", `인천·김포 전체 ${state.center.items.length}`]]
+/* 정보센터에서 가져온 지역 이름 (예: 인천·김포·부천). 예전 기록엔 regions 가 없어 counts 에서, 그것도 없으면 처음 두 곳 */
+const centerRegionTxt = ()=>{ const c = state.center || {}, r = c.regions?.length ? c.regions : Object.keys(c.counts || {});
+  return (r.length ? r : ["인천", "김포"]).join("·"); };
+/* 일정 목록 범위: 내 현장 / 인천·김포·부천 전체(정보센터에서 가져온 것 전부) */
+const inspScopeChips = ()=> state.center?.items?.length ? `<div class="chips-row" role="group" aria-label="범위" style="margin:0 0 8px">${[["mine", "내 현장"], ["all", `${centerRegionTxt()} 전체 ${state.center.items.length}`]]
   .map(([k, l])=>`<button class="rchip" data-iscope="${k}" aria-pressed="${(state.inspScope||"mine")===k}">${l}</button>`).join("")}</div>` : "";
 /* 달력 / 일정 목록 (이 기기에 기억). 검색창 왼쪽, 좁은 화면에서는 검색창 위 */
 const inspViewChips = ()=> `<div class="chips-row" role="group" aria-label="보기">${[["cal", "달력"], ["list", "일정 목록"]]
@@ -2027,7 +2030,7 @@ function centerSiteOf(no){
   const x = (state.center?.items || []).find(i=>elvKey(i.no) === elvKey(no)); if (!x) return null;
   return {id: x.no, elevNo: x.no, name: `${x.bld}${x.unit ? " " + x.unit : ""}`, addr: x.addr, kind: x.type};
 }
-/* 일정 목록 '인천·김포 전체': 정보센터에서 가져온 그달 검사일정 전부(우리 팀 현장이 아니어도). 검색어는 건물명·주소·번호로 거름 */
+/* 일정 목록 '인천·김포·부천 전체': 정보센터에서 가져온 그달 검사일정 전부(우리 팀 현장이 아니어도). 검색어는 건물명·주소·번호로 거름 */
 function centerAllList(m){
   const c = state.center, mine = new Map(state.sites.filter(s=>!s.custom).map(s=>[elvKey(s.elevNo), s]));
   const q = esc(state.q.trim()), qn = state.q.replace(/\s+/g,"").toLowerCase();
@@ -2048,8 +2051,9 @@ function centerAllList(m){
       + foldList("iall", list.map(x=>({s: mine.get(elvKey(x.no)) || centerSiteOf(x.no), cls: "i", x})), ({x})=>card(x), "");
   });
   const t = c.at ? new Date(c.at) : null, when = t ? `${t.getMonth()+1}/${t.getDate()} ${String(t.getHours()).padStart(2,"0")}:${String(t.getMinutes()).padStart(2,"0")}` : "";
-  return `<div class="insp-sum ilist-sum">${state.m+1}월 인천·김포 검사 <span>${q ? `'${q}' · ` : ""}${rows.length}건 · 정보센터 ${when}</span></div>
-    <div class="list" style="gap:12px">${groups.join("") || `<div class="empty">${q ? `'${q}'에 맞는 검사가 ${state.m+1}월에 없습니다.` : `${state.m+1}월 인천·김포 검사일정이 없습니다. 정보센터에서는 지난 30일~앞으로 120일만 가져옵니다.`}</div>`}</div>`;
+  const rgTxt = centerRegionTxt();
+  return `<div class="insp-sum ilist-sum">${state.m+1}월 ${rgTxt} 검사 <span>${q ? `'${q}' · ` : ""}${rows.length}건 · 정보센터 ${when}</span></div>
+    <div class="list" style="gap:12px">${groups.join("") || `<div class="empty">${q ? `'${q}'에 맞는 검사가 ${state.m+1}월에 없습니다.` : `${state.m+1}월 ${rgTxt} 검사일정이 없습니다. 정보센터에서는 지난 30일~앞으로 120일만 가져옵니다.`}</div>`}</div>`;
 }
 
 /* ---------- 남은 현장 지도: 미점검 현장을 건물별 핀으로, 내 위치에서 가까운 순, 길안내 원터치 ----------
@@ -2558,7 +2562,7 @@ $("view").addEventListener("click", async e=>{
   if (mf){ setMapFull(mf.dataset.mapfull === "1"); return; }
   if (e.target.closest("[data-mapcard]")){ showMapCard(null); return; }
   if (cardTap(e)) return;                                   // 현장 카드 빈 곳: 한 번 = 눌린 칸(지도 목록이면 지도로), 두 번 = 정보 전체
-  const isc = e.target.closest("[data-iscope]");            // 일정 목록 범위: 내 현장 / 인천·김포 전체
+  const isc = e.target.closest("[data-iscope]");            // 일정 목록 범위: 내 현장 / 인천·김포·부천 전체
   if (isc){ state.inspScope = isc.dataset.iscope; try { localStorage.setItem("elv-inspscope", state.inspScope); } catch(_){} render(); return; }
   const iv = e.target.closest("[data-iview]");              // 정기검사: 달력 / 일정 목록. 이번 달 목록으로 바꾸면 오늘(또는 다음 일정) 날짜로
   if (iv){

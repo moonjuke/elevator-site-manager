@@ -159,10 +159,10 @@
     const idHint = id.slice(0, 2) + "*".repeat(Math.max(2, id.length - 2));
     await db.doc("settings/app").set({ elvLogin: { c: btoa(b), idHint, at: ts(), by: T.user.uid, byName: T.me?.name || "" } }, { merge: true });
   };
-  // GitHub Actions가 정보센터 '검사일정 조회(유지관리업체)'에서 가져온 인천·김포 검사일정 (cache/elvschedule)
+  // GitHub Actions가 정보센터 '검사일정 조회(유지관리업체)'에서 가져온 인천·김포·부천 검사일정 (cache/elvschedule)
   T.readElvSchedule = async () => {
     const d = await db.doc("cache/elvschedule").get(), x = d.exists ? d.data() : {};
-    return { at: x.at?.toMillis?.() || 0, from: x.from || "", to: x.to || "", counts: x.counts || {}, items: x.items || [] };
+    return { at: x.at?.toMillis?.() || 0, from: x.from || "", to: x.to || "", regions: x.regions || [], counts: x.counts || {}, items: x.items || [] };
   };
   // GitHub Actions가 정보센터(로그인 화면) '유지관리 현장 관리'에서 가져온 팀 현장 승강기 제원
   // (cache/elvspec0~9: 팀 현장이 많아 승강기번호 끝자리로 열 문서에 나눠 둠)
