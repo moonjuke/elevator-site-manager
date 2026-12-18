@@ -32,9 +32,25 @@ service cloud.firestore {
     }
 
     // 인증키와 현장 목록: 승인된 팀원만 읽고, 관리자만 바꿈
+    // 단, 팀원은 settings/app 현장 목록에 '넣기'만 할 수 있다 (팀원 현장 추가, add.js):
+    // 있던 번호 빼기·다른 팀으로 옮기기·팀 이름이나 개수 바꾸기·인증키 같은 다른 칸 고치기는 관리자만.
     match /settings/{doc} {
       allow read: if isActive();
       allow write: if isAdmin();
+      allow update: if doc == 'app' && isActive() && memberAddOnly(resource.data, request.resource.data);
+    }
+    // 팀(groups[i]) 하나: 이름 그대로, 있던 번호 그대로 (뒤에 붙이기만). 팀은 10개까지 본다
+    function keepTeam(a, b, i) {
+      return a.groups.size() <= i
+        || (b.groups[i].name == a.groups[i].name && b.groups[i].nos.hasAll(a.groups[i].nos));
+    }
+    // a: 지금 문서, b: 바꾼 뒤 문서. 바꿀 수 있는 칸은 nos·groups·added(누가 넣었는지 기록)뿐, 한 번에 100대까지
+    function memberAddOnly(a, b) {
+      return b.diff(a).affectedKeys().hasOnly(['nos', 'groups', 'added'])
+        && b.nos.hasAll(a.nos) && b.nos.size() <= a.nos.size() + 100
+        && a.groups.size() <= 10 && b.groups.size() == a.groups.size()
+        && keepTeam(a, b, 0) && keepTeam(a, b, 1) && keepTeam(a, b, 2) && keepTeam(a, b, 3) && keepTeam(a, b, 4)
+        && keepTeam(a, b, 5) && keepTeam(a, b, 6) && keepTeam(a, b, 7) && keepTeam(a, b, 8) && keepTeam(a, b, 9);
     }
 
     // 미리 조회해 둔 점검 기록: 승인된 팀원은 읽기만 (쓰기는 GitHub Actions가 서비스 계정으로)

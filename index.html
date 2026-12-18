@@ -1467,7 +1467,7 @@ function applyTeams(){
   tp.hidden = !show;
   TEAM_CHIPS = !show ? "" : [{name:"", label:"전체", n: state.sites.length}, ...gs.map(g=>({name:g.name, label:g.name, n:g.nos.length}))]
     .map(t=>`<button class="rchip" data-team="${esc(t.name)}" aria-pressed="${t.name===state.team}">${esc(t.label)} <span class="num">${t.n}</span></button>`).join("");
-  tp.innerHTML = TEAM_CHIPS;
+  tp.innerHTML = TEAM_CHIPS + (window.SiteAdd?.chip() || "");   // 끝에 '+ 현장 추가' (add.js, 정기검사 탭 팀 버튼에는 안 붙임)
 }
 let TEAM_CHIPS = "";                                      // 정기검사 탭에도 같은 팀 버튼을 보여 준다 (지역 버튼 대신)
 const isThisMonth = ()=>state.y===TODAY.getFullYear() && state.m===TODAY.getMonth();
@@ -3317,5 +3317,6 @@ if ("serviceWorker" in navigator && location.protocol === "https:") navigator.se
 <script src="paste.js"></script>
 <script src="detail.js"></script>
 <script src="net.js"></script>
+<script src="add.js"></script>
 </body>
 </html>

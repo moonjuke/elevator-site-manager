@@ -70,7 +70,7 @@
 
   let sheet, video, canvas, stream = null, track = null, timer = 0, scanning = false, starting = false, wantCam = false, camGen = 0;
   let detector;                                                    // undefined: 아직 모름, null: 없음 → jsQR
-  let seq = 0, cur = null, lastBad = "";
+  let seq = 0, cur = null, lastBad = "", addMode = false;          // addMode: '+ 현장 추가'로 열었을 때 (제목·안내만 다름)
   const q = id => document.getElementById(id);
 
   function build(){
@@ -115,6 +115,7 @@
     if (gated()){ toast("로그인하고 승인된 뒤에 쓸 수 있습니다."); return false; }
     build();
     sheet.hidden = false; cur = null; seq++; lastBad = "";
+    addMode = !!o.add; q("qrTitle").textContent = addMode ? "현장 추가 · QR·번호" : "QR·번호로 현장 찾기";
     showScan(true); setOut("");
     q("qrNo").value = "";
     const pc = document.documentElement.dataset.layout === "pc";
@@ -129,7 +130,7 @@
   function showScan(on){ q("qrScan").hidden = !on; }
   function setOut(html){ q("qrOut").innerHTML = html; }
   function setMsg(t, bad){ const m = q("qrMsg"); m.textContent = t; m.classList.toggle("bad", !!bad); }
-  function camIdle(t, bad){ q("qrCam").classList.add("off"); setMsg(t || "승강기 안 QR 스티커를 찍으면 그 현장이 바로 열립니다.", bad); q("qrCamBtn").hidden = false; q("qrCamBtn").textContent = bad ? "카메라 다시 켜기" : "카메라 켜기"; }
+  function camIdle(t, bad){ q("qrCam").classList.add("off"); setMsg(t || (addMode ? "승강기 안 QR 스티커를 찍거나 아래에 번호를 넣으면, 같은 건물 호기를 골라 내 현장으로 넣을 수 있습니다." : "승강기 안 QR 스티커를 찍으면 그 현장이 바로 열립니다."), bad); q("qrCamBtn").hidden = false; q("qrCamBtn").textContent = bad ? "카메라 다시 켜기" : "카메라 켜기"; }
 
   /* ---------- 카메라 ---------- */
   function loadJsQR(){
@@ -262,7 +263,8 @@
     const g = teamGroups(cfg).find(g=>g.nos.some(n=>norm(n) === norm(no)));
     return g ? g.name : "우리 팀";
   }
-  const canRegister = ()=>!window.Team?.user || Team.isAdmin;
+  const canRegister = ()=>!window.Team?.user || Team.isAdmin || !!window.SiteAdd?.isMember();
+  const asMember = ()=>!!(window.Team?.user && !Team.isAdmin && window.SiteAdd?.isMember());   // 팀원: 서버 목록에 '넣기'만 (add.js)
   const cmpDate = d => d ? `${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]})` : "";
   const links = (no, qrUrl)=>`<a class="qr-link" href="${esc(qrUrl || INFO_QR(no))}" target="_blank" rel="noopener">국가승강기정보센터에서 보기 ↗</a>`;
   const foot = `<div class="sheet-actions"><button type="button" data-qr="again">다시 찍기</button><button type="button" data-qr="close">닫기</button></div>`;
@@ -345,20 +347,25 @@
     const card = `<article class="site"><div class="name">${esc(s.name)}${placeTag(s)}</div>${badge}<div class="meta">${meta}</div>
       ${s.addr ? `<button class="addr" data-qr="nav" aria-label="${esc(s.addr)} 지도에서 보기">${esc(s.addr)} <span class="map-ic" aria-hidden="true">지도</span></button>` : ""}</article>`;
     let reg;
-    if (team) reg = `<p class="note">${esc(team)} 현장으로 등록돼 있지만 아직 불러오지 않았습니다. 설정에서 '저장하고 불러오기'를 누르면 카드로 보입니다.</p>`;
+    if (team) reg = `<p class="note">${esc(team)} 현장으로 등록돼 있지만 아직 불러오지 않았습니다. ${asMember() ? "잠시 뒤 다시 찍거나 앱을 다시 열면 카드로 보입니다." : "설정에서 '저장하고 불러오기'를 누르면 카드로 보입니다."}</p>`;
     else if (!canRegister()) reg = `<p class="note">우리 팀 현장이 아닙니다. 현장 등록은 관리자만 할 수 있습니다.<button type="button" data-qr="copy">번호 복사</button></p>`;
     else {
       const have = new Set(allNos(loadCfg()).map(norm));
       const list = units?.length ? [...units] : [];
       if (!list.some(u=>norm(u.no) === norm(s.elevNo))) list.unshift({no: s.elevNo, asign: (s.name.match(/(\d+)호기$/) || [])[1] || "", kind: s.kind});
-      const gs = teamGroups(loadCfg()), ti = teamIndexFor(gs, s.elevNo, s.addr);
+      const gs = teamGroups(loadCfg()), mem = asMember(), mine = mem ? SiteAdd.memberTeam() : "";
+      const ti = mine ? gs.findIndex(g=>g.name === mine) : teamIndexFor(gs, s.elevNo, s.addr);
+      // 팀원: 관리자가 정해 준 내 팀에 넣는다 (팀이 아직 없으면 고르게). 넣자마자 팀 전체에 보이고, 빼기·옮기기는 관리자가 한다
+      const teamRow = mine ? `<input type="hidden" id="qrTeam" value="${ti}"><p class="find-team">넣을 팀 <b>${esc(mine)}</b> (내 팀)</p>`
+        : `<label class="find-team">넣을 팀 <select id="qrTeam">${gs.map((g, i)=>`<option value="${i}" ${i === ti ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select></label>`;
       reg = `<div class="found qr-reg">
-        <div class="bld">우리 팀 현장으로 등록${list.length > 1 ? `<small>같은 건물 승강기 ${list.length}대 · 함께 넣을 호기를 고르세요</small>` : ""}</div>
+        <div class="bld">${mem ? "내 현장으로 추가" : "우리 팀 현장으로 등록"}${list.length > 1 ? `<small>같은 건물 승강기 ${list.length}대 · 함께 넣을 호기를 고르세요</small>` : ""}</div>
         ${list.length > 2 ? `<label class="check all"><input type="checkbox" id="qrAll"> 전체 선택</label>` : ""}
         ${list.map(u=>{ const on = have.has(norm(u.no)), me = norm(u.no) === norm(s.elevNo);
           return `<label class="check"><input type="checkbox" class="qrpick" value="${esc(u.no)}" ${on ? "checked disabled" : me ? "checked" : ""}> ${esc(u.asign || "?")}호기 <small>${esc(u.no)}${u.kind ? ` · ${esc(u.kind)}` : ""}${on ? " · 등록됨" : me ? " · 찍은 승강기" : ""}</small></label>`; }).join("")}
-        <label class="find-team">넣을 팀 <select id="qrTeam">${gs.map((g, i)=>`<option value="${i}" ${i === ti ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select></label>
-        <button type="button" class="primary" data-qr="reg">등록하고 불러오기</button></div>`;
+        ${teamRow}
+        ${mem ? `<p class="hint">넣으면 팀 전체에 바로 보입니다. 잘못 넣었으면 관리자에게 빼 달라고 해 주세요.</p>` : ""}
+        <button type="button" class="primary" data-qr="reg">${mem ? "내 현장으로 추가" : "등록하고 불러오기"}</button></div>`;
     }
     setOut(`<div class="qr-res-h"><span class="badge t">우리 현장 아님</span><span>국가승강기정보센터 공개 정보</span></div>${card}${reg}${links(s.elevNo, cur.qrUrl)}${foot}`);
     q("qrAll")?.addEventListener("change", e=>sheet.querySelectorAll(".qrpick:not(:disabled)").forEach(c=>c.checked = e.target.checked));
@@ -371,6 +378,7 @@
     const cfg = loadCfg(), gs = teamGroups(cfg), ti = Math.min(gs.length - 1, +q("qrTeam").value || 0);
     const have = new Set(gs.flatMap(g=>g.nos).map(norm)), add = picks.filter(n=>!have.has(norm(n)));
     (cur.units || []).forEach(u=>{ if (add.includes(u.no)) nameHint[u.no] = `${u.bld || buldName(s)}${u.asign ? ` ${u.asign}호기` : ""}`.trim(); });
+    if (asMember()) return registerMember(btn, add.length ? add : picks, gs[ti].name);
     gs[ti].nos.push(...add);
     const c = {key: cfg.key || "", nos: gs.flatMap(g=>g.nos), groups: gs, groupsVer: GROUPS_VER, inputUrl: cfg.inputUrl || "", proxy: cfg.proxy || ""};
     btn.disabled = true; btn.textContent = "등록하는 중…";
@@ -380,6 +388,20 @@
     if (!q("settings").hidden) fillSettings();
     if (my !== seq) return;
     setOut(`<p class="hint">${esc(gs[ti].name)}에 ${add.length}대를 넣었습니다. 현장 정보를 불러오는 중…</p>`);
+    await load();
+    if (my === seq && !sheet.hidden) lookup(s.elevNo, cur?.qrUrl);
+  }
+
+  /* 팀원: 서버의 지금 목록에 붙여 넣는다(add.js). 그사이 다른 사람이 넣은 번호면 넣지 않고 불러오기만 */
+  async function registerMember(btn, picks, teamName){
+    const s = cur.site, my = seq, label = btn.textContent;
+    const labels = Object.fromEntries(picks.map(n=>[n, nameHint[n] || (norm(n) === norm(s.elevNo) ? s.name : "")]));
+    btn.disabled = true; btn.textContent = "넣는 중…";
+    let r;
+    try { r = await SiteAdd.add(picks, teamName, labels); }
+    catch(e){ btn.disabled = false; btn.textContent = label; toast(SiteAdd.explainAdd(e)); return; }
+    if (my !== seq) return;
+    setOut(`<p class="hint">${r.added.length ? `${esc(teamName)}에 ${r.added.length}대를 넣었습니다.` : "이미 우리 팀 현장으로 등록돼 있었습니다."} 현장 정보를 불러오는 중…</p>`);
     await load();
     if (my === seq && !sheet.hidden) lookup(s.elevNo, cur?.qrUrl);
   }
