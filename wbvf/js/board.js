@@ -6,7 +6,10 @@
 // 제어반 트러블슈팅 매뉴얼(wb2020)에는 "DOOR OPERATOR" 글이 없음.
 // "DINV"만으로 찾으면 안 됨: 제어반에도 도어 인버터(DINV) 통신 데이터를 보여 주는 화면이 있음
 //
-// 도어 보드 화면을 마지막으로 본 뒤 HOLD_MS 동안은 도어 보드로 봄
+// 도어 보드 화면을 마지막으로 본 뒤 HOLD_MS 동안은 도어 보드로 봄 (받을 때마다 봄: 같은 화면을 다시 보내도 셈)
+//   이미 도어 보드로 본 동안에는 1·2줄이 메인 메뉴 글("01 MONITOR"/"02 PROGRAM")이어도 도어 보드 화면으로 셈
+//   (2026-12-16 도어컨트롤6: CTW3S2 메인 메뉴에서 ▲ 를 누르면 1줄 '02 PROGRAM'·2줄 '01 MONITOR'로 머리글이 다 덮이고
+//    보드가 그 화면을 2초마다 다시 보냄 → 10초 뒤 제어반 방식으로 바뀌어 버렸음. 처음 알아볼 때는 이 글로 정하지 않음)
 //   (키 값이 어쩌다 이상하게 먹으면 1·2줄에 메뉴 글이 잠깐 그려지는 일이 있어서 바로 풀지 않음,
 //    케이블을 폰에 꽂은 채 제어반으로 옮겨 꽂으면 이 시간이 지나 제어반 방식으로 돌아옴)
 
@@ -42,7 +45,10 @@ export class BoardWatch {
 
   // 화면이 바뀔 때마다 부름
   see(lines, now) {
-    if (!isDoorScreen(lines)) return;
+    if (!isDoorScreen(lines)) {
+      if (this.board(now) === "door" && (isDoorMainMenuLine(line(lines, 0)) || isDoorMainMenuLine(line(lines, 1)))) this.doorAt = now;
+      return;
+    }
     this.doorAt = now;
     const n = doorBoardName(lines);
     if (n) this.name = n;
