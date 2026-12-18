@@ -43,9 +43,38 @@
       else throw e;
     }
   }
-  const loginHtml = `<h2>로그인</h2><p>팀에서 함께 쓰려면 구글 계정으로 로그인해 주세요.<br>처음 로그인한 사람이 관리자가 됩니다.</p><button id="gLogin">Google로 로그인</button><p id="gErr"></p>`;
+  /* 초대 링크(?invite=1, 설정 > 팀원 관리 '팀원 초대하기')로 왔으면 로그인 화면 글을 가입 요청 안내로 */
+  const INVITED = new URLSearchParams(location.search).has("invite");
+  /* 카톡 같은 앱 안 브라우저(인앱)에서는 구글이 로그인을 막는다(403 disallowed_useragent).
+     카톡은 바깥 브라우저(안드로이드 크롬·아이폰 사파리)로 넘기는 주소(kakaotalk://web/openExternal)가 있어 한 번 바로 넘긴다.
+     다른 인앱은 안드로이드면 크롬으로 여는 단추, 아이폰이면 메뉴에서 '사파리로 열기' 안내 */
+  const UA = navigator.userAgent || "";
+  const IN_KAKAO = /KAKAOTALK/i.test(UA);
+  const IN_APP = IN_KAKAO || /Instagram|FBAN|FBAV|FB_IAB|\bLine\/|DaumApps|; wv\)/i.test(UA);
+  const outUrl = () => IN_KAKAO ? "kakaotalk://web/openExternal?url=" + encodeURIComponent(location.href)
+    : /Android/i.test(UA) ? `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;end` : "";
+  function loginHtml(){
+    const out = IN_APP && outUrl();
+    const away = !IN_APP ? "" : `<p class="gate-warn">${IN_KAKAO ? "카카오톡" : "이 앱"} 안에서는 구글 로그인이 막혀 있습니다.<br>`
+      + (out ? "아래 단추로 크롬(아이폰은 사파리)에서 열어 주세요." : "메뉴(… 또는 ⋮)에서 '다른 브라우저로 열기' 또는 'Safari로 열기'를 눌러 주세요.") + `</p>`
+      + (out ? `<button id="gOutside">크롬·사파리로 열기</button>` : "");
+    return `<h2>${INVITED ? "팀 초대" : "로그인"}</h2>`
+      + (INVITED ? `<p>승강기 현장 관리 앱에 초대받았습니다.<br>구글로 로그인하면 관리자에게 가입 요청이 갑니다.<br>관리자가 승인하면 바로 쓸 수 있습니다.</p>`
+                 : `<p>팀에서 함께 쓰려면 구글 계정으로 로그인해 주세요.<br>처음 로그인한 사람이 관리자가 됩니다.</p>`)
+      + away + `<button id="gLogin"${IN_APP ? ` class="ghost"` : ""}>Google로 로그인</button><p id="gErr"></p>`;
+  }
   function bindLogin(){
     document.getElementById("gLogin").onclick = () => login().catch(e => { document.getElementById("gErr").textContent = "로그인하지 못했습니다: " + (e.message||e); });
+    const o = document.getElementById("gOutside");
+    if (o) o.onclick = () => { location.href = outUrl(); };
+    // 카톡: 한 번은 바로 바깥 브라우저로 (카톡 화면은 이 안내가 남는다. 다시 열어도 되풀이하지 않게 이 탭에서 한 번만)
+    let once = true; try { once = !sessionStorage.getItem("elv-out"); sessionStorage.setItem("elv-out", "1"); } catch(_){}
+    if (IN_KAKAO && once) location.href = outUrl();
+  }
+  /* 로그인했으면 주소의 ?invite=1 은 치운다 (새로고침·홈 화면 추가 때 남지 않게) */
+  function dropInvite(){
+    if (!INVITED) return;
+    try { const P = new URLSearchParams(location.search); P.delete("invite"); history.replaceState(history.state, "", location.pathname + (P.toString() ? "?" + P : "") + location.hash); } catch(_){}
   }
 
   async function enter(user){
@@ -80,7 +109,8 @@
   T.boot = () => new Promise(resolve => {
     auth.onAuthStateChanged(async user => {
       T.user = user; chip();
-      if (!user){ show(loginHtml); bindLogin(); return; }
+      if (!user){ show(loginHtml()); bindLogin(); return; }
+      dropInvite();
       try { await enter(user); }
       catch(e){ netTell({ k: "fs", err: e.code || e.message || "error", what: "로그인 확인" }); show(`<h2>연결 오류</h2><p>${esc(e.message||e)}</p><button id="gRetry">다시 시도</button>`); document.getElementById("gRetry").onclick = () => location.reload(); return; }
       seenAt = 0; markSeen();
@@ -345,6 +375,36 @@
   const teamNames = () => [...new Set((window.TEAM_CFG?.groups || []).map(g => String(g?.name || "").trim()).filter(Boolean))];
   // 으로/로: 끝 글자에 받침이 있으면(ㄹ 받침 빼고) '으로'
   const euro = w => { const c = String(w).trim().slice(-1).charCodeAt(0) - 0xAC00, j = c >= 0 && c < 11172 ? c % 28 : 0; return j && j !== 8 ? "으로" : "로"; };
+  /* 팀원 초대 (관리자): 앱 주소(?invite=1)와 가입 순서를 폰 공유 창(카톡·문자)으로, PC 는 복사.
+     받은 사람이 구글로 로그인하면 members/{uid} 가 '승인 대기'로 생긴다 → 아래 팀원 관리에서 팀을 골라 승인 */
+  T.inviteLink = () => new URL("./", location.href).href + "?invite=1";
+  T.inviteText = () => [
+    "[승강기 현장 관리] 팀 초대",
+    `${T.me?.name || "관리자"}님이 승강기 현장 관리 앱에 초대했습니다.`,
+    "",
+    "1. 아래 주소 누르기 (카톡에서 누르면 크롬·사파리로 넘어갑니다)",
+    T.inviteLink(),
+    "2. 'Google로 로그인' 누르기",
+    "3. 관리자가 승인하면 '새로고침' 누르고 바로 사용",
+    "",
+    "※ 크롬 ⋮ 메뉴 → '홈 화면에 추가'(아이폰 사파리는 공유 → '홈 화면에 추가')하면 앱처럼 쓸 수 있습니다."
+  ].join("\n");
+  async function copyOut(t){
+    try { await navigator.clipboard.writeText(t); return true; }
+    catch(_){
+      const ta = document.createElement("textarea"); ta.value = t; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:-1000px;opacity:0";
+      document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand("copy"); } catch(_){} ta.remove(); return ok;
+    }
+  }
+  T.invite = async say => {
+    const text = T.inviteText();
+    if (navigator.share && matchMedia("(pointer:coarse)").matches){         // 폰: 공유 창(카톡 등)
+      try { await navigator.share({ title: "승강기 현장 관리 팀 초대", text }); say("받은 사람이 로그인하면 아래 '승인 대기'에 나옵니다. 설정을 닫았다 다시 열면 새로 보입니다."); return; }
+      catch(e){ if (e.name === "AbortError") return; }
+    }
+    const ok = await copyOut(text);
+    say(ok ? "초대 글을 복사했습니다. 카톡·문자 창에 붙여 넣어 보내 주세요." : "복사하지 못했습니다. '보낼 글 보기'의 주소를 직접 보내 주세요: " + T.inviteLink());
+  };
   T.renderMembers = async (box, teams = []) => {
     // 팀 이름을 안 넘겨받았으면(배포 직후 예전 화면 코드와 섞여 열렸을 때 등) 팀 공용 설정의 팀으로
     if (!teams.length) teams = teamNames();
@@ -379,6 +439,9 @@
       .filter(g => g.list.length);
     const head = (name, n, none) => `<h4 class="m-group">${esc(name)} <span class="num">${n}명</span>${none && teams.length ? `<small class="m-hint">· 팀을 골라 넣어 주세요</small>` : ""}</h4>`;
     box.innerHTML = `<h3>팀원 관리</h3>`
+      + `<div class="m-invite"><button class="primary" data-invite>팀원 초대하기</button>`
+      + `<p class="hint">앱 주소와 가입 방법을 카톡·문자로 보냅니다. 받은 사람이 구글로 로그인하면 아래 '승인 대기'에 나오고, 팀을 골라 승인하면 됩니다.</p>`
+      + `<details><summary>보낼 글 보기</summary><pre>${esc(T.inviteText())}</pre></details></div>`
       + (teams.length ? `<p class="hint">팀원 옆에서 팀을 고르면 바로 옮겨집니다. 팀원이 앱을 열면 그 팀 현장이 먼저 보이고, 전체·다른 팀도 눌러 볼 수 있습니다. 팀원은 설정을 바꿀 수 없습니다.</p>` : "")
       + (seen ? `<p class="hint">최종 접속은 관리자인 나에게만 보입니다.</p>`
               : `<p class="hint">최종 접속을 보려면 Firebase 콘솔에서 새 Firestore 규칙을 게시해 주세요.</p>`)
@@ -399,6 +462,12 @@
                     : `${m.name}님을 팀에서 뺐습니다. 다음에 앱을 열 때부터 마지막으로 보던 화면이 그대로 보입니다.`);
     };
     box.onclick = async e => {
+      const inv = e.target.closest("[data-invite]");
+      if (inv) return T.invite(t => {                                     // 알림 글은 단추 바로 아래에
+        let p = box.querySelector(".m-inv-say");
+        if (!p){ p = document.createElement("p"); p.className = "m-inv-say"; p.setAttribute("role", "status"); inv.after(p); }
+        p.textContent = t;
+      });
       const b = e.target.closest("[data-m]"); if (!b) return;
       b.disabled = true;
       const ref = db.doc("members/" + b.dataset.m);
