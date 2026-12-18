@@ -180,14 +180,17 @@ async function searchRegion(rg) {
   }
   return rows;
 }
-const items = [], counts = {}, errs = [];
+const items = [], counts = {}, addrHit = {}, errs = [];
 for (const rg of opened ? REGIONS : []) {
-  try { const rows = await searchRegion(rg); counts[rg.name] = rows.length; items.push(...rows); }
+  try {
+    const rows = await searchRegion(rg); counts[rg.name] = rows.length; items.push(...rows);
+    addrHit[rg.name] = rows.filter(x => x.addr.includes(rg.gu || rg.name)).length;     // 지역 거르기가 먹었는지 (소재지에 지역 이름이 든 줄 수)
+  }
   catch (e) { errs.push(hide(e.message)); console.log("search", rg.name, "error:", hide(e.message)); }
 }
 const dom = k => [...new Set(items.map(x => x[k]))].slice(0, 12).map(hide).join("/");    // 값의 종류만 (개인 정보 아님: 검사종류·확정여부 등)
 console.log("values: kind", dom("kind"), "| fix", dom("fix"), "| sup", dom("sup"), "| type", dom("type"), "| time", [...new Set(items.map(x => x.time.replace(/\d/g, "9")))].slice(0, 8).join("/"));
-console.log("rows:", Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(", ") || "-", "| errors:", errs.length);
+console.log("rows:", Object.entries(counts).map(([k, v]) => `${k} ${v}(소재지 일치 ${addrHit[k]})`).join(", ") || "-", "| errors:", errs.length);
 const countTxt = Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(" · ");
 if (Object.keys(counts).length) {
   // 같은 승강기·같은 날·같은 종류는 하나로
