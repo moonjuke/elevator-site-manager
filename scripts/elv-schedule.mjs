@@ -1,4 +1,4 @@
-// 정보센터(www.elevator.go.kr) 검사일정 자동 조회: 정보센터 '검사일정 조회(유지관리업체)' 화면에서 인천·김포 검사일정을 가져와 cache/elvschedule 에 넣는다.
+// 정보센터(www.elevator.go.kr) 검사일정 자동 조회: 정보센터 '검사일정 조회(유지관리업체)' 화면에서 인천·김포·부천 검사일정을 가져와 cache/elvschedule 에 넣는다.
 // - 관리자가 앱 설정에 넣은 정보센터 아이디·비밀번호는 앱에서 이 스크립트의 공개키로 암호화되어 settings/app.elvLogin 에 저장된다.
 //   개인키는 Firestore vault/elv (앱에서는 읽을 수 없는 곳, 서비스 계정만)에 있다. 공개키는 cache/elvlogin.pub
 // - 저장소가 공개라 실행 기록(로그)은 누구나 본다 → 아이디·비밀번호·세션 값·일정 내용은 절대 찍지 않는다(건수만).
@@ -17,8 +17,9 @@ const BASE = "https://www.elevator.go.kr";
 const statusRef = db.doc("cache/elvlogin"), vaultRef = db.doc("vault/elv"), schedRef = db.doc("cache/elvschedule");
 const out = (k, v) => { if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `${k}=${v}\n`); };
 const EVERY_H = 4;                                   // 낮(06~21시)에 4시간마다 새로 가져옴
-// 조회 지역 (사용자 요청: 인천시·김포시). sido 값은 정보센터 화면의 시/도 코드, gu 는 시/군/구 이름(빈칸이면 시/도 전체)
-const REGIONS = [{ name: "인천", sido: "03", gu: "" }, { name: "김포", sido: "11", gu: "김포" }];
+// 조회 지역 (사용자 요청: 인천시·김포시, 2026-12-18 부천시 전체 추가). sido 값은 정보센터 화면의 시/도 코드, gu 는 시/군/구 이름(빈칸이면 시/도 전체)
+// gu 이름이 들어간 시/군/구가 여럿이면(부천시는 2024-07부터 원미구·소사구·오정구) 모두 검색해 합친다
+const REGIONS = [{ name: "인천", sido: "03", gu: "" }, { name: "김포", sido: "11", gu: "김포" }, { name: "부천", sido: "11", gu: "부천" }];
 
 // 1) 암호 키: 없으면 만든다 (한 번만)
 async function ensureKey() {
@@ -127,25 +128,14 @@ if (!ok) {
   await browser.close(); process.exit(0);
 }
 
-// 4) 인천·김포 검사일정 검색 (지난 30일 ~ 앞으로 120일)
+// 4) 인천·김포·부천 검사일정 검색 (지난 30일 ~ 앞으로 120일)
 const kst = new Date(Date.now() + 9 * 3600e3);
 const ymd = (d, sep) => [d.getUTCFullYear(), String(d.getUTCMonth() + 1).padStart(2, "0"), String(d.getUTCDate()).padStart(2, "0")].join(sep);
 const from = new Date(kst.getTime() - 30 * 864e5), to = new Date(kst.getTime() + 120 * 864e5);
 const digits = v => String(v ?? "").replace(/\D/g, "");
 const clean = v => String(v ?? "").replace(/\s+/g, " ").trim();
-async function searchRegion(rg) {
-  await page.selectOption("select[name=sido] >> nth=0", rg.sido);
-  // 시/군/구 목록은 시/도를 고르면 새로 불러온다
-  let gu = "";
-  for (let i = 0; i < 20; i++) {
-    gu = await page.evaluate(name => {
-      const s = document.querySelector("select[name=sigungu]"); if (!s || s.options.length < 2) return null;
-      return name ? ([...s.options].find(o => o.text.includes(name))?.value || "") : "";
-    }, rg.gu);
-    if (gu !== null) break;
-    await page.waitForTimeout(500);
-  }
-  if (rg.gu && !gu) throw new Error(`${rg.name}: 시/군/구 목록에서 찾지 못함`);
+// 시/군/구 하나(값 gu, 빈칸이면 시/도 전체)로 한 번 검색해 결과 줄을 돌려준다
+async function searchOnce(rg, gu, label) {
   await page.selectOption("select[name=sigungu] >> nth=0", gu || "");
   await page.evaluate(([a, b]) => {
     const s = document.querySelector("[name=strDate]"), e = document.querySelector("[name=endDate]");
@@ -158,31 +148,56 @@ async function searchRegion(rg) {
   for (let i = 0; i < 20 && !grab.some(l => l.length && "승강기고유번호" in l[0]); i++) await page.waitForTimeout(500);
   const lists = grab; grab = null;
   const rows = lists.find(l => l.length && "승강기고유번호" in l[0]) || [];
-  if (!lists.length) throw new Error(`${rg.name}: 검색 결과 응답이 없음`);
+  if (!lists.length) throw new Error(`${label}: 검색 결과 응답이 없음`);
   const mapped = rows.map(r => ({
     no: digits(r["승강기고유번호"]).replace(/^0+/, ""), d: digits(r["검사시작일"]).slice(0, 8), time: clean(r["검사자 도착시간"]),
     kind: clean(r["검사종류"]), fix: clean(r["검사확정여부"]), sup: clean(r["검사지원"]), bld: clean(r["건물명"]), addr: clean(r["소재지"]),
     unit: clean(r["호기"]), place: clean(r["설치장소"]), type: clean(r["종류"]), insp: clean(r["검사자"]), rg: rg.name,
   }));
   const good = mapped.filter(x => x.no && x.d);
-  if (good.length < mapped.length) console.log(rg.name, "dropped (no number/date):", mapped.length - good.length);
+  if (good.length < mapped.length) console.log(label, "dropped (no number/date):", mapped.length - good.length);
   return good;
 }
-const items = [], counts = {}, errs = [];
+async function searchRegion(rg) {
+  await page.selectOption("select[name=sido] >> nth=0", rg.sido);
+  // 시/군/구 목록은 시/도를 고르면 새로 불러온다. 이름이 들어간 시/군/구가 나올 때까지 기다린다(앞 시/도의 목록이 잠깐 남아 있을 수 있음)
+  let gus = null;
+  for (let i = 0; i < 20; i++) {
+    gus = await page.evaluate(name => {
+      const s = document.querySelector("select[name=sigungu]"); if (!s || s.options.length < 2) return null;
+      if (!name) return [{ v: "", t: "" }];
+      const hit = [...s.options].filter(o => o.value && o.text.includes(name)).map(o => ({ v: o.value, t: o.text.trim() }));
+      return hit.length ? hit : null;
+    }, rg.gu);
+    if (gus) break;
+    await page.waitForTimeout(500);
+  }
+  if (!gus) throw new Error(`${rg.name}: 시/군/구 목록에서 찾지 못함`);
+  if (rg.gu) console.log(rg.name, "시/군/구:", gus.map(g => hide(g.t)).join("/"));
+  const rows = [], seen = new Set();          // 시 전체와 구가 함께 있으면 같은 줄이 두 번 나올 수 있어 하나로
+  for (const g of gus) for (const x of await searchOnce(rg, g.v, g.t || rg.name)) {
+    const k = x.no + x.d + x.kind; if (!seen.has(k)) { seen.add(k); rows.push(x); }
+  }
+  return rows;
+}
+const items = [], counts = {}, addrHit = {}, errs = [];
 for (const rg of opened ? REGIONS : []) {
-  try { const rows = await searchRegion(rg); counts[rg.name] = rows.length; items.push(...rows); }
+  try {
+    const rows = await searchRegion(rg); counts[rg.name] = rows.length; items.push(...rows);
+    addrHit[rg.name] = rows.filter(x => x.addr.includes(rg.gu || rg.name)).length;     // 지역 거르기가 먹었는지 (소재지에 지역 이름이 든 줄 수)
+  }
   catch (e) { errs.push(hide(e.message)); console.log("search", rg.name, "error:", hide(e.message)); }
 }
 const dom = k => [...new Set(items.map(x => x[k]))].slice(0, 12).map(hide).join("/");    // 값의 종류만 (개인 정보 아님: 검사종류·확정여부 등)
 console.log("values: kind", dom("kind"), "| fix", dom("fix"), "| sup", dom("sup"), "| type", dom("type"), "| time", [...new Set(items.map(x => x.time.replace(/\d/g, "9")))].slice(0, 8).join("/"));
-console.log("rows:", Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(", ") || "-", "| errors:", errs.length);
+console.log("rows:", Object.entries(counts).map(([k, v]) => `${k} ${v}(소재지 일치 ${addrHit[k]})`).join(", ") || "-", "| errors:", errs.length);
 const countTxt = Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(" · ");
 if (Object.keys(counts).length) {
   // 같은 승강기·같은 날·같은 종류는 하나로
   const seen = new Set(), uniq = items.filter(x => { const k = x.no + x.d + x.kind; if (seen.has(k)) return false; seen.add(k); return true; });
   const mine = uniq.filter(x => myNos.has(x.no)).length;
   console.log("mine:", mine);
-  await schedRef.set({ at: TS(), from: ymd(from, ""), to: ymd(to, ""), counts, mine, items: uniq });
+  await schedRef.set({ at: TS(), from: ymd(from, ""), to: ymd(to, ""), regions: REGIONS.map(r => r.name).filter(n => n in counts), counts, mine, items: uniq });
   await setStatus(true, `로그인 성공 · 검사일정 ${uniq.length}건 (${countTxt}), 그중 내 현장 ${mine}건${errs.length ? " · 일부 지역 실패" : ""}`, { scrapeAt: TS() });
 } else {
   await setStatus(true, opened ? "로그인 성공 · 검사일정을 가져오지 못했습니다(다음 실행 때 다시)" : hide(msg), { scrapeAt: TS() });   // 실패해도 4시간 뒤에 (자주 로그인하지 않게)
