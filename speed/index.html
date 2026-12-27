@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>엘리베이터 속도계</title>
+<meta name="description" content="폰 가속도 센서로 엘리베이터 속도, 흔들림, 가감속도를 재는 앱">
+<meta name="theme-color" content="#041e42">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--field:#041e42;--face:#1e3553;--on:#ffffff;--gold:#cba052;--bg:light-dark(#ffffff,#010d1f);--ink:light-dark(#041e42,#eef1f5);--dim:light-dark(#56606e,#a9b4c3);--soft:light-dark(#eceae8,#0f2747);--line:light-dark(#d9d6d2,#26405f);--main:light-dark(#041e42,#cba052);--sub:light-dark(#946a08,#9cc0ea);--num:"IBM Plex Sans Condensed","IBM Plex Sans KR",sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all;-webkit-tap-highlight-color:transparent}
+h1,h2,h3,p,dl,dd,ol,ul{margin:0}h2{font-size:32px;line-height:1.1;letter-spacing:-.02em}h3{font-size:19px;line-height:1.3}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer;min-height:44px;border:0;border-radius:10px;padding:0 16px;background:var(--soft);font-weight:500}
+button:disabled{opacity:.45;cursor:default}:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input,textarea{width:100%;min-height:46px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:9px 12px;font-size:16px}
+label{display:block;font-size:14px;color:var(--dim);font-weight:500}label input,label textarea{margin-top:4px;color:var(--ink);font-weight:400}
+.n{font-family:var(--num);font-variant-numeric:tabular-nums;font-weight:600}.dim{color:var(--dim);font-size:14px}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+claude-header{display:flex;align-items:center;height:44px;padding:0 16px;background:var(--field);color:var(--on);--claude-color:#ffffff;--claude-background:transparent}
+claude-header h1{font-size:16px;font-weight:700;flex:1}
+main{padding-bottom:78px}
+nav{position:fixed;inset:auto 0 0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{display:grid;justify-items:center;align-content:center;gap:2px;height:60px;border-radius:0;background:none;font-size:13px;color:var(--dim);padding:0}
+nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav [aria-current=page]{color:var(--main);font-weight:700}
+.wrap{max-width:1080px;margin:0 auto;padding:28px 16px 40px}
+@media(min-width:820px){main{padding:0 0 0 84px}nav{inset:44px auto 0 0;width:84px;grid-template-columns:none;align-content:start;border:0;border-right:1px solid var(--line);padding-top:10px}nav button{height:72px}}
+</style>
+<claude-header><h1>엘리베이터 속도계</h1></claude-header>
+<main>
+
+<section id="measure">
+<style>
+.field{background:var(--field);color:var(--on);padding:6px 16px 20px}
+.field>*{max-width:520px;margin-inline:auto}
+#status{display:flex;align-items:center;justify-content:center;gap:9px;min-height:44px;text-align:center;font-weight:500}
+#status i{flex:none;width:11px;height:11px;border-radius:50%;background:#8396b0}#status.on i{background:var(--gold);animation:p 1.2s infinite}#status.run i{background:#ff5a4d;animation:p 1s infinite}
+@keyframes p{50%{opacity:.3}}
+#dial{display:block;width:100%;max-width:440px;height:auto}
+#dial text{fill:var(--on);font:500 17px var(--num);text-anchor:middle}
+.read{display:grid;grid-template-columns:44px auto 44px;align-items:center;justify-content:center;gap:14px;margin-top:-4px}
+.read svg{width:44px;height:40px;fill:#35507a;transition:fill .15s}.read svg.lit{fill:var(--gold)}
+#spd{font-size:clamp(76px,23vw,104px);line-height:.95;text-align:center;min-width:2.35em;letter-spacing:-.02em}
+#unit{text-align:center;font-size:18px;margin-top:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:16px!important}
+.two p{display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-size:14px;flex-wrap:wrap}.two b{font-size:25px;line-height:1.1}.two small{font-size:13px;font-family:"IBM Plex Sans KR",sans-serif;font-weight:400;margin-left:3px}
+.bar{position:relative;height:10px;border-radius:5px;background:var(--face);margin-top:6px;overflow:hidden}.bar i{position:absolute;inset-block:0;left:0;background:var(--gold)}.bar.mid::after{content:"";position:absolute;inset-block:0;left:50%;width:2px;margin-left:-1px;background:var(--on)}
+.ctl{display:grid;grid-template-columns:1fr 1fr 1.6fr;gap:10px;margin-top:20px!important}
+.ctl button{min-height:56px;background:var(--face);color:var(--on);padding:0 6px}.ctl #go{background:var(--gold);color:#041e42;font-weight:700;font-size:18px}.ctl #go.stop{background:#fff;color:#b3261e}
+.ctl [aria-pressed=true]{outline:2px solid var(--gold);outline-offset:-2px}
+.help{background:var(--face);border-radius:10px;padding:14px 16px;margin-top:14px!important;font-size:15px}.help button{background:var(--on);color:#041e42;margin:10px 8px 0 0}
+#side{padding:22px 16px 30px;display:grid;gap:20px;align-content:start}
+.pair{display:grid;grid-template-columns:1.5fr 1fr;gap:12px}
+.live{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.live div{font-size:13px;color:var(--dim)}.live b{display:block;font-size:23px;line-height:1.2;color:var(--ink)}
+@media(max-width:480px){.live{grid-template-columns:repeat(6,1fr);row-gap:10px}.live div{grid-column:span 2}.live div:nth-child(-n+2){grid-column:span 3}}
+.ch{position:relative;touch-action:pan-y}.ch svg{display:block;width:100%}.ch text{font:500 13px var(--num);fill:var(--dim)}.ch h3{font-size:15px;font-weight:500;margin-bottom:4px;display:flex;justify-content:space-between;gap:10px}.ch h3 output{font-family:var(--num);color:var(--dim)}
+@media(min-width:820px){#measure{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);min-height:calc(100dvh - 44px)}.field{padding:14px 24px 28px;display:grid;grid-template-columns:minmax(0,1fr);align-content:center}.field>*{width:100%}#side{padding:28px 28px 40px}#spd{font-size:104px}}
+</style>
+<div class="field">
+  <p id="status" role="status"><i></i><span>폰을 카 바닥에 눕혀 놓고 시작을 누르세요</span></p>
+  <svg id="dial" viewBox="0 0 400 212" role="img" aria-label="속도 눈금판"></svg>
+  <div class="read"><svg id="up" viewBox="0 0 44 40" role="img" aria-label="상승"><path d="M22 3 42 37H2z"/></svg><div id="spd" class="n">0.0</div><svg id="dn" viewBox="0 0 44 40" role="img" aria-label="하강"><path d="M22 37 42 3H2z"/></svg></div>
+  <p id="unit">m/min</p>
+  <div class="two">
+    <div><p>종합 흔들림 <b class="n"><span id="sway">0.0</span><small>gal</small></b></p><div class="bar"><i id="swayb" style="width:0"></i></div></div>
+    <div><p>가감속도 <b class="n"><span id="acc">0.00</span><small>m/s²</small></b></p><div class="bar mid"><i id="accb" style="width:0;left:50%"></i></div></div>
+  </div>
+  <div class="ctl"><button id="zero" disabled>초기화</button><button id="hold" disabled aria-pressed="false">화면 고정</button><button id="go">측정 시작</button></div>
+  <div class="help" id="help" hidden></div>
+  <div class="help" id="demoBox"><p>센서 없이 먼저 보려면 가상의 운행을 재생해 보세요. 약 25초 걸리고 기록에는 남지 않습니다.</p><button id="demo">모의 운행 재생</button></div>
+</div>
+<div id="side">
+  <div class="pair"><label>현장 · 호기<input id="site" autocomplete="off" list="sites" placeholder="예: ○○아파트 101동 1호기"><datalist id="sites"></datalist></label><label>정격속도 (m/min)<input id="rated" type="number" inputmode="decimal" min="1" max="1200" step="any" list="rates" placeholder="예: 60"><datalist id="rates"></datalist></label></div>
+  <div class="live"><div>이동 거리<b class="n" id="lD">0.0 m</b></div><div>운행 시간<b class="n" id="lT">0.0 s</b></div><div>X 좌우<b class="n" id="lX">0.0</b></div><div>Y 전후<b class="n" id="lY">0.0</b></div><div>Z 수직<b class="n" id="lZ">0.0</b></div></div>
+  <div class="ch" id="cv"></div><div class="ch" id="ca"></div>
+  <p class="dim">X, Y, Z는 순간 진동값(gal)입니다. 폰 위쪽을 출입문 쪽으로 놓으면 X가 좌우, Y가 전후입니다.</p>
+</div>
+</section>
+
+<section id="log" class="wrap" hidden>
+<style>
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin-bottom:18px}.top>div{display:flex;gap:8px;flex-wrap:wrap}
+#list{list-style:none;padding:0;margin-top:14px}
+#list button{display:grid;grid-template-columns:minmax(0,1fr) 88px auto;gap:14px;align-items:center;width:100%;text-align:left;background:none;border-radius:0;border-top:1px solid var(--line);padding:14px 2px}#list button:hover{background:var(--soft)}
+#list strong{display:block;font-size:17px;line-height:1.35;overflow-wrap:anywhere}#list svg{width:88px;height:36px}#list .v{text-align:right;font-size:28px;line-height:1}#list .v small{display:block;font:400 13px/1.5 "IBM Plex Sans KR",sans-serif;color:var(--dim)}
+@media(max-width:480px){#list button{grid-template-columns:minmax(0,1fr) auto}#list svg{display:none}}
+.empty{background:var(--soft);border-radius:12px;padding:26px 20px;margin-top:16px}
+</style>
+<div class="top"><h2>운행 기록</h2><div><button id="csvAll">전체 CSV</button></div></div>
+<label>현장, 호기, 메모 검색<input id="find" type="search" autocomplete="off"></label>
+<ul id="list"></ul><p class="dim" id="where"></p>
+</section>
+
+<section id="setup" class="wrap" hidden>
+<style>
+#setup{max-width:720px}.opt{border-top:1px solid var(--line);padding:18px 0;display:grid;gap:10px}.opt p{color:var(--dim);font-size:15px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:var(--soft);padding:4px;border-radius:12px;max-width:460px}.seg button{background:none;padding:0 6px}.seg [aria-pressed=true]{background:var(--field);color:var(--on);font-weight:700}
+</style>
+<h2 style="margin-bottom:18px">설정</h2><div id="opts"></div>
+</section>
+
+<section id="principle" class="wrap" hidden>
+<style>
+#principle{max-width:820px}#principle .band{background:var(--soft);margin:22px -16px;padding:22px 16px;display:grid;gap:14px}#principle h3{margin:26px 0 8px}#principle ol,#principle ul{padding-left:22px;display:grid;gap:7px}
+input[type=range]{accent-color:var(--main);padding:0;border:0}.keyline{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.keyline b{display:block;font-size:26px;line-height:1.1}
+@media(min-width:820px){#principle .band{margin-inline:0;padding:26px;border-radius:14px}}
+</style>
+<h2>가속도를 두 번 더하면 속도와 거리가 됩니다</h2>
+<p style="margin-top:14px">폰에는 속도 센서가 없습니다. 대신 가속도 센서가 카의 가속과 감속을 잡습니다. 가속도를 시간에 따라 더하면(적분) 속도가 되고, 속도를 다시 더하면 이동 거리가 됩니다. 그래서 <strong>반드시 멈춰 있을 때 시작</strong>해야 합니다. 이미 달리는 중이면 시작 속도를 알 방법이 없습니다.</p>
+<div class="band">
+  <label for="bias" style="color:var(--ink)">영점 오차를 바꿔 보세요: <b class="n" id="biasv"></b></label>
+  <input type="range" id="bias" min="-30" max="30" step="1" value="10">
+  <div class="ch" id="p1"></div><div class="ch" id="p2"></div>
+  <div class="keyline"><div class="dim">실제 정속<b class="n" id="k1" style="color:var(--ink)"></b></div><div class="dim">보정 전 도착 시점<b class="n" id="k2" style="color:var(--sub)"></b></div><div class="dim">보정 후 정속<b class="n" id="k3" style="color:var(--main)"></b></div></div>
+  <p class="dim">모의 데이터: 정격 60 m/min, 행정 24 m. 가는 선이 보정 전, 굵은 선이 보정 후입니다.</p>
+</div>
+<h3>1. 영점 잡기</h3><p>멈춘 상태에서 2초 이상 평균을 내어 중력의 크기와 방향을 기억합니다. 이 방향이 연직축이 되므로 폰이 조금 기울어도 됩니다. 이후 센서 값에서 중력을 빼면 카의 가속도만 남습니다.</p>
+<h3>2. 왜 속도가 흘러가나</h3><p>영점이 0.01 m/s²만 틀려도 20초 뒤에는 0.01 × 20 = 0.2 m/s, 즉 12 m/min의 가짜 속도가 쌓입니다. 이것을 드리프트라고 합니다. 측정 중 화면의 속도에는 이 오차가 섞여 있습니다.</p>
+<h3>3. 도착 후 보정</h3><p>카가 멈추면 실제 속도는 0입니다. 그때 남은 속도는 전부 오차이므로, 시간에 비례해 쌓였다고 보고 운행 전체에서 빼냅니다. 그래서 <strong>기록에 저장된 값이 측정 중 화면의 값보다 정확합니다.</strong></p>
+<h3>4. 결과 읽기</h3>
+<ul><li><strong>정속:</strong> 가감속이 거의 없는 가장 긴 구간의 평균 속도. 정격속도와 비교할 때는 이 값을 봅니다.</li><li><strong>저크:</strong> 가속도가 변하는 빠르기(m/s³). 출발과 정지 때 울컥하는 느낌과 관련됩니다.</li><li><strong>흔들림:</strong> 1~10 Hz 진동. 1 gal = 0.01 m/s². 최대는 이웃한 위아래 봉우리의 높이 합 중 가장 큰 값, A95는 그 값들의 95%가 이 아래에 드는 크기입니다. 수직(Z)과 종합은 정속 구간이 있으면 그 구간에서만 계산합니다.</li></ul>
+<h3>바르게 재는 순서</h3>
+<ol><li>카 안 바닥에 폰을 눕혀 놓습니다. 손에 들거나 주머니에 넣으면 몸의 움직임이 섞입니다.</li><li>문이 닫히고 카가 멈춘 상태에서 측정 시작을 누릅니다.</li><li>‘출발하세요’가 나오면 운행시킵니다. 되도록 여러 층을 한 번에 이동해야 정속 구간이 생깁니다.</li><li>도착해서 멈추면 자동으로 저장됩니다. 멈춘 뒤 5초가 지나도 끝나지 않으면 정지를 누르세요.</li></ol>
+<h3>한계</h3><ul><li>교정된 계측기가 아닙니다. 검사 판정이나 성적서의 근거로 쓰지 말고, 상태 비교와 이상 징후 확인용으로 쓰세요.</li><li>센서 감도 오차가 1%면 속도도 1% 틀리며, 이 오차는 보정으로 없어지지 않습니다. 회전속도계로 잰 값과 한 번 비교해 보세요.</li><li>ISO 18738-1의 주파수 가중을 적용하지 않았으므로 전용 승차감 측정기의 진동값과 직접 비교할 수 없습니다.</li><li>카 안에서만 쓰세요. 이 측정을 위해 카 상부나 피트에 들어가지 마세요.</li></ul>
+</section>
+</main>
+
+<dialog id="det">
+<style>
+dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:min(860px,100vw);max-width:none;height:100dvh;max-height:none;margin:0 auto}dialog::backdrop{background:#010a18cc}
+.hero{background:var(--field);color:var(--on);padding:12px 16px 22px}.hero .row{display:flex;justify-content:space-between;align-items:center;gap:10px}.hero .row button{background:var(--face);color:var(--on)}
+.hero .big{font-size:clamp(64px,19vw,96px);line-height:1;margin-top:8px}.hero .big small{font-size:22px;margin-left:8px;font-weight:500}.hero p{font-size:16px}
+.inn{padding:22px 16px 40px;display:grid;gap:24px}
+.fig{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 12px}.fig div{color:var(--dim);font-size:14px}.fig b{display:block;font-size:26px;line-height:1.2;color:var(--ink)}
+@media(max-width:560px){.fig{grid-template-columns:1fr 1fr}}
+.vb{display:grid;gap:10px}.vb div{display:grid;grid-template-columns:64px 1fr;gap:2px 12px;align-items:center}.vb .bar{background:var(--soft);margin:0;height:16px;border-radius:4px}.vb .bar i{background:var(--main)}.vb .bar u{position:absolute;inset-block:0;width:3px;background:light-dark(#cba052,#041e42)}.vb span:last-child{grid-column:2;font-size:14px;color:var(--dim)}
+.act{display:flex;flex-wrap:wrap;gap:8px}.act .del{margin-left:auto;color:light-dark(#b3261e,#ff9a9a)}
+@media(min-width:900px){dialog{height:min(92dvh,900px);margin:auto;border-radius:14px}.hero,.inn{padding-inline:28px}}
+#toast{position:fixed;inset:auto 16px 76px;z-index:9;max-width:460px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 10px 10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px}#toast button{background:none;text-decoration:underline;text-underline-offset:4px}
+</style>
+<div id="detIn"></div>
+</dialog>
+<div id="toast" role="status" hidden><span></span><button hidden>되돌리기</button></div>
+
+<nav aria-label="메뉴">
+<button data-t="measure"><svg viewBox="0 0 24 24"><path d="M3 18a9 9 0 0 1 18 0M12 18l4-6M3 18h18"/></svg>측정</button>
+<button data-t="log"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>기록</button>
+<button data-t="setup"><svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.5"/><circle cx="8" cy="16" r="2.5"/></svg>설정</button>
+<button data-t="principle"><svg viewBox="0 0 24 24"><path d="M2 17h4c3 0 3-10 6-10s3 10 6 10h4"/></svg>원리</button>
+</nav>
+
+<script id="engine">
+/* 운행 해석부. 단위는 모두 SI(m, s, m/s²). 센서 샘플은 [t, x, y, z] (중력 포함 가속도) */
+const Lift = (() => {
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const len = a => Math.hypot(a[0], a[1], a[2]);
+  const unit = a => { const l = len(a); return [a[0] / l, a[1] / l, a[2] / l]; };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  // 2차 버터워스 필터
+  function biquad(type, fc, fs) {
+    const w = 2 * Math.PI * Math.min(fc, fs * 0.45) / fs, c = Math.cos(w), al = Math.sin(w) / Math.SQRT2, a0 = 1 + al;
+    const k = type === 'lp' ? (1 - c) / 2 : (1 + c) / 2;
+    const b0 = k / a0, b1 = (type === 'lp' ? 2 * k : -2 * k) / a0, b2 = b0, a1 = -2 * c / a0, a2 = (1 - al) / a0;
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    return x => { const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; };
+  }
+  const band = fs => { const h = biquad('hp', 1, fs), l = biquad('lp', 10, fs); return x => l(h(x)); };
+
+  // 정지 상태 평균값으로 연직축과 중력 크기(영점)를 정한다
+  function frame(m) {
+    const u = unit(m), ax = Math.abs(u[1]) > 0.8 ? [0, 0, 1] : [0, 1, 0], d = dot(ax, u);
+    const e2 = unit([ax[0] - d * u[0], ax[1] - d * u[1], ax[2] - d * u[2]]);
+    return { g: len(m), u, e1: cross(e2, u), e2 };
+  }
+  function mean(buf, from, to) {
+    let n = 0, x = 0, y = 0, z = 0, a = 0, b = 0;
+    for (const s of buf) if (s[0] >= from && s[0] <= to) { if (!n) a = s[0]; b = s[0]; n++; x += s[1]; y += s[2]; z += s[3]; }
+    return n ? { m: [x / n, y / n, z / n], span: b - a, n } : { span: 0, n: 0 };
+  }
+  // 앞뒤 대칭 이동평균(위상 지연 없음)
+  function smooth(a, k) {
+    const n = a.length, p = new Float64Array(n + 1), o = new Float64Array(n);
+    for (let i = 0; i < n; i++) p[i + 1] = p[i] + a[i];
+    for (let i = 0; i < n; i++) { const w = Math.min(k, i, n - 1 - i); o[i] = (p[i + w + 1] - p[i - w]) / (2 * w + 1); }
+    return o;
+  }
+  // 이웃한 반대 부호 봉우리 두 개의 크기 합 = 피크-피크. 최대값과 A95(95% 백분위)
+  function peakPeak(a, i0, i1) {
+    const pk = []; let s = 0, m = 0;
+    for (let i = i0; i <= i1; i++) { const q = a[i] >= 0 ? 1 : -1; if (q !== s) { if (s) pk.push(m); s = q; m = 0; } m = Math.max(m, Math.abs(a[i])); }
+    pk.push(m);
+    const pp = pk.slice(1).map((v, i) => v + pk[i]).sort((x, y) => x - y);
+    return pp.length ? { max: pp[pp.length - 1], a95: pp[Math.min(pp.length - 1, Math.ceil(pp.length * 0.95) - 1)] } : { max: 0, a95: 0 };
+  }
+
+  // 한 번의 운행 전체를 다시 계산한다. correct=true면 끝 속도를 0으로 맞춘다
+  function analyze(raw, ref, { correct = true, moved = false } = {}) {
+    const T0 = raw[0][0], T = raw[raw.length - 1][0] - T0, fs = clamp(Math.round((raw.length - 1) / T), 20, 120), N = Math.floor(T * fs) + 1;
+    const P = new Float64Array(N), Q = new Float64Array(N), W = new Float64Array(N);
+    let gap = 0;
+    for (let i = 1; i < raw.length; i++) gap = Math.max(gap, raw[i][0] - raw[i - 1][0]);
+    for (let i = 0, j = 0; i < N; i++) {
+      const t = T0 + i / fs; while (j < raw.length - 2 && raw[j + 1][0] < t) j++;
+      const A = raw[j], B = raw[j + 1], f = clamp((t - A[0]) / (B[0] - A[0]), 0, 1), s = [1, 2, 3].map(k => A[k] + (B[k] - A[k]) * f);
+      P[i] = dot(s, ref.e1); Q[i] = dot(s, ref.e2); W[i] = dot(s, ref.u) - ref.g;
+    }
+    // 가속도 → 속도 (사다리꼴 적분)
+    const v = new Float64Array(N);
+    for (let i = 1; i < N; i++) v[i] = v[i - 1] + (W[i] + W[i - 1]) / 2 / fs;
+    const tail = Math.max(1, Math.round(0.6 * fs)); let ve = 0;
+    for (let i = N - tail; i < N; i++) ve += v[i] / tail;
+    const raw_v = Float64Array.from(v);
+    if (correct) { const c = N - 1 - tail / 2; for (let i = 0; i < N; i++) v[i] -= ve * Math.min(1, i / c); }
+    const vs = smooth(v, Math.round(0.1 * fs)), k = Math.round(0.17 * fs), a = smooth(smooth(W, k), k);
+    let ip = 0; for (let i = 0; i < N; i++) if (Math.abs(vs[i]) > Math.abs(vs[ip])) ip = i;
+    const vmax = Math.abs(vs[ip]), dir = vs[ip] >= 0 ? 1 : -1, th = 0.02 * vmax + 0.01;
+    let i0 = ip, i1 = ip; while (i0 > 0 && Math.abs(vs[i0]) > th) i0--;
+    for (let i = ip; i < N; i++) if (Math.abs(vs[i]) > th) i1 = i;
+    let dist = 0; for (let i = i0 + 1; i <= i1; i++) dist += (v[i] + v[i - 1]) / 2 / fs;
+    let acc = 0, dec = 0, jerk = 0; const q = Math.max(1, Math.round(0.15 * fs));
+    for (let i = i0; i <= i1; i++) {
+      acc = Math.max(acc, dir * a[i]); dec = Math.max(dec, -dir * a[i]);
+      if (i >= q && i < N - q) jerk = Math.max(jerk, Math.abs(a[i + q] - a[i - q]) * fs / 2 / q);
+    }
+    // 가장 긴 정속 구간
+    let best = [0, -1], s0 = -1;
+    for (let i = i0; i <= i1 + 1; i++) {
+      const ok = i <= i1 && Math.abs(a[i]) < 0.06 && Math.abs(vs[i]) > 0.85 * vmax;
+      if (ok && s0 < 0) s0 = i; if (!ok && s0 >= 0) { if (i - 1 - s0 > best[1] - best[0]) best = [s0, i - 1]; s0 = -1; }
+    }
+    const steady = (best[1] - best[0]) / fs >= 0.8; let vst = 0;
+    if (steady) { for (let i = best[0]; i <= best[1]; i++) vst += Math.abs(v[i]); vst /= best[1] - best[0] + 1; }
+    // 흔들림: 1~10 Hz
+    const fx = band(fs), fy = band(fs), fz = band(fs), bx = P.map(fx), by = Q.map(fy), bz = W.map(fz), z = steady ? best : [i0, i1];
+    let sway = 0; for (let i = z[0]; i <= z[1]; i++) sway = Math.max(sway, Math.hypot(bx[i], by[i], bz[i]));
+    const step = Math.max(1, Math.round(fs / 10), Math.ceil((i1 - i0) / 1500)), tv = [], ta = [];
+    for (let i = Math.max(0, i0 - Math.round(0.5 * fs)); i <= Math.min(N - 1, i1 + Math.round(0.5 * fs)); i += step) { tv.push(+(dir * v[i]).toFixed(3)); ta.push(+(dir * a[i]).toFixed(3)); }
+    return {
+      dir, vmax, vst: steady ? vst : null, tst: steady ? (best[1] - best[0]) / fs : 0, dur: (i1 - i0) / fs, dist: Math.abs(dist), acc, dec, jerk, sway,
+      x: peakPeak(bx, i0, i1), y: peakPeak(by, i0, i1), z: peakPeak(bz, z[0], z[1]),
+      drift: ve, fixed: correct, fs, gap, moved, dt: step / fs, tv, ta, full: { fs, v, raw_v }
+    };
+  }
+
+  // 실시간 측정기: cal(영점) → idle(출발 대기) → run(운행) → idle …
+  class Meter {
+    constructor(o = {}) { this.o = o; this.thr = { high: 0.06, normal: 0.1, low: 0.16 }[o.sens] || 0.1; this.restart(); }
+    restart() { this.buf = []; this.last = null; this.dt = 1 / 60; this.swayBuf = []; this.v = this.d = this.a = this.sway = this.vpk = 0; this.vib = [0, 0, 0]; this.set('cal'); this.shaky = false; }
+    set(s) { if (this.state !== s) { this.state = s; this.o.onState && this.o.onState(s); } }
+    filters() { const fs = clamp(1 / this.dt, 20, 120); this.fa = [biquad('lp', 1.5, fs)]; this.fh = [biquad('lp', 1, fs), biquad('lp', 1, fs)]; this.fb = [band(fs), band(fs), band(fs)]; this.hot = 0; }
+    push(t, x, y, z) {
+      if (this.last !== null && t <= this.last) return;
+      const dt = this.last === null ? this.dt : t - this.last; this.last = t; if (dt < 0.2) this.dt += (dt - this.dt) * 0.02;
+      const s = [t, x, y, z]; this.buf.push(s);
+      if (this.state === 'cal') return this.calibrate(t);
+      const p = [x, y, z], r = this.ref, w = dot(p, r.u) - r.g, h1 = dot(p, r.e1), h2 = dot(p, r.e2);
+      const as = this.fa[0](w), tilt = Math.hypot(this.fh[0](h1), this.fh[1](h2));
+      this.vib = [this.fb[0](h1), this.fb[1](h2), this.fb[2](w)];
+      this.swayBuf.push([t, len(this.vib)]); while (this.swayBuf[0][0] < t - 1) this.swayBuf.shift();
+      this.sway = this.swayBuf.reduce((m, q) => Math.max(m, q[1]), 0); this.a = as;
+      if (this.state === 'idle') {
+        while (this.buf[0][0] < t - 6.5) this.buf.shift();
+        if (tilt > 0.4) { this.shaky = true; this.buf = this.buf.slice(-5); return this.set('cal'); }
+        this.hot = Math.abs(as) > this.thr ? this.hot + dt : 0;
+        if (this.hot >= 0.3) return this.begin(t);
+        if (!(this.nref > t)) { this.nref = t + 0.25; const m = mean(this.buf, t - 5, t - 1.2); if (m.span > 0.8 && Math.abs(as) < this.thr / 2) this.ref = frame(m.m); }
+      } else if (this.state === 'run') {
+        const wp = this.wp; this.wp = w; const v0 = this.v; this.v += (w + wp) / 2 * dt; this.d += (this.v + v0) / 2 * dt;
+        this.vpk = Math.max(this.vpk, Math.abs(this.v)); if (tilt > 0.5) this.moved = true;
+        this.quiet = Math.abs(as) < 0.06 ? this.quiet + dt : 0; const T = t - this.t0, av = Math.abs(this.v);
+        if (this.quiet > 2.5 && this.vpk < 0.12) return this.idle();
+        if (T > 2.5 && this.vpk >= 0.12 && ((this.quiet > 1.3 && av < 0.08 * this.vpk + 0.03) || (this.quiet > 4.5 && av < 0.3 * this.vpk + 0.05))) return this.finish(true); // 뒤 조건: 착상 전 저속(크리프) 구간을 도착으로 착각하지 않게 더 기다린다
+        if (T > 300) return this.finish(false);
+      }
+    }
+    calibrate(t) {
+      while (this.buf[0][0] < t - 2.2) this.buf.shift();
+      const all = mean(this.buf, t - 2, t); if (all.span < 1.9 || all.n < 30) return;
+      let dev = 0; for (let i = 0; i < 4; i++) { const m = mean(this.buf, t - 2 + i * 0.5, t - 1.5 + i * 0.5); if (!m.n) return; dev = Math.max(dev, len([0, 1, 2].map(k => m.m[k] - all.m[k]))); }
+      const g = len(all.m); this.badG = g < 9.3 || g > 10.3;
+      if (dev > 0.07) { this.shaky = true; return; }
+      this.shaky = false; this.ref = frame(all.m); this.filters(); this.swayBuf = []; this.v = this.d = this.vpk = 0; this.set('idle');
+    }
+    begin(t) {
+      const from = t - 1.3, m = mean(this.buf, t - 6.4, from); if (m.span > 0.6) this.ref = frame(m.m);
+      this.raw = this.buf.filter(s => s[0] >= from); this.t0 = from; this.v = this.d = this.vpk = this.quiet = 0; this.moved = false;
+      let pw = null, pt = 0; for (const s of this.raw) { const w = dot([s[1], s[2], s[3]], this.ref.u) - this.ref.g; if (pw !== null) { const v0 = this.v; this.v += (w + pw) / 2 * (s[0] - pt); this.d += (this.v + v0) / 2 * (s[0] - pt); } pw = w; pt = s[0]; }
+      this.wp = pw; this.buf = this.raw; this.set('run');
+    }
+    idle() { this.buf = this.buf.slice(-Math.round(1.2 / this.dt)); this.v = this.d = this.vpk = 0; this.hot = 0; this.set('idle'); }
+    finish(correct) {
+      const r = analyze(this.buf, this.ref, { correct, moved: this.moved }); this.idle();
+      if (r.dist >= 0.5 && r.vmax >= 0.1) this.o.onRide && this.o.onRide(r);
+    }
+    // 사용자가 정지를 눌렀을 때. 거의 멈춘 상태였다면 끝 속도를 0으로 보정한다
+    stop() { if (this.state === 'run') this.finish(this.quiet > 0.4 && Math.abs(this.v) < 0.35 * this.vpk + 0.05); }
+  }
+
+  // 정답을 아는 모의 운행 (검증과 체험용)
+  function simulate({ v = 1, acc = 0.6, jerk = 0.8, dist = 30, dir = 1, noise = 0.02, bias = 0, fs = 60, rest = 3.5, tail = 3, down = [0, 0, 1], sign = 1, creep = 0, hum = 0.06, seed = 1 } = {}) {
+    let sd = seed; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647, gauss = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd());
+    const ta = V => { const A = Math.min(acc, Math.sqrt(V * jerk)); return V / A + A / jerk; };
+    let V = v; while (V * ta(V) > dist) V *= 0.98;
+    const pulse = (t, V) => { const A = Math.min(acc, Math.sqrt(V * jerk)), tj = A / jerk, T = V / A + tj; return t < 0 || t > T ? 0 : Math.min(A, t * jerk, (T - t) * jerk); };
+    const vc = V * creep, T1 = ta(V), T2 = ta(V - vc), Tc = creep ? 2.5 : 0, T3 = creep ? ta(vc) : 0;
+    const t2 = Math.max(T1, T1 + (dist - V * T1 / 2 - (V + vc) * T2 / 2 - vc * Tc - vc * T3 / 2) / V), t3 = t2 + T2 + Tc, end = t3 + T3;
+    const u = unit(down), F = frame(down), out = [], N = Math.round((rest + end + tail) * fs), ph = rnd() * 6;
+    for (let i = 0; i < N; i++) {
+      const t = i / fs, r = t - rest, a = dir * (pulse(r, V) - pulse(r - t2, V - vc) - (creep ? pulse(r - t3, vc) : 0)), on = r > 0 && r < end ? 1 : 0;
+      const up = 9.8 + a + (on ? bias : 0) + noise * gauss() + on * hum * 0.7 * Math.sin(2 * Math.PI * 5.3 * t + ph);
+      const h1 = noise * gauss() + on * hum * Math.sin(2 * Math.PI * 2.1 * t), h2 = noise * gauss() + on * hum * 0.8 * Math.sin(2 * Math.PI * 3.1 * t + 1);
+      out.push([t, ...[0, 1, 2].map(k => sign * (up * u[k] + h1 * F.e1[k] + h2 * F.e2[k]))]);
+    }
+    return { samples: out, truth: { v: V, dist, dur: end } };
+  }
+  return { Meter, analyze, simulate, frame, mean };
+})();
+
+</script>
+<script>
+{
+const $ = id => document.getElementById(id), root = document.documentElement;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+const wait = (p, ms, d = null) => Promise.race([p, new Promise(r => setTimeout(() => r(d), ms))]);
+
+/* ---------- 설정 ---------- */
+const S = Object.assign({ unit: 'mpm', auto: 'one', sens: 'normal', awake: 'on', site: '', rated: null }, lsGet('lift.set', {}));
+const saveSet = () => lsSet('lift.set', S);
+const uName = () => S.unit === 'mpm' ? 'm/min' : 'm/s', uv = v => S.unit === 'mpm' ? v * 60 : v, sp = v => uv(v).toFixed(S.unit === 'mpm' ? 1 : 2);
+const OPTS = [
+  ['unit', '속도 단위', '정격속도는 단위 설정과 상관없이 m/min으로 입력합니다.', [['mpm', 'm/min'], ['mps', 'm/s']]],
+  ['auto', '도착하면', '연속 측정은 한 번 시작해 두고 여러 번 운행할 때 씁니다. 도착할 때마다 따로 저장합니다.', [['one', '저장 후 종료'], ['many', '저장 후 계속']]],
+  ['sens', '출발 감지', '문 여닫힘이나 발걸음에 반응하면 둔하게, 출발을 못 잡으면 예민하게 바꾸세요.', [['high', '예민하게'], ['normal', '보통'], ['low', '둔하게']]],
+  ['awake', '측정 중 화면 켜 두기', '화면이 꺼지면 센서 값이 끊깁니다. 이 기능이 막힌 브라우저에서는 폰의 자동 화면 꺼짐 시간을 늘려 주세요.', [['on', '켜 두기'], ['off', '사용 안 함']]]
+];
+function drawOpts() {
+  $('opts').innerHTML = OPTS.map(([k, h, p, o]) => `<div class="opt"><h3>${h}</h3><div class="seg" role="group" aria-label="${h}">${o.map(([v, n]) => `<button data-k="${k}" data-v="${v}" aria-pressed="${S[k] === v}">${n}</button>`).join('')}</div><p>${p}</p></div>`).join('');
+}
+$('opts').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; S[b.dataset.k] = b.dataset.v; saveSet(); drawOpts(); $('opts').querySelector(`[data-k="${b.dataset.k}"][data-v="${b.dataset.v}"]`).focus(); dialMax = 0; drawDial(); show(true); drawList(); drawLesson(); };
+
+/* ---------- 그래프 ---------- */
+function chart(el, o) { el._o = o; paint(el); }
+function paint(el) {
+  const o = el._o; if (!o) return; const W = el.clientWidth; if (!W) return;
+  const H = o.h || 120, L = 40, B = 20, n = Math.max(2, ...o.s.map(s => s.d.length)), dt = o.dt, len = Math.max((n - 1) * dt, o.span || 0), all = o.s.flatMap(s => s.d);
+  const nice = v => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(k => k * p).find(k => k >= v * .999); };
+  const hi = nice(Math.max(o.min || .01, ...all.map(Math.abs))), lo = all.some(v => v < -hi * .04) || o.zero ? -hi : 0;
+  const x = t => L + t / len * (W - L - 6), y = v => 8 + (hi - v) / (hi - lo) * (H - B - 8);
+  const ts = [1, 2, 5, 10, 15, 20, 30, 60, 120].find(k => len / k <= Math.max(3, W / 90)) || 120, T = []; for (let t = 0; t <= len + 1e-6; t += ts) T.push(t);
+  const path = d => d.map((v, i) => (i ? 'L' : 'M') + x(i * dt).toFixed(1) + ' ' + y(v).toFixed(1)).join('');
+  el.innerHTML = `<h3><span>${o.t}</span><output></output></h3><svg height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${o.t} 그래프">${[...new Set([hi, 0, lo])].map(v => `<path d="M${L} ${y(v)}H${W - 6}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${+v.toFixed(2)}</text>`).join('')}${T.map((t, i) => `<text x="${x(t)}" y="${H - 3}" text-anchor="${!i ? 'start' : x(t) > W - 16 ? 'end' : 'middle'}">${t}${i ? '' : '초'}</text>`).join('')}${o.ref ? `<path d="M${L} ${y(o.ref)}H${W - 6}" stroke="var(--dim)" stroke-dasharray="5 4"/>` : ''}${o.s.map(s => `<path d="${path(s.d)}" fill="none" stroke="${s.c}" stroke-width="${s.w || 2.5}" stroke-linejoin="round"/>`).join('')}<path class="cur" stroke="var(--ink)" d=""/></svg>`;
+  el._x = { L, W, len, dt, H, B };
+}
+for (const id of ['cv', 'ca', 'p1', 'p2']) hover($(id));
+function hover(el) {
+  el.onpointermove = e => { const g = el._x, o = el._o; if (!g || !o) return; const t = Math.min(g.len, Math.max(0, (e.clientX - el.getBoundingClientRect().left - g.L) / (g.W - g.L - 6) * g.len)), i = Math.round(t / g.dt), px = g.L + i * g.dt / g.len * (g.W - g.L - 6), v = o.s[o.s.length - 1].d[i]; if (v == null) return;
+    el.querySelector('.cur').setAttribute('d', `M${px} 8V${g.H - g.B}`); el.querySelector('output').textContent = `${(i * g.dt).toFixed(1)}초  ${v.toFixed(o.p ?? 1)} ${o.u}`; };
+  el.onpointerleave = () => { const c = el.querySelector('.cur'); if (c) { c.setAttribute('d', ''); el.querySelector('output').textContent = ''; } };
+}
+const ro = new ResizeObserver(es => { for (const e of es) if (e.target._w !== e.target.clientWidth) { e.target._w = e.target.clientWidth; paint(e.target); } });
+for (const id of ['cv', 'ca', 'p1', 'p2']) ro.observe($(id));
+
+/* ---------- 눈금판 ---------- */
+let dialMax = 0;
+const pol = (r, f) => { const a = Math.PI * (1 - f); return [200 + r * Math.cos(a), 190 - r * Math.sin(a)]; };
+// 눈금판은 0~300 m/min(5 m/s)이 기본. 이보다 빠른 기종일 때만 눈금을 넓힌다. [최대, 큰 칸 수]
+const SCALE = { mpm: [[300, 6], [600, 6], [1200, 6]], mps: [[5, 5], [10, 5], [20, 5]] };
+function pickScale(v) { const set = SCALE[S.unit]; return set.find(([m]) => uv(v) <= m * 1.08 && (!S.rated || uv(S.rated / 60) <= m)) || set[2]; }
+function drawDial(v = 0) {
+  const [m, div] = pickScale(v); if (m <= dialMax && $('dial').firstChild) return; dialMax = m; let s = '<path d="M14 190A186 186 0 0 1 386 190V200H14z" fill="var(--face)"/><path d="M14 190A186 186 0 0 1 386 190" fill="none" stroke="var(--gold)" stroke-width="4"/>';
+  for (let i = 0; i <= div * 5; i++) { const f = i / div / 5, big = i % 5 === 0, [a, b] = pol(176, f), [c, d] = pol(big ? 158 : 168, f); s += `<path d="M${a} ${b}L${c} ${d}" stroke="var(--on)" stroke-width="${big ? 3.5 : 1.5}"/>`; if (big) { const [p, q] = pol(138, f); s += `<text x="${p}" y="${q + (f === 0 || f === 1 ? 0 : 6)}">${+(m * f).toFixed(1)}</text>`; } }
+  if (S.rated) { const f = Math.min(1, uv(S.rated / 60) / m), [a, b] = pol(186, f), g = 90 - 180 * f; s += `<g transform="translate(${a} ${b}) rotate(${-g})"><path d="M0 13-8-4H8z" fill="#fff" stroke="var(--field)" stroke-width="2"/></g>`; }
+  s += '<g id="needle" style="transform-origin:200px 190px"><path d="M200 186 84 189 84 191 200 194z" fill="var(--gold)"/></g><circle cx="200" cy="190" r="13" fill="var(--gold)"/><circle cx="200" cy="190" r="5" fill="var(--face)"/>';
+  $('dial').innerHTML = s;
+}
+const text = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
+
+/* ---------- 측정 ---------- */
+let M = null, mode = 'off', held = false, hist = { v: [], a: [] }, lastH = 0, lock = null, demo = null, perm = null, motion = '', rideStart = 0;
+const PAGE = ''; // 게시 주소
+const inFrame = !!(window.claude && window.claude.use);
+const permP = !inFrame ? null : window.claude.use('permissions').then(async p => { perm = p; if (p) try { let s = await p.state('motion'); motion = typeof s === 'string' ? s : s?.motion || s?.state || ''; } catch {} }, () => {});
+const say = (t, c = '') => { $('status').className = c; $('status').lastElementChild.textContent = t; };
+const NOTE = {
+  app: '<p><strong>Claude 앱 안에서는 폰 센서가 막혀 있습니다.</strong> 이 페이지 주소를 복사해 폰의 크롬 주소창에 붙여넣어 여세요.</p><button data-copy>주소 복사</button>',
+  none: '<p><strong>이 기기에서는 가속도 센서 값이 들어오지 않습니다.</strong> 폰의 크롬에서 이 페이지를 열고 다시 시작하세요. PC에서는 모의 운행과 기록 보기만 됩니다.</p><button data-copy>주소 복사</button>',
+  deny: '<p><strong>센서 사용이 허용되지 않았습니다.</strong> 측정 시작을 다시 눌러 허용을 선택하세요. 계속 막히면 브라우저의 사이트 설정에서 동작 센서를 허용하세요.</p>'
+};
+const note = k => { $('help').hidden = !k; $('help').innerHTML = k ? NOTE[k] : ''; if (k) $('help').scrollIntoView({ block: 'center' }); };
+$('help').onclick = async e => { if (!e.target.closest('[data-copy]')) return; const u = inFrame && PAGE ? PAGE : location.href; try { await navigator.clipboard.writeText(u); toast('주소를 복사했습니다'); } catch { toast(u); } };
+
+function onState(s) {
+  if (s === 'cal') { say('영점 잡는 중, 움직이지 마세요', 'on'); }
+  if (s === 'idle') say('준비됐습니다. 출발하세요', 'on');
+  if (s === 'run') { rideStart = performance.now(); hist = { v: [], a: [] }; lastH = 0; dialMax = 0; drawDial(); }
+}
+const newMeter = () => new Lift.Meter({ sens: S.sens, onState, onRide });
+const onMotion = e => { const g = e.accelerationIncludingGravity; if (!g || g.x === null || g.y === null) return; seen++; if (M && mode === 'live') M.push(e.timeStamp / 1000, g.x, g.y, g.z); };
+let seen = 0;
+
+async function start() {
+  note(); $('go').disabled = true; say('센서를 확인하고 있습니다', 'on');
+  // 브라우저마다 허용 절차가 달라서, 마지막 판단은 센서 값이 실제로 들어오는지로 한다
+  let bad = '', no = false;
+  const phone = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
+  if (inFrame && !perm) await wait(permP, 8000);
+  if (inFrame && motion === 'unavailable') bad = phone ? 'app' : 'none';
+  else if (typeof DeviceMotionEvent === 'undefined') bad = 'none';
+  else {
+    if (inFrame && perm && motion !== 'granted') try { say('센서 사용을 허용해 주세요. 화면이 새로 열리면 시작을 한 번 더 누르세요', 'on'); try { sessionStorage.setItem('lift.ask', 1); } catch {} const r = await perm.request(['motion']); no = r === false || r === 'denied'; } catch { no = true; }
+    if (DeviceMotionEvent.requestPermission) try { no = (await DeviceMotionEvent.requestPermission()) !== 'granted' || no; } catch { no = true; }
+    try { sessionStorage.removeItem('lift.ask'); } catch {}
+    seen = 0; addEventListener('devicemotion', onMotion); await new Promise(r => setTimeout(r, 1200));
+    if (seen < 5) { bad = !phone ? 'none' : no ? 'deny' : inFrame ? 'app' : 'none'; }
+  }
+  $('go').disabled = false;
+  if (bad) { removeEventListener('devicemotion', onMotion); say('측정을 시작하지 못했습니다'); note(bad); return; }
+  begin('live');
+  if (S.awake === 'on') try { lock = await navigator.wakeLock.request('screen'); } catch { toast('화면 켜 두기가 안 되는 브라우저입니다. 화면이 꺼지지 않게 해 주세요'); }
+}
+function begin(k) {
+  mode = k; held = false; hist = { v: [], a: [] }; M = null; M = newMeter(); $('go').textContent = '정지'; $('go').classList.add('stop'); $('zero').disabled = $('hold').disabled = false; $('hold').setAttribute('aria-pressed', false); $('hold').textContent = '화면 고정'; $('demoBox').hidden = true; dialMax = 0; drawDial(); requestAnimationFrame(loop);
+}
+function end(msg) {
+  mode = 'off'; demo = null; removeEventListener('devicemotion', onMotion); lock?.release?.().catch(() => {}); lock = null; M = null;
+  $('go').textContent = '측정 시작'; $('go').classList.remove('stop'); $('zero').disabled = $('hold').disabled = true; $('hold').setAttribute('aria-pressed', false); $('hold').textContent = '화면 고정'; held = false; $('demoBox').hidden = false; say(msg || '폰을 카 바닥에 눕혀 놓고 시작을 누르세요'); show(true);
+}
+$('go').onclick = () => { if (mode === 'off') return start(); const m = M, was = m.state; m.stop(); if (mode !== 'off') end(was === 'run' ? '운행이 너무 짧아 저장하지 않았습니다' : ''); };
+$('zero').onclick = () => { hist = { v: [], a: [] }; if (mode === 'demo') return playDemo(); M.restart(); };
+$('hold').onclick = () => { held = !held; $('hold').setAttribute('aria-pressed', held); $('hold').textContent = held ? '고정 해제' : '화면 고정'; };
+document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'live' && M.state === 'run') { end('화면이 꺼져 측정이 끊겼습니다. 다시 재 주세요'); } });
+
+function playDemo() {
+  const v = (S.rated || 60) / 60, sim = Lift.simulate({ v, dist: Math.max(15, v * 12), acc: v > 1.6 ? 0.9 : 0.6, dir: Math.random() < .5 ? -1 : 1, noise: .015, hum: .05, bias: .003, tail: 6, seed: 1 + Math.random() * 1e6 | 0 });
+  begin('demo'); demo = { d: sim.samples, i: 0, t0: performance.now() };
+}
+$('demo').onclick = () => { note(); playDemo(); };
+
+function onRide(r) {
+  const rec = { id: 'r' + Date.now().toString(36), at: Date.now(), site: S.site, memo: '', rated: S.rated, r: pack(r) };
+  if (mode === 'demo') { rec.sim = true; end(); return openRec(rec); }
+  put(rec);
+  if (S.auto === 'many') { toast(`저장했습니다. ${r.dir > 0 ? '상승' : '하강'} ${sp(r.vst || r.vmax)} ${uName()}`); say('저장했습니다. 다음 운행을 기다립니다', 'on'); }
+  else { end(); openRec(rec); }
+}
+function pack(r) { const o = {}; for (const k of ['dir', 'vmax', 'vst', 'tst', 'dur', 'dist', 'acc', 'dec', 'jerk', 'sway', 'drift', 'gap', 'dt']) o[k] = r[k] === null ? null : +r[k].toFixed(4); for (const k of 'xyz') o[k] = [+r[k].max.toFixed(4), +r[k].a95.toFixed(4)]; o.fixed = r.fixed; o.moved = r.moved; o.fs = r.fs; o.tv = r.tv.map(v => Math.round(v * 100)); o.ta = r.ta.map(v => Math.round(v * 100)); return o; }
+
+let lastT = 0;
+function loop(now) {
+  if (mode === 'off') return;
+  if (demo && M) { const t = (now - demo.t0) / 1000; while (demo && demo.i < demo.d.length && demo.d[demo.i][0] <= t) { const s = demo.d[demo.i++]; M.push(s[0], s[1], s[2], s[3]); if (mode === 'off') return; } if (demo && demo.i >= demo.d.length) { M.stop(); if (mode !== 'off') end(); return; } }
+  if (M && M.state === 'run' && now - lastH >= 95) { lastH = now; hist.v.push(uv(Math.abs(M.v))); hist.a.push(M.a); }
+  if (!held && M) { needle(Math.abs(M.v)); if (now - lastT > 120) { lastT = now; show(); } }
+  requestAnimationFrame(loop);
+}
+function needle(v) { drawDial(v); const n = $('needle'); if (n) n.style.transform = `rotate(${Math.min(1, uv(v) / dialMax) * 180}deg)`; }
+function show(clear) {
+  const run = M && M.state === 'run', v = run ? M.v : 0, live = M && !clear;
+  if (clear) needle(0);
+  text('spd', sp(Math.abs(v))); text('unit', uName());
+  const d = run && M.vpk > .05 ? Math.sign(M.v || 1) : 0; $('up').classList.toggle('lit', d > 0); $('dn').classList.toggle('lit', d < 0);
+  const sw = live ? M.sway * 100 : 0, a = live ? M.a : 0;
+  text('sway', sw.toFixed(1)); $('swayb').style.width = Math.min(100, sw * 2) + '%'; text('acc', (Math.abs(a) < .005 ? 0 : a).toFixed(2)); const w = Math.min(50, Math.abs(a) / 1.5 * 50); $('accb').style.cssText = `width:${w}%;left:${a < 0 ? 50 - w : 50}%`;
+  text('lD', (run ? Math.abs(M.d) : 0).toFixed(1) + ' m'); const el = run ? (demo ? M.last - M.t0 - 1 : (performance.now() - rideStart) / 1000 + .3) : 0; text('lT', el.toFixed(1) + ' s');
+  if (run) say(`측정 중 ${Math.floor(el / 60)}:${String(Math.floor(el % 60)).padStart(2, '0')}${mode === 'demo' ? ' (모의 데이터)' : ''}`, 'run');
+  else if (M && M.state === 'cal' && M.shaky) say('폰이 움직이고 있습니다. 바닥에 놓아 주세요', 'on');
+  ['lX', 'lY', 'lZ'].forEach((k, i) => text(k, live ? Math.abs(M.vib[i] * 100).toFixed(1) : '0.0'));
+  if (run || clear) { const vr = S.rated ? uv(S.rated / 60) : 0; chart($('cv'), { t: `속도 (${uName()})`, u: uName(), p: S.unit === 'mpm' ? 1 : 2, dt: .1, h: 130, span: 20, min: Math.max(vr, uv(.5)), ref: vr, s: [{ d: hist.v, c: 'var(--main)' }] }); chart($('ca'), { t: '가감속도 (m/s²)', u: 'm/s²', p: 2, dt: .1, h: 110, span: 20, min: .5, zero: 1, s: [{ d: hist.a, c: 'var(--sub)' }] }); }
+}
+$('site').value = S.site; $('rated').value = S.rated ?? '';
+$('site').oninput = e => { S.site = e.target.value.trim(); saveSet(); };
+$('rated').oninput = e => { const v = parseFloat(e.target.value); S.rated = v > 0 && v <= 1200 ? v : null; saveSet(); if (mode === 'off') { dialMax = 0; $('dial').innerHTML = ''; drawDial(); show(true); } };
+$('rates').innerHTML = [30, 45, 60, 90, 105, 120, 150, 180, 210, 240, 300].map(v => `<option value="${v}">`).join('');
+
+/* ---------- 기록 저장: 이 브라우저 + (가능하면) 내 계정 ---------- */
+let R = lsGet('lift.recs', []), col = null, gone = lsGet('lift.gone', {}); // gone: 지운 기록. 계정 쪽 삭제가 늦어도 다시 나타나지 않게 한다
+for (const k in gone) if (Date.now() - gone[k] > 9e9) delete gone[k]; const busy = new Map();
+const keep = () => { if (!lsSet('lift.recs', R)) toast('이 브라우저의 저장 공간이 부족합니다. CSV로 내보낸 뒤 오래된 기록을 지우세요'); };
+function put(rec) { if (gone[rec.id]) { delete gone[rec.id]; lsSet('lift.gone', gone); } rec.up = Date.now(); rec.sync = false; const i = R.findIndex(x => x.id === rec.id); if (i < 0) R.unshift(rec); else R[i] = rec; keep(); drawList(); push(rec); }
+function push(rec) { if (!col) return; const prev = busy.get(rec.id) || Promise.resolve(); busy.set(rec.id, prev.then(async () => { const { sync, ...d } = R.find(x => x.id === rec.id) || {}; if (!d.id) return; await col.doc(rec.id).set(JSON.parse(JSON.stringify(d))); const c = R.find(x => x.id === rec.id); if (c && c.up === d.up) { c.sync = true; keep(); where(); } }).catch(() => {})); }
+function drop(rec) { gone[rec.id] = Date.now(); lsSet('lift.gone', gone); R = R.filter(x => x.id !== rec.id); keep(); drawList(); wipe(rec.id); }
+function wipe(id) { if (col) busy.set(id, (busy.get(id) || Promise.resolve()).then(() => gone[id] && col.doc(id).delete()).catch(() => {})); }
+function where() { const n = R.filter(r => !r.sync).length; text('where', !R.length ? '' : col ? (n ? `${n}건은 아직 이 기기에만 있습니다.` : '기록은 내 계정에 저장되어 폰과 PC에서 같이 볼 수 있습니다.') : '기록은 이 브라우저에만 저장됩니다. 중요한 기록은 CSV로 내보내 두세요.'); }
+if (inFrame) (async () => { try {
+  const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); if (!db || !user) return; const id = await user.id(); if (!id) return;
+  const c = db.collection('data/users/' + id), snap = await c.get(); if (snap.metadata?.fromCache) return; col = c;
+  const got = new Map(snap.docs.map(d => [d.id, JSON.parse(JSON.stringify(d.data()))]));
+  R = R.filter(r => got.has(r.id) || !r.sync); for (const [k, d] of got) { if (gone[k]) { wipe(k); continue; } if (!d.r || !d.at) continue; const i = R.findIndex(r => r.id === k), v = { ...d, id: k, sync: true }; if (i < 0) R.push(v); else if ((d.up || 0) >= (R[i].up || 0)) R[i] = v; }
+  R.sort((a, b) => b.at - a.at); keep(); drawList(); R.filter(r => !r.sync).forEach(push);
+} catch {} })();
+
+const when = t => new Date(t).toLocaleString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const main = r => r.vst || r.vmax, pct = x => x.rated ? (main(x.r) * 60 / x.rated * 100).toFixed(1) : null;
+function drawList() {
+  const q = $('find').value.trim().toLowerCase(), L = R.filter(x => !q || (x.site + ' ' + x.memo).toLowerCase().includes(q));
+  $('csvAll').disabled = !R.length;
+  $('list').innerHTML = L.map(x => { const m = Math.max(...x.r.tv, 1); return `<li><button data-id="${esc(x.id)}"><span><strong>${esc(x.site || '이름 없음')}</strong><span class="dim">${when(x.at)} · ${x.r.dir > 0 ? '상승' : '하강'} ${x.r.dist.toFixed(1)} m</span></span><svg viewBox="0 0 88 36" aria-hidden="true"><path fill="none" stroke="var(--main)" stroke-width="2" d="${x.r.tv.filter((_, i) => i % Math.ceil(x.r.tv.length / 60) === 0).map((v, i, a) => (i ? 'L' : 'M') + (i / (a.length - 1) * 86 + 1).toFixed(1) + ' ' + (34 - Math.max(0, v) / m * 31).toFixed(1)).join('')}"/></svg><span class="v n">${sp(main(x.r))}<small>${pct(x) ? '정격의 ' + pct(x) + '%' : uName()}</small></span></button></li>`; }).join('') || `<li class="empty">${R.length ? '검색 결과가 없습니다.' : '아직 기록이 없습니다. 측정 탭에서 한 번 운행하면 여기에 저장됩니다.'}</li>`;
+  $('sites').innerHTML = [...new Set(R.map(x => x.site).filter(Boolean))].slice(0, 30).map(s => `<option value="${esc(s)}">`).join(''); where();
+}
+$('find').oninput = drawList; $('list').onclick = e => { const b = e.target.closest('[data-id]'); if (b) openRec(R.find(x => x.id === b.dataset.id)); };
+
+/* ---------- 결과 보기 ---------- */
+function grade(r) { const k = Math.abs(r.drift) / r.vmax, why = [];
+  if (!r.fixed) why.push('운행 중에 정지를 눌러 보정하지 못했습니다'); if (r.gap > .25) why.push(`센서 값이 ${r.gap.toFixed(1)}초 끊겼습니다`); if (r.moved) why.push('측정 중 폰이 움직였습니다'); if (k > .35) why.push('영점 오차가 큽니다');
+  return why.length ? ['다시 재기를 권합니다', why.join(', ') + '.'] : k > .1 ? ['측정 상태 보통', ''] : ['측정 상태 양호', '']; }
+let cur = null;
+function openRec(x) {
+  if (!x) return; cur = x; const r = x.r, g = grade(r), p = pct(x), top = Math.max(30, ...[r.x, r.y, r.z].map(v => v[0] * 100)), f = (n, v) => `<div>${n}<b class="n">${v}</b></div>`;
+  $('detIn').innerHTML = `<div class="hero"><div class="row"><span>${x.sim ? '모의 데이터 (저장 안 됨)' : when(x.at)}</span><button data-a="close">닫기</button></div><p style="margin-top:8px">${r.dir > 0 ? '▲ 상승' : '▼ 하강'} · ${r.vst ? `정속 구간 ${r.tst.toFixed(1)}초 평균` : '최고 속도 (정속 구간 없음)'}</p><div class="big n">${sp(main(r))}<small>${uName()}</small></div>${p ? `<p>정격 ${x.rated} m/min의 <strong>${p}%</strong></p>` : ''}</div>
+<div class="inn"><div class="fig">${f('최고 속도', sp(r.vmax) + ' ' + uName())}${f('이동 거리', r.dist.toFixed(2) + ' m')}${f('운행 시간', r.dur.toFixed(1) + ' 초')}${f('종합 흔들림', (r.sway * 100).toFixed(1) + ' gal')}${f('최대 가속도', r.acc.toFixed(2) + ' m/s²')}${f('최대 감속도', r.dec.toFixed(2) + ' m/s²')}${f('최대 저크', r.jerk.toFixed(2) + ' m/s³')}${f('드리프트 보정', (r.fixed ? sp(Math.abs(r.drift)) + ' ' + uName() : '안 됨'))}</div>
+<div class="ch" id="d1"></div><div class="ch" id="d2"></div>
+<div class="vb"><h3>진동 (피크-피크)</h3>${[['X 좌우', r.x], ['Y 전후', r.y], ['Z 수직', r.z]].map(([n, v]) => `<div><span>${n}</span><span class="bar"><i style="width:${v[0] * 100 / top * 100}%"></i><u style="left:calc(${v[1] * 100 / top * 100}% - 3px)"></u></span><span>최대 <b class="n">${(v[0] * 100).toFixed(1)}</b> gal, A95 <b class="n">${(v[1] * 100).toFixed(1)}</b> gal</span></div>`).join('')}</div>
+<p><strong>${g[0]}.</strong> ${g[1]} <span class="dim">센서 ${r.fs}회/초</span></p>
+${x.sim ? '' : `<label>현장 · 호기<input id="eSite" autocomplete="off" list="sites" value="${esc(x.site)}"></label><label>메모<textarea id="eMemo" rows="2" placeholder="부하, 층, 소음 등">${esc(x.memo)}</textarea></label>`}
+<div class="act"><button data-a="copy">결과 복사</button><button data-a="csv">CSV</button>${x.sim ? '<button data-a="again">다시 재생</button>' : '<button data-a="del" class="del">삭제</button>'}</div></div>`;
+  if (!$('det').open) $('det').showModal(); $('det').scrollTop = 0; $('detIn').querySelector('[data-a=close]').focus();
+  const vr = x.rated ? uv(x.rated / 60) : 0; hover($('d1')); hover($('d2')); ro.observe($('d1')); ro.observe($('d2'));
+  chart($('d1'), { t: `속도 (${uName()})${vr ? ', 점선은 정격' : ''}`, u: uName(), p: S.unit === 'mpm' ? 1 : 2, dt: r.dt, h: 170, min: vr, ref: vr, s: [{ d: r.tv.map(v => Math.max(0, uv(v / 100))), c: 'var(--main)', w: 3 }] });
+  chart($('d2'), { t: '가감속도 (m/s²), 위가 가속', u: 'm/s²', p: 2, dt: r.dt, h: 130, min: .5, zero: 1, s: [{ d: r.ta.map(v => v / 100), c: 'var(--sub)' }] });
+  let tm; const ed = () => { clearTimeout(tm); tm = setTimeout(flush, 500); }, flush = () => { const c = R.find(y => y.id === x.id); if (!c || !$('eSite') || cur !== x) return; const s = $('eSite').value.trim(), m = $('eMemo').value.trim(); if (s !== c.site || m !== c.memo) { c.site = s; c.memo = m; put(c); cur = x = c; } };
+  if ($('eSite')) { $('eSite').oninput = $('eMemo').oninput = ed; $('eSite').onchange = $('eMemo').onchange = flush; } $('det').onclose = () => { clearTimeout(tm); flush(); cur = null; };
+}
+const report = x => { const r = x.r; return [`[엘리베이터 속도 측정${x.sim ? ' - 모의 데이터' : ''}]`, x.site && `현장: ${x.site}`, `일시: ${when(x.at)}`, `방향: ${r.dir > 0 ? '상승' : '하강'}, 이동 ${r.dist.toFixed(2)} m, ${r.dur.toFixed(1)}초`, `정속: ${r.vst ? sp(r.vst) + ' ' + uName() : '구간 없음'}`, `최고: ${sp(r.vmax)} ${uName()}`, x.rated && `정격 대비: ${pct(x)}% (정격 ${x.rated} m/min)`, `최대 가속 ${r.acc.toFixed(2)} / 감속 ${r.dec.toFixed(2)} m/s², 저크 ${r.jerk.toFixed(2)} m/s³`, `진동 최대(A95) gal: X ${(r.x[0] * 100).toFixed(1)}(${(r.x[1] * 100).toFixed(1)}), Y ${(r.y[0] * 100).toFixed(1)}(${(r.y[1] * 100).toFixed(1)}), Z ${(r.z[0] * 100).toFixed(1)}(${(r.z[1] * 100).toFixed(1)})`, x.memo && `메모: ${x.memo}`, '※ 스마트폰 센서 참고값'].filter(Boolean).join('\n'); };
+$('detIn').onclick = async e => { const a = e.target.closest('[data-a]')?.dataset.a, x = cur; if (!a || !x) return;
+  if (a === 'close') $('det').close();
+  if (a === 'again') { $('det').close(); go('measure'); playDemo(); }
+  if (a === 'copy') { const t = report(x); try { await navigator.clipboard.writeText(t); e.target.closest('button').textContent = '복사했습니다'; } catch { const p = document.createElement('textarea'); p.value = t; p.rows = 9; p.readOnly = true; p.setAttribute('aria-label', '결과 글'); e.target.closest('.act').before(p); p.select(); } }
+  if (a === 'csv') save(`엘리베이터속도_${stamp(x.at)}.csv`, [['시간(s)', '속도(m/min)', '가감속도(m/s2)'], ...x.r.tv.map((v, i) => [(i * x.r.dt).toFixed(2), (v * .6).toFixed(1), (x.r.ta[i] / 100).toFixed(2)])], e.target);
+  if (a === 'del') { $('det').onclose = () => cur = null; $('det').close(); drop(x); toast('기록을 삭제했습니다', () => put(x)); } };
+$('det').onclick = e => { if (e.target === $('det')) $('det').close(); };
+
+/* ---------- 내보내기 ---------- */
+const stamp = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()); };
+async function save(name, rows) {
+  const data = '\ufeff' + rows.map(r => r.map(c => { c = String(c ?? ''); if (/^[=+@]|^-[^\d.]/.test(c)) c = "'" + c; return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\r\n');
+  if (inFrame) { try { const d = await wait(window.claude.use('downloads'), 8000); if (!d) return toast('여기서는 파일을 저장할 수 없습니다. 결과 복사를 쓰세요'); await d.save({ filename: name, data }); } catch { toast('파일을 저장하지 않았습니다'); } return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'text/csv' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+$('csvAll').onclick = () => save(`엘리베이터속도_전체_${stamp(Date.now())}.csv`, [['일시', '현장·호기', '방향', '정격(m/min)', '정속(m/min)', '최고(m/min)', '정격대비(%)', '거리(m)', '시간(s)', '최대가속(m/s2)', '최대감속(m/s2)', '저크(m/s3)', '종합흔들림(gal)', 'X최대', 'X_A95', 'Y최대', 'Y_A95', 'Z최대', 'Z_A95', '드리프트보정(m/min)', '측정상태', '메모'], ...R.map(x => { const r = x.r, h = v => (v * 100).toFixed(1); return [when(x.at), x.site, r.dir > 0 ? '상승' : '하강', x.rated, r.vst ? (r.vst * 60).toFixed(1) : '', (r.vmax * 60).toFixed(1), pct(x), r.dist.toFixed(2), r.dur.toFixed(1), r.acc.toFixed(2), r.dec.toFixed(2), r.jerk.toFixed(2), h(r.sway), h(r.x[0]), h(r.x[1]), h(r.y[0]), h(r.y[1]), h(r.z[0]), h(r.z[1]), r.fixed ? (Math.abs(r.drift) * 60).toFixed(1) : '안 됨', grade(r)[0], x.memo]; })]);
+
+let tt; function toast(m, undo) { const t = $('toast'), b = t.lastElementChild; t.firstElementChild.textContent = m; b.hidden = !undo; b.onclick = () => { undo(); t.hidden = true; }; t.hidden = false; ($('det').open ? $('det') : document.body).append(t); clearTimeout(tt); tt = setTimeout(() => t.hidden = true, undo ? 7000 : 4000); }
+
+/* ---------- 원리 체험 ---------- */
+function drawLesson() {
+  const b = +$('bias').value / 1000; $('biasv').textContent = (b > 0 ? '+' : '') + b.toFixed(3) + ' m/s²'; const { samples, truth } = Lift.simulate({ v: 1, dist: 24, bias: b, noise: .004, hum: 0, seed: 5, rest: 1.5, tail: 1.5 });
+  const m = Lift.mean(samples.map(s => s), 0, 1.4), r = Lift.analyze(samples.filter(s => s[0] >= .3), Lift.frame(m.m)), F = r.full, st = Math.round(F.fs / 10), pick = a => Array.from(a).filter((_, i) => i % st === 0), before = pick(F.raw_v).map(uv), after = pick(F.v).map(uv), ac = []; for (let i = 0; i < before.length; i++) ac.push(i ? (pick2(F.raw_v, i * st, st)) : 0);
+  chart($('p1'), { t: '센서가 잡은 가속도 (m/s²)', u: 'm/s²', p: 2, dt: st / F.fs, h: 110, min: .7, zero: 1, s: [{ d: ac, c: 'var(--sub)' }] });
+  chart($('p2'), { t: `더해서 얻은 속도 (${uName()})`, u: uName(), dt: st / F.fs, h: 170, min: uv(1.2), s: [{ d: before, c: 'var(--sub)', w: 1.5 }, { d: after, c: 'var(--main)', w: 3.5 }] });
+  text('k1', sp(truth.v)); text('k2', sp(F.raw_v[F.raw_v.length - 1])); text('k3', sp(r.vst || r.vmax));
+}
+const pick2 = (v, i, k) => (v[Math.min(v.length - 1, i + k)] - v[Math.max(0, i - k)]) / ((Math.min(v.length - 1, i + k) - Math.max(0, i - k)) / 60);
+$('bias').oninput = drawLesson;
+
+/* ---------- 화면 이동 ---------- */
+const TABS = ['measure', 'log', 'setup', 'principle'];
+const hashTab = () => location.hash.replace('#tab-', '') || 'measure';
+function go(t) { if (!TABS.includes(t)) t = 'measure'; TABS.forEach(k => $(k).hidden = k !== t); document.querySelectorAll('nav button').forEach(b => b.dataset.t === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); if (hashTab() !== t) try { history.replaceState(null, '', '#tab-' + t); } catch {} scrollTo(0, 0); if (t === 'principle') drawLesson(); if (t === 'log') drawList(); }
+document.querySelector('nav').onclick = e => { const b = e.target.closest('[data-t]'); if (b) go(b.dataset.t); }; addEventListener('hashchange', () => go(hashTab()));
+drawOpts(); drawDial(); show(true); drawList(); go(hashTab());
+try { if (sessionStorage.getItem('lift.ask')) { sessionStorage.removeItem('lift.ask'); say('센서 사용이 허용됐습니다. 측정 시작을 누르세요'); } } catch {}
+}
+</script>
+<script>
+// 한 번 열어 두면 카 안처럼 인터넷이 안 되는 곳에서도 열리게 한다
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
